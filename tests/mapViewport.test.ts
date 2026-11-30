@@ -445,7 +445,6 @@ describe('Colormaps, CSV Exporters & UI Smoke Tests', () => {
         selectedCode: 'CA',
         onSelectState: () => {},
         detailedStateMode: true,
-        onToggleDetailedStateMode: () => {},
         stateCitiesWeather: caCitiesWeather,
         selectedCity: 'San Jose',
         onSelectCity: () => {},

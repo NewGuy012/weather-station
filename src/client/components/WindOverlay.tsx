@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef } from 'react';
 import type { StateWeatherSnapshot } from '../../shared/types';
+import { startCanvasLoop } from '../utils/canvasLoop';
 import { MAP_HEIGHT, MAP_WIDTH, getUsClipPath, getUsStateGeometries } from '../utils/mapGeometry';
 import { resolveStateSlice } from '../utils/scales';
 
@@ -54,37 +55,31 @@ export function WindOverlay({
       .filter((s): s is VectorStation => s !== null);
   }, [geometries, states, timelineIndex, useTimeline]);
 
-  const stationsRef = useRef<VectorStation[]>(stations);
+  const stationsRef = useRef(stations);
   stationsRef.current = stations;
   const isDarkRef = useRef(isDark);
   isDarkRef.current = isDark;
 
   useEffect(() => {
     if (!visible) return;
-    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
-
     const canvas = canvasRef.current;
     const ctx = canvas?.getContext('2d');
     if (!canvas || !ctx) return;
 
     const clipPath = getUsClipPath();
-    const PARTICLE_COUNT = 260;
-
     const spawn = (): Particle => ({
       x: Math.random() * MAP_WIDTH,
       y: Math.random() * MAP_HEIGHT,
       age: Math.floor(Math.random() * 60),
       maxAge: 55 + Math.floor(Math.random() * 55),
     });
-
-    const particles: Particle[] = Array.from({ length: PARTICLE_COUNT }, spawn);
+    const particles: Particle[] = Array.from({ length: 260 }, spawn);
 
     const sampleWind = (x: number, y: number): { vx: number; vy: number } => {
       const list = stationsRef.current;
       let wSum = 0;
       let vxSum = 0;
       let vySum = 0;
-
       for (let i = 0; i < list.length; i++) {
         const st = list[i]!;
         const dx = x - st.x;
@@ -94,78 +89,52 @@ export function WindOverlay({
         vxSum += st.vx * w;
         vySum += st.vy * w;
       }
-
       return wSum === 0 ? { vx: 0, vy: 0 } : { vx: vxSum / wSum, vy: vySum / wSum };
     };
 
-    let rafId = 0;
-    let lastTime = performance.now();
-
-    const tick = (now: number) => {
-      if (document.hidden) {
-        lastTime = now;
-        rafId = requestAnimationFrame(tick);
-        return;
-      }
-      const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
-      lastTime = now;
-
-      // Fade trails without accumulating opaque fill
-      ctx.save();
-      ctx.globalCompositeOperation = 'destination-out';
-      ctx.fillStyle = 'rgba(0, 0, 0, 0.08)';
-      ctx.fillRect(0, 0, MAP_WIDTH, MAP_HEIGHT);
-      ctx.restore();
-
-      ctx.save();
-      ctx.clip(clipPath);
-      ctx.lineWidth = 1.35;
-      ctx.lineCap = 'round';
-      ctx.strokeStyle = isDarkRef.current ? 'rgba(226, 232, 240, 0.55)' : 'rgba(15, 23, 42, 0.42)';
-
-      ctx.beginPath();
-      for (let i = 0; i < particles.length; i++) {
-        const p = particles[i]!;
-        p.age += 1;
-        if (p.age >= p.maxAge) {
-          particles[i] = spawn();
-          continue;
-        }
-
-        const { vx, vy } = sampleWind(p.x, p.y);
-        const stepScale = 2.6 * dt * 2.2;
-        const nx = p.x + vx * stepScale;
-        const ny = p.y + vy * stepScale;
-
-        if (nx < 0 || nx > MAP_WIDTH || ny < 0 || ny > MAP_HEIGHT) {
-          particles[i] = spawn();
-          continue;
-        }
-
-        ctx.moveTo(p.x, p.y);
-        ctx.lineTo(nx, ny);
-        p.x = nx;
-        p.y = ny;
-      }
-      ctx.stroke();
-      ctx.restore();
-
-      rafId = requestAnimationFrame(tick);
-    };
-
-    const handleVisibility = () => {
-      if (!document.hidden) lastTime = performance.now();
-    };
-    document.addEventListener('visibilitychange', handleVisibility);
-
     ctx.clearRect(0, 0, MAP_WIDTH, MAP_HEIGHT);
-    rafId = requestAnimationFrame(tick);
 
-    return () => {
-      cancelAnimationFrame(rafId);
-      document.removeEventListener('visibilitychange', handleVisibility);
-      ctx.clearRect(0, 0, MAP_WIDTH, MAP_HEIGHT);
-    };
+    return startCanvasLoop(
+      (_now, dt) => {
+        // Fade trails via destination-out to keep background transparent
+        ctx.save();
+        ctx.globalCompositeOperation = 'destination-out';
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.08)';
+        ctx.fillRect(0, 0, MAP_WIDTH, MAP_HEIGHT);
+        ctx.restore();
+
+        ctx.save();
+        ctx.clip(clipPath);
+        ctx.lineWidth = 1.35;
+        ctx.lineCap = 'round';
+        ctx.strokeStyle = isDarkRef.current ? 'rgba(226, 232, 240, 0.55)' : 'rgba(15, 23, 42, 0.42)';
+
+        ctx.beginPath();
+        const stepScale = 5.72 * dt;
+        for (let i = 0; i < particles.length; i++) {
+          const p = particles[i]!;
+          p.age += 1;
+          if (p.age >= p.maxAge) {
+            particles[i] = spawn();
+            continue;
+          }
+          const { vx, vy } = sampleWind(p.x, p.y);
+          const nx = p.x + vx * stepScale;
+          const ny = p.y + vy * stepScale;
+          if (nx < 0 || nx > MAP_WIDTH || ny < 0 || ny > MAP_HEIGHT) {
+            particles[i] = spawn();
+            continue;
+          }
+          ctx.moveTo(p.x, p.y);
+          ctx.lineTo(nx, ny);
+          p.x = nx;
+          p.y = ny;
+        }
+        ctx.stroke();
+        ctx.restore();
+      },
+      () => ctx.clearRect(0, 0, MAP_WIDTH, MAP_HEIGHT),
+    );
   }, [visible]);
 
   if (!visible) return null;

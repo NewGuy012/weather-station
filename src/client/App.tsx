@@ -1,10 +1,12 @@
-import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { type Dispatch, type SetStateAction, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { setBoundedLru } from '../shared/lru';
 import { DEFAULT_HISTORICAL_PRESET, HISTORICAL_PRESETS } from '../shared/presets';
 import { buildHistoricalRadarFrames } from '../shared/radar';
 import { STATE_BY_CODE, US_STATES } from '../shared/states';
 import type {
   AlertsResponse,
   ColormapId,
+  HistoricalPreset,
   MetricLayer,
   PrecipView,
   RadarFrame,
@@ -34,40 +36,30 @@ import { TopBar } from './components/TopBar';
 import { WeatherEffectsOverlay } from './components/WeatherEffectsOverlay';
 import { WindOverlay } from './components/WindOverlay';
 
-function readStorage(key: string): string | null {
-  if (typeof window === 'undefined') return null;
-  try {
-    return window.localStorage.getItem(key);
-  } catch {
-    return null;
-  }
-}
+const serializeBool = (v: boolean) => (v ? '1' : '0');
 
-function writeStorage(key: string, value: string): void {
-  try {
-    window.localStorage.setItem(key, value);
-  } catch {
-    // Ignore storage failures in restricted browsing contexts
-  }
-}
+function useStoredState<T>(
+  key: string,
+  parse: (saved: string | null) => T,
+  serialize: (val: T) => string = String,
+): [T, Dispatch<SetStateAction<T>>] {
+  const [value, setValue] = useState<T>(() => {
+    try {
+      return parse(typeof window !== 'undefined' ? window.localStorage.getItem(key) : null);
+    } catch {
+      return parse(null);
+    }
+  });
 
-function getInitialTheme(): ThemeMode {
-  const saved = readStorage('ws-theme');
-  if (saved === 'dark' || saved === 'light') return saved;
-  return typeof window !== 'undefined' &&
-    window.matchMedia?.('(prefers-color-scheme: dark)').matches
-    ? 'dark'
-    : 'light';
-}
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(key, serialize(value));
+    } catch {
+      // Ignore storage failures in restricted browsing contexts
+    }
+  }, [key, value, serialize]);
 
-function getInitialColormap(): ColormapId {
-  const saved = readStorage('ws-colormap') as ColormapId | null;
-  return saved && saved in COLORMAP_BY_ID ? saved : 'default';
-}
-
-function getInitialTimeZoneMode(): TimeZoneMode {
-  const saved = readStorage('ws-timezone');
-  return saved === 'utc' || saved === 'local' ? saved : 'local';
+  return [value, setValue];
 }
 
 function isAbortError(err: unknown): boolean {
@@ -77,15 +69,6 @@ function isAbortError(err: unknown): boolean {
 const LIVE_CLIENT_TTL_MS = 5 * 60_000;
 const MAX_CLIENT_CACHE_ENTRIES = 30;
 const apiClientCache = new Map<string, { data: unknown; fetchedAt: number; ttlMs: number | null }>();
-
-async function fetchApiJson<T>(url: string, signal?: AbortSignal): Promise<T> {
-  const res = await fetch(url, { signal });
-  if (!res.ok) {
-    const err = (await res.json().catch(() => ({}))) as { error?: string };
-    throw new Error(err.error ?? `Request failed (${res.status})`);
-  }
-  return (await res.json()) as T;
-}
 
 async function fetchCachedApiJson<T>(
   url: string,
@@ -98,83 +81,91 @@ async function fetchCachedApiJson<T>(
   }
 
   const reqUrl = forceRefresh ? `${url}${url.includes('?') ? '&' : '?'}refresh=1` : url;
-  const data = await fetchApiJson<T>(reqUrl, signal);
-  if (apiClientCache.has(url)) apiClientCache.delete(url);
-  apiClientCache.set(url, { data, fetchedAt: Date.now(), ttlMs });
-  while (apiClientCache.size > MAX_CLIENT_CACHE_ENTRIES) {
-    const oldest = apiClientCache.keys().next().value;
-    if (oldest === undefined) break;
-    apiClientCache.delete(oldest);
+  const res = await fetch(reqUrl, { signal });
+  if (!res.ok) {
+    const err = (await res.json().catch(() => ({}))) as { error?: string };
+    throw new Error(err.error ?? `Request failed (${res.status})`);
   }
+  const data = (await res.json()) as T;
+  setBoundedLru(apiClientCache, url, { data, fetchedAt: Date.now(), ttlMs }, MAX_CLIENT_CACHE_ENTRIES);
   return data;
 }
 
-export interface ModeWeatherFxState {
-  mode: WeatherMode;
-  showWeatherFx: boolean;
-  dockExpanded: boolean;
-}
+function useWeatherEndpoint<T extends { code: string }>(
+  url: string | null,
+  selectedCode: string | null,
+  mode: WeatherMode,
+  refreshTick: number,
+  fallbackError: string,
+): { data: T | null; loading: boolean; error: string | null } {
+  const [data, setData] = useState<T | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const prevTickRef = useRef(refreshTick);
 
-export type ModeWeatherFxAction =
-  | { type: 'setMode'; mode: WeatherMode }
-  | { type: 'toggleWeatherFx' }
-  | { type: 'toggleDockExpanded' }
-  | { type: 'setDockExpanded'; expanded: boolean };
+  useEffect(() => {
+    const forceRefresh = refreshTick !== prevTickRef.current;
+    prevTickRef.current = refreshTick;
 
-export const INITIAL_MODE_WEATHER_FX_STATE: ModeWeatherFxState = {
-  mode: 'live',
-  showWeatherFx: true,
-  dockExpanded: false,
-};
+    if (!url) {
+      setData(null);
+      setLoading(false);
+      setError(null);
+      return;
+    }
 
-/**
- * Transitions weather mode and applies each mode's defaults:
- * - Live mode: Weather FX on, BroadcastDock collapsed
- * - Historical mode: Weather FX off, BroadcastDock expanded
- */
-export function modeWeatherFxReducer(
-  state: ModeWeatherFxState,
-  action: ModeWeatherFxAction,
-): ModeWeatherFxState {
-  switch (action.type) {
-    case 'setMode':
-      if (action.mode === state.mode) return state;
-      return {
-        mode: action.mode,
-        showWeatherFx: action.mode === 'live',
-        dockExpanded: action.mode === 'historical',
-      };
-    case 'toggleWeatherFx':
-      return {
-        ...state,
-        showWeatherFx: !state.showWeatherFx,
-      };
-    case 'toggleDockExpanded':
-      return {
-        ...state,
-        dockExpanded: !state.dockExpanded,
-      };
-    case 'setDockExpanded':
-      if (state.dockExpanded === action.expanded) return state;
-      return {
-        ...state,
-        dockExpanded: action.expanded,
-      };
-  }
+    const controller = new AbortController();
+    setData((prev) => (prev?.code === selectedCode ? prev : null));
+    setLoading(true);
+    setError(null);
+
+    fetchCachedApiJson<T>(url, {
+      signal: controller.signal,
+      ttlMs: mode === 'live' ? LIVE_CLIENT_TTL_MS : null,
+      forceRefresh,
+    })
+      .then(setData)
+      .catch((err) => {
+        if (isAbortError(err)) return;
+        setData(null);
+        setError(err instanceof Error ? err.message : fallbackError);
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
+
+    return () => controller.abort();
+  }, [url, selectedCode, mode, refreshTick, fallbackError]);
+
+  return { data, loading, error };
 }
 
 export function App() {
-  const [theme, setTheme] = useState<ThemeMode>(getInitialTheme);
-  const [{ mode, showWeatherFx, dockExpanded }, dispatchModeFx] = useReducer(
-    modeWeatherFxReducer,
-    INITIAL_MODE_WEATHER_FX_STATE,
+  const [theme, setTheme] = useStoredState<ThemeMode>('ws-theme', (saved) => {
+    if (saved === 'dark' || saved === 'light') return saved;
+    return typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-color-scheme: dark)').matches
+      ? 'dark'
+      : 'light';
+  });
+  const [colormap, setColormap] = useStoredState<ColormapId>('ws-colormap', (saved) =>
+    saved && Object.hasOwn(COLORMAP_BY_ID, saved) ? (saved as ColormapId) : 'default',
   );
+  const [reverseColormap, setReverseColormap] = useStoredState<boolean>(
+    'ws-colormap-reverse',
+    (saved) => saved === '1',
+    serializeBool,
+  );
+  const [timeZoneMode, setTimeZoneMode] = useStoredState<TimeZoneMode>('ws-timezone', (saved) =>
+    saved === 'utc' || saved === 'local' ? saved : 'local',
+  );
+
+  const [mode, setMode] = useState<WeatherMode>('live');
+  const [showWeatherFx, setShowWeatherFx] = useState(true);
+  const [dockExpanded, setDockExpanded] = useState(false);
   const [unit, setUnit] = useState<TempUnit>('F');
   const [metric, setMetric] = useState<MetricLayer>('temperature');
   const [precipView, setPrecipView] = useState<PrecipView>('rate');
-  const [colormap, setColormap] = useState<ColormapId>(getInitialColormap);
-  const [reverseColormap, setReverseColormap] = useState(() => readStorage('ws-colormap-reverse') === '1');
-  const [timeZoneMode, setTimeZoneMode] = useState<TimeZoneMode>(getInitialTimeZoneMode);
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   const [startDate, setStartDate] = useState(DEFAULT_HISTORICAL_PRESET.startDate);
@@ -189,29 +180,22 @@ export function App() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const [selectedCode, setSelectedCode] = useState<string | null>(null);
-  const [selectedCity, setSelectedCity] = useState<string>('');
-  const [stateDetail, setStateDetail] = useState<StateDetailResponse | null>(null);
-  const [detailLoading, setDetailLoading] = useState(false);
+  const [selectedCity, setSelectedCity] = useState('');
   const [compareCodes, setCompareCodes] = useState<string[]>([]);
-
   const [detailedStateMode, setDetailedStateMode] = useState(false);
-  const [stateCitiesWeather, setStateCitiesWeather] = useState<StateCitiesWeatherResponse | null>(null);
-  const [citiesLoading, setCitiesLoading] = useState(false);
-  const [citiesError, setCitiesError] = useState<string | null>(null);
   const [refreshTick, setRefreshTick] = useState(0);
-  const detailRefreshRef = useRef({ tick: 0, key: '' });
-  const citiesRefreshRef = useRef({ tick: 0, key: '' });
 
-  const [timelineIndex, setTimelineIndex] = useState<number>(0);
+  const [timelineIndex, setTimelineIndex] = useState(0);
   const [isTimelinePlaying, setIsTimelinePlaying] = useState(false);
-  const [timelineSpeed, setTimelineSpeed] = useState<number>(1);
+  const [timelineSpeed, setTimelineSpeed] = useState(1);
 
   const [showRadar, setShowRadar] = useState(false);
   const [radarFrames, setRadarFrames] = useState<RadarFrame[]>([]);
   const [radarFrameIndex, setRadarFrameIndex] = useState(0);
   const [isRadarPlaying, setIsRadarPlaying] = useState(true);
   const [radarOpacity, setRadarOpacity] = useState(0.75);
-  const [radarLoading, setRadarLoading] = useState(false);
+  const [radarFramesLoading, setRadarFramesLoading] = useState(false);
+  const [radarImageLoading, setRadarImageLoading] = useState(false);
 
   const [showWind, setShowWind] = useState(false);
   const [fxShowcase, setFxShowcase] = useState(false);
@@ -222,24 +206,12 @@ export function App() {
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const datasetAbortRef = useRef<AbortController | null>(null);
 
-  const selectedMeta = selectedCode ? STATE_BY_CODE[selectedCode] ?? null : null;
+  const selectedMeta =
+    selectedCode && Object.hasOwn(STATE_BY_CODE, selectedCode) ? STATE_BY_CODE[selectedCode]! : null;
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', theme === 'dark');
-    writeStorage('ws-theme', theme);
   }, [theme]);
-
-  useEffect(() => {
-    writeStorage('ws-colormap', colormap);
-  }, [colormap]);
-
-  useEffect(() => {
-    writeStorage('ws-colormap-reverse', reverseColormap ? '1' : '0');
-  }, [reverseColormap]);
-
-  useEffect(() => {
-    writeStorage('ws-timezone', timeZoneMode);
-  }, [timeZoneMode]);
 
   useEffect(() => {
     if (mode !== 'live') return;
@@ -255,19 +227,22 @@ export function App() {
       const key = e.key.toLowerCase();
       if (key === 'c') {
         e.preventDefault();
-        if (e.shiftKey) {
-          setReverseColormap((r) => !r);
-        } else {
-          setColormap((c) => getNextColormapId(c));
-        }
+        if (e.shiftKey) setReverseColormap((r) => !r);
+        else setColormap((c) => getNextColormapId(c));
       } else if (key === 'p' && !e.shiftKey) {
         e.preventDefault();
         setMetric((m) => (m === 'precipitation' ? 'temperature' : 'precipitation'));
+      } else if (key === 'd' && !e.shiftKey) {
+        e.preventDefault();
+        setDetailedStateMode((v) => !v);
+      } else if (key === 'a' && !e.shiftKey) {
+        e.preventDefault();
+        setShowWeatherFx((v) => !v);
       }
     };
     window.addEventListener('keydown', handleGlobalShortcuts);
     return () => window.removeEventListener('keydown', handleGlobalShortcuts);
-  }, [exportOpen]);
+  }, [exportOpen, setColormap, setReverseColormap]);
 
   const loadDataset = useCallback(
     async (opts: {
@@ -357,11 +332,11 @@ export function App() {
 
   useEffect(() => {
     if (!showRadar) {
-      setRadarLoading(false);
+      setRadarFramesLoading(false);
       return;
     }
     if (mode === 'historical') {
-      setRadarLoading(false);
+      setRadarFramesLoading(false);
       const { frames } = buildHistoricalRadarFrames(radarAnchor, 12);
       setRadarFrames(frames);
       setRadarFrameIndex(Math.max(0, frames.length - 1));
@@ -370,7 +345,7 @@ export function App() {
 
     const controller = new AbortController();
     setRadarFrames((prev) => (prev.some((f) => f.source !== 'noaa-mrms') ? [] : prev));
-    setRadarLoading(true);
+    setRadarFramesLoading(true);
     fetchCachedApiJson<RadarFramesResponse>('/api/radar/frames?mode=live', {
       signal: controller.signal,
       ttlMs: 3 * 60_000,
@@ -383,33 +358,27 @@ export function App() {
         if (!isAbortError(err)) setRadarFrames([]);
       })
       .finally(() => {
-        if (!controller.signal.aborted) setRadarLoading(false);
+        if (!controller.signal.aborted) setRadarFramesLoading(false);
       });
 
     return () => controller.abort();
   }, [showRadar, mode, radarAnchor]);
 
   useEffect(() => {
-    if (!showRadar || !isRadarPlaying || radarLoading || radarFrames.length < 2) return;
+    if (!showRadar || !isRadarPlaying || radarFramesLoading || radarFrames.length < 2) return;
     const id = window.setInterval(() => {
       setRadarFrameIndex((prev) => (prev + 1) % radarFrames.length);
     }, 700);
     return () => window.clearInterval(id);
-  }, [showRadar, isRadarPlaying, radarLoading, radarFrames.length]);
+  }, [showRadar, isRadarPlaying, radarFramesLoading, radarFrames.length]);
 
   const handleSelectState = useCallback((code: string | null) => {
     setSelectedCode(code);
-    if (!code) {
-      setStateDetail(null);
-      setSelectedCity('');
-      return;
-    }
-    setSelectedCity(STATE_BY_CODE[code]?.primaryCity ?? '');
+    setSelectedCity(code && Object.hasOwn(STATE_BY_CODE, code) ? STATE_BY_CODE[code]!.primaryCity : '');
   }, []);
 
-  useEffect(() => {
-    if (!selectedCode) return;
-    const controller = new AbortController();
+  const detailUrl = useMemo(() => {
+    if (!selectedCode) return null;
     const params = new URLSearchParams({ mode });
     if (selectedCity) params.set('city', selectedCity);
     if (mode === 'live') {
@@ -418,135 +387,85 @@ export function App() {
       params.set('startDate', startDate);
       params.set('endDate', endDate);
     }
-    const url = `/api/state/${selectedCode}?${params.toString()}`;
-    const forceRefresh =
-      refreshTick !== detailRefreshRef.current.tick && detailRefreshRef.current.key === url;
-    detailRefreshRef.current = { tick: refreshTick, key: url };
+    return `/api/state/${selectedCode}?${params.toString()}`;
+  }, [selectedCode, selectedCity, mode, startDate, endDate]);
 
-    setStateDetail((prev) => (prev?.code === selectedCode ? prev : null));
-    setDetailLoading(true);
-
-    fetchCachedApiJson<StateDetailResponse>(url, {
-      signal: controller.signal,
-      ttlMs: mode === 'live' ? LIVE_CLIENT_TTL_MS : null,
-      forceRefresh,
-    })
-      .then(setStateDetail)
-      .catch((err) => {
-        if (!isAbortError(err)) setStateDetail(null);
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setDetailLoading(false);
-      });
-
-    return () => controller.abort();
-  }, [selectedCode, selectedCity, mode, startDate, endDate, refreshTick]);
-
-  useEffect(() => {
-    if (!detailedStateMode || !selectedCode) {
-      setStateCitiesWeather(null);
-      setCitiesLoading(false);
-      setCitiesError(null);
-      return;
-    }
-
-    const controller = new AbortController();
+  const citiesUrl = useMemo(() => {
+    if (!detailedStateMode || !selectedCode) return null;
     const params = new URLSearchParams({ mode });
     if (mode === 'historical') {
       if (activePresetId) params.set('preset', activePresetId);
       params.set('startDate', startDate);
       params.set('endDate', endDate);
     }
-    const url = `/api/state/${selectedCode}/cities?${params.toString()}`;
-    const forceRefresh =
-      refreshTick !== citiesRefreshRef.current.tick && citiesRefreshRef.current.key === url;
-    citiesRefreshRef.current = { tick: refreshTick, key: url };
+    return `/api/state/${selectedCode}/cities?${params.toString()}`;
+  }, [detailedStateMode, selectedCode, mode, startDate, endDate, activePresetId]);
 
-    setCitiesLoading(true);
-    setCitiesError(null);
+  const { data: stateDetail, loading: detailLoading } = useWeatherEndpoint<StateDetailResponse>(
+    detailUrl,
+    selectedCode,
+    mode,
+    refreshTick,
+    'Unable to load state weather details',
+  );
 
-    fetchCachedApiJson<StateCitiesWeatherResponse>(url, {
-      signal: controller.signal,
-      ttlMs: mode === 'live' ? LIVE_CLIENT_TTL_MS : null,
-      forceRefresh,
-    })
-      .then(setStateCitiesWeather)
-      .catch((err) => {
-        if (isAbortError(err)) return;
-        setStateCitiesWeather(null);
-        setCitiesError(
-          err instanceof Error ? err.message : 'Unable to load top 10 cities weather',
-        );
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setCitiesLoading(false);
-      });
-
-    return () => controller.abort();
-  }, [detailedStateMode, selectedCode, mode, startDate, endDate, activePresetId, refreshTick]);
-
-  const handleToggleDetailedStateMode = useCallback(() => {
-    setDetailedStateMode((prev) => !prev);
-  }, []);
-
-  const handleToggleWeatherFx = useCallback(() => {
-    dispatchModeFx({ type: 'toggleWeatherFx' });
-  }, []);
+  const {
+    data: stateCitiesWeather,
+    loading: citiesLoading,
+    error: citiesError,
+  } = useWeatherEndpoint<StateCitiesWeatherResponse>(
+    citiesUrl,
+    selectedCode,
+    mode,
+    refreshTick,
+    'Unable to load top 10 cities weather',
+  );
 
   const handleToggleCompare = useCallback((code: string) => {
     setCompareCodes((prev) => {
       if (prev.includes(code)) return prev.filter((c) => c !== code);
-      if (prev.length >= 3) return [...prev.slice(1), code];
-      return [...prev, code];
+      return prev.length >= 3 ? [...prev.slice(1), code] : [...prev, code];
     });
   }, []);
 
+  const enterHistorical = (start: string, end: string, preset?: HistoricalPreset) => {
+    if (mode !== 'historical') {
+      setMode('historical');
+      setShowWeatherFx(false);
+      setDockExpanded(true);
+    }
+    setPrecipView((v) => (v === 'chance' ? 'rate' : v));
+    setActivePresetId(preset?.id);
+    setStartDate(start);
+    setEndDate(end);
+    void loadDataset({
+      targetMode: 'historical',
+      start,
+      end,
+      presetId: preset?.id,
+      defaultFrame: preset?.defaultFrameIndex,
+    });
+  };
+
   const handleModeChange = (nextMode: WeatherMode) => {
     if (nextMode === mode) return;
-    dispatchModeFx({ type: 'setMode', mode: nextMode });
     if (nextMode === 'live') {
+      setMode('live');
+      setShowWeatherFx(true);
+      setDockExpanded(false);
       void loadDataset({ targetMode: 'live' });
     } else {
-      setPrecipView((v) => (v === 'chance' ? 'rate' : v));
-      const activePreset = HISTORICAL_PRESETS.find((p) => p.id === activePresetId);
-      void loadDataset({
-        targetMode: 'historical',
-        start: startDate,
-        end: endDate,
-        presetId: activePresetId,
-        defaultFrame: activePreset?.defaultFrameIndex,
-      });
+      enterHistorical(
+        startDate,
+        endDate,
+        HISTORICAL_PRESETS.find((p) => p.id === activePresetId),
+      );
     }
   };
 
   const handleSelectPreset = (presetId: string) => {
     const preset = HISTORICAL_PRESETS.find((p) => p.id === presetId);
-    if (!preset) return;
-    setActivePresetId(preset.id);
-    setStartDate(preset.startDate);
-    setEndDate(preset.endDate);
-    setPrecipView((v) => (v === 'chance' ? 'rate' : v));
-    dispatchModeFx({ type: 'setMode', mode: 'historical' });
-    void loadDataset({
-      targetMode: 'historical',
-      start: preset.startDate,
-      end: preset.endDate,
-      presetId: preset.id,
-      defaultFrame: preset.defaultFrameIndex,
-    });
-  };
-
-  const handleCustomDates = (s: string, e: string) => {
-    setActivePresetId(undefined);
-    setStartDate(s);
-    setEndDate(e);
-    setPrecipView((v) => (v === 'chance' ? 'rate' : v));
-    dispatchModeFx({ type: 'setMode', mode: 'historical' });
-    void loadDataset({
-      targetMode: 'historical',
-      start: s,
-      end: e,
-    });
+    if (preset) enterHistorical(preset.startDate, preset.endDate, preset);
   };
 
   const useTimeline = mode === 'historical' || isTimelinePlaying || timelineIndex > 0;
@@ -614,9 +533,9 @@ export function App() {
         endDate={endDate}
         activePresetId={activePresetId}
         onSelectPreset={handleSelectPreset}
-        onSelectCustomDates={handleCustomDates}
+        onSelectCustomDates={(s, e) => enterHistorical(s, e)}
         statesMeta={US_STATES}
-        onSelectState={(code) => handleSelectState(code)}
+        onSelectState={handleSelectState}
         onRefresh={() => {
           setRefreshTick((t) => t + 1);
           void loadDataset({
@@ -646,7 +565,7 @@ export function App() {
           unit={unit}
           timelineIndex={timelineIndex}
           useTimeline={useTimeline}
-          onSelectState={(c) => handleSelectState(c)}
+          onSelectState={handleSelectState}
           mode={mode}
           metric={metric}
           precipView={precipView}
@@ -682,19 +601,17 @@ export function App() {
             useTimeline={useTimeline}
             selectedCode={selectedCode}
             onSelectState={handleSelectState}
-            alertsByState={mode === 'live' ? alertsData?.byState : undefined}
+            alertsByState={activeAlertsByState}
             alertPolygons={mode === 'live' ? alertsData?.featuresGeoJson : null}
             showAlertPolygons={mode === 'live' && showAlertPolygons}
             shortcutsEnabled={!exportOpen}
             detailedStateMode={detailedStateMode}
-            onToggleDetailedStateMode={handleToggleDetailedStateMode}
             stateCitiesWeather={stateCitiesWeather}
             citiesLoading={citiesLoading}
             selectedCity={selectedCity || selectedMeta?.primaryCity || ''}
             onSelectCity={setSelectedCity}
             onZoomChange={setMapZoom}
             showWeatherFx={showWeatherFx}
-            onToggleWeatherFx={handleToggleWeatherFx}
             fxShowcase={fxShowcase}
             statePhenomena={statePhenomena}
             mapContainerRef={mapContainerRef}
@@ -707,7 +624,7 @@ export function App() {
                   activeFrameIndex={radarFrameIndex}
                   isPlaying={isRadarPlaying}
                   opacity={radarOpacity}
-                  onLoadingChange={setRadarLoading}
+                  onLoadingChange={setRadarImageLoading}
                 />
                 <WeatherEffectsOverlay
                   visible={showWeatherFx}
@@ -734,9 +651,27 @@ export function App() {
               </>
             }
           />
-        ) : (
+        ) : isLoading ? (
           <div className="flex h-full items-center justify-center text-sm text-slate-400">
             Loading 50-state weather map...
+          </div>
+        ) : (
+          <div className="flex h-full flex-col items-center justify-center gap-3 text-sm text-slate-500 dark:text-slate-400">
+            <span>Unable to load 50-state weather map.</span>
+            <button
+              type="button"
+              onClick={() =>
+                void loadDataset({
+                  targetMode: mode,
+                  start: startDate,
+                  end: endDate,
+                  presetId: activePresetId,
+                })
+              }
+              className="rounded-xl bg-slate-900 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-slate-800 dark:bg-sky-500 dark:text-slate-950"
+            >
+              Retry
+            </button>
           </div>
         )}
       </main>
@@ -760,14 +695,14 @@ export function App() {
           compareCodes={compareCodes}
           onToggleCompare={handleToggleCompare}
           allStates={dataset.states}
-          onSelectState={(code) => handleSelectState(code)}
+          onSelectState={handleSelectState}
           onPrintState={() => {
             setExportScope('state');
             setExportOpen(true);
           }}
           onClose={() => handleSelectState(null)}
           detailedStateMode={detailedStateMode}
-          onToggleDetailedStateMode={handleToggleDetailedStateMode}
+          onToggleDetailedStateMode={() => setDetailedStateMode((v) => !v)}
           citiesWeather={stateCitiesWeather}
           citiesLoading={citiesLoading}
           citiesError={citiesError}
@@ -788,12 +723,12 @@ export function App() {
         onToggleRadar={() => {
           const next = !showRadar;
           setShowRadar(next);
-          if (next) dispatchModeFx({ type: 'setDockExpanded', expanded: true });
+          if (next) setDockExpanded(true);
         }}
         showWind={showWind}
         onToggleWind={() => setShowWind((v) => !v)}
         showWeatherFx={showWeatherFx}
-        onToggleWeatherFx={handleToggleWeatherFx}
+        onToggleWeatherFx={() => setShowWeatherFx((v) => !v)}
         fxShowcase={fxShowcase}
         showAlertPolygons={showAlertPolygons}
         onToggleAlertPolygons={() => setShowAlertPolygons((v) => !v)}
@@ -826,13 +761,13 @@ export function App() {
           onToggleRadarPlay={() => setIsRadarPlaying((p) => !p)}
           radarOpacity={radarOpacity}
           onRadarOpacityChange={setRadarOpacity}
-          radarLoading={radarLoading}
+          radarLoading={radarFramesLoading || radarImageLoading}
           showWeatherFx={showWeatherFx}
           fxShowcase={fxShowcase}
           onToggleFxShowcase={() => setFxShowcase((v) => !v)}
           activeFxCount={activeFxCount}
           expanded={dockExpanded}
-          onToggleExpanded={() => dispatchModeFx({ type: 'toggleDockExpanded' })}
+          onToggleExpanded={() => setDockExpanded((v) => !v)}
           liveTimestamp={liveDataset?.fetchedAt}
           timeZoneMode={timeZoneMode}
           onReturnToLive={() => {

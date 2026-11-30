@@ -13,6 +13,7 @@ import {
   classifyStatesPhenomena,
   hasActiveMapFx,
 } from '../../shared/weatherPhenomena';
+import { startCanvasLoop } from '../utils/canvasLoop';
 import { MAP_HEIGHT, MAP_WIDTH, getUsStateGeometries, usProjection } from '../utils/mapGeometry';
 import { resolveStateSlice } from '../utils/scales';
 import {
@@ -36,6 +37,38 @@ import {
 } from '../utils/weatherCanvasPainters';
 
 const CANVAS_SCALE = 2;
+const EMPTY_ALERTS: Record<string, WeatherAlert[]> = {};
+
+const CLOUD_ORIGIN_PHENOMENA = new Set<WeatherPhenomenon>([
+  'rain',
+  'drizzle',
+  'thunderstorm',
+  'hail',
+  'freezing-rain',
+]);
+
+const CLOUD_PHENOMENA = new Set<WeatherPhenomenon>([
+  ...CLOUD_ORIGIN_PHENOMENA,
+  'snow',
+  'blizzard',
+  'cloudy',
+]);
+
+// [min, max, base, gain] scaled by sqrt(zone area)
+const PARTICLE_PROFILES: Partial<Record<WeatherPhenomenon, readonly [number, number, number, number]>> = {
+  thunderstorm: [4, 24, 8, 8],
+  hail: [4, 24, 8, 8],
+  blizzard: [4, 24, 8, 8],
+  rain: [3, 20, 6, 7],
+  snow: [3, 20, 6, 7],
+  'freezing-rain': [3, 20, 6, 7],
+  drizzle: [3, 16, 5, 5],
+  cyclone: [3, 16, 5, 5],
+  heat: [3, 12, 4, 4],
+  frost: [3, 12, 4, 4],
+  aqi: [3, 12, 4, 4],
+  humidity: [3, 12, 4, 4],
+};
 
 interface WeatherEffectsOverlayProps {
   visible: boolean;
@@ -227,14 +260,9 @@ function pickCloudPositions(
 }
 
 function createParticle(zone: ActiveRenderZone, randomLife: boolean): FxParticle {
-  const pool =
-    zone.statePhenomenon.phenomenon === 'rain' ||
-    zone.statePhenomenon.phenomenon === 'drizzle' ||
-    zone.statePhenomenon.phenomenon === 'thunderstorm' ||
-    zone.statePhenomenon.phenomenon === 'hail' ||
-    zone.statePhenomenon.phenomenon === 'freezing-rain'
-      ? zone.cloudAnchors
-      : zone.anchors;
+  const pool = CLOUD_ORIGIN_PHENOMENA.has(zone.statePhenomenon.phenomenon)
+    ? zone.cloudAnchors
+    : zone.anchors;
   const anchor = pool[Math.floor(Math.random() * pool.length)] ?? zone.centroid;
   const spreadX = Math.min(24, zone.width * 0.28);
   const spreadY = Math.min(14, zone.height * 0.22);
@@ -274,33 +302,12 @@ function stepParticles(
 
 function targetParticleCount(zone: ActiveRenderZone): number {
   const { phenomenon, strength } = zone.statePhenomenon;
+  if (phenomenon === 'fog') return Math.max(2, Math.min(6, Math.round(2 + strength * 2.2)));
+  const profile = PARTICLE_PROFILES[phenomenon];
+  if (!profile) return 0;
+  const [min, max, base, gain] = profile;
   const areaScale = Math.max(0.45, Math.min(1.6, Math.sqrt(zone.width * zone.height) / 55));
-
-  switch (phenomenon) {
-    case 'thunderstorm':
-    case 'hail':
-    case 'blizzard':
-      return Math.max(4, Math.min(24, Math.round((8 + strength * 8) * areaScale)));
-    case 'rain':
-    case 'snow':
-    case 'freezing-rain':
-      return Math.max(3, Math.min(20, Math.round((6 + strength * 7) * areaScale)));
-    case 'drizzle':
-    case 'cyclone':
-      return Math.max(3, Math.min(16, Math.round((5 + strength * 5) * areaScale)));
-    case 'fog':
-      return Math.max(2, Math.min(6, Math.round(2 + strength * 2.2)));
-    case 'heat':
-    case 'frost':
-    case 'aqi':
-    case 'humidity':
-      return Math.max(3, Math.min(12, Math.round((4 + strength * 4) * areaScale)));
-    case 'uv':
-    case 'cloudy':
-      return 0;
-    default:
-      return 0;
-  }
+  return Math.max(min, Math.min(max, Math.round((base + strength * gain) * areaScale)));
 }
 
 export function WeatherEffectsOverlay({
@@ -312,7 +319,7 @@ export function WeatherEffectsOverlay({
   isDark,
   showcase,
   statePhenomena,
-  alertsByState = {},
+  alertsByState = EMPTY_ALERTS,
   detailedStateMode = false,
   selectedCode = null,
   stateCitiesWeather = null,
@@ -442,8 +449,6 @@ export function WeatherEffectsOverlay({
     if (!canvas || !ctx) return;
 
     const reducedMotion = Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
-    let rafId = 0;
-    let lastTime = performance.now();
 
     const syncZoneRuntime = (zone: ActiveRenderZone): ZoneRuntime => {
       let rt = runtimeMapRef.current.get(zone.key);
@@ -509,15 +514,7 @@ export function WeatherEffectsOverlay({
         const { phenomenon, strength, windAngleRad, windSpeedMph } = zone.statePhenomenon;
         const windX = -Math.sin(windAngleRad);
         const windY = Math.cos(windAngleRad);
-        const hasClouds =
-          phenomenon === 'rain' ||
-          phenomenon === 'drizzle' ||
-          phenomenon === 'thunderstorm' ||
-          phenomenon === 'hail' ||
-          phenomenon === 'snow' ||
-          phenomenon === 'blizzard' ||
-          phenomenon === 'freezing-rain' ||
-          phenomenon === 'cloudy';
+        const hasClouds = CLOUD_PHENOMENA.has(phenomenon);
 
         const cloudCount = zone.isCityCell
           ? 1
@@ -844,42 +841,22 @@ export function WeatherEffectsOverlay({
       }
     };
 
-    const tick = (now: number) => {
-      if (document.hidden) {
-        lastTime = now;
-        rafId = requestAnimationFrame(tick);
-        return;
-      }
-      const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
-      lastTime = now;
-      drawFrame(now, dt);
-      rafId = requestAnimationFrame(tick);
-    };
-
-    if (reducedMotion) {
-      drawStaticRef.current = () => drawFrame(performance.now(), 0.016);
-      drawStaticRef.current();
-      return () => {
-        drawStaticRef.current = null;
-        ctx.setTransform(1, 0, 0, 1, 0, 0);
-        ctx.clearRect(0, 0, MAP_WIDTH * CANVAS_SCALE, MAP_HEIGHT * CANVAS_SCALE);
-      };
-    }
-
-    const handleVisibility = () => {
-      if (!document.hidden) {
-        lastTime = performance.now();
-      }
-    };
-    document.addEventListener('visibilitychange', handleVisibility);
-    rafId = requestAnimationFrame(tick);
-
-    return () => {
-      cancelAnimationFrame(rafId);
-      document.removeEventListener('visibilitychange', handleVisibility);
+    const clearOverlay = () => {
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.clearRect(0, 0, MAP_WIDTH * CANVAS_SCALE, MAP_HEIGHT * CANVAS_SCALE);
     };
+
+    return startCanvasLoop(
+      drawFrame,
+      () => {
+        drawStaticRef.current = null;
+        clearOverlay();
+      },
+      () => {
+        drawStaticRef.current = () => drawFrame(performance.now(), 0.016);
+        drawStaticRef.current();
+      },
+    );
   }, [visible]);
 
   // Re-draw static snapshot on state updates when prefers-reduced-motion is enabled

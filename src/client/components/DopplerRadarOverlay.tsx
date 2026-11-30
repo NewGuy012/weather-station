@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { setBoundedLru } from '../../shared/lru';
 import { RADAR_BBOX_4326, type RadarRegion } from '../../shared/radar';
 import type { RadarFrame, WeatherMode } from '../../shared/types';
 import { MAP_HEIGHT, MAP_WIDTH, getUsClipPath, usProjection } from '../utils/mapGeometry';
@@ -72,10 +73,14 @@ function getRadarLut(): RadarLut {
   return cachedLut;
 }
 
-function createWorkCanvas(
-  w: number,
-  h: number,
-): { canvas: OffscreenCanvas | HTMLCanvasElement; ctx: OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D | null } {
+type WorkCanvas = {
+  canvas: OffscreenCanvas | HTMLCanvasElement;
+  ctx: OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D | null;
+};
+
+let tileScratch: WorkCanvas | null = null;
+
+function createWorkCanvas(w: number, h: number): WorkCanvas {
   if (typeof OffscreenCanvas !== 'undefined') {
     const canvas = new OffscreenCanvas(w, h);
     return { canvas, ctx: canvas.getContext('2d') };
@@ -84,6 +89,16 @@ function createWorkCanvas(
   canvas.width = w;
   canvas.height = h;
   return { canvas, ctx: canvas.getContext('2d') };
+}
+
+function getTileScratch(w: number, h: number): WorkCanvas {
+  if (!tileScratch) {
+    tileScratch = createWorkCanvas(w, h);
+  } else if (tileScratch.canvas.width !== w || tileScratch.canvas.height !== h) {
+    tileScratch.canvas.width = w;
+    tileScratch.canvas.height = h;
+  }
+  return tileScratch;
 }
 
 async function loadImagePixels(
@@ -98,8 +113,9 @@ async function loadImagePixels(
     const blob = await res.blob();
     const bitmap = await createImageBitmap(blob);
     try {
-      const { ctx } = createWorkCanvas(w, h);
+      const { ctx } = getTileScratch(w, h);
       if (!ctx) return null;
+      ctx.clearRect(0, 0, w, h);
       ctx.drawImage(bitmap, 0, 0, w, h);
       return new Uint32Array(ctx.getImageData(0, 0, w, h).data.buffer);
     } finally {
@@ -193,18 +209,7 @@ export function DopplerRadarOverlay({
     const lut = getRadarLut();
 
     const cacheBitmap = (key: string, bmp: ImageBitmap) => {
-      const cache = frameCacheRef.current;
-      if (cache.has(key)) {
-        cache.get(key)?.close();
-        cache.delete(key);
-      }
-      cache.set(key, bmp);
-      while (cache.size > MAX_FRAME_CACHE) {
-        const oldest = cache.keys().next().value;
-        if (oldest === undefined) break;
-        cache.get(oldest)?.close();
-        cache.delete(oldest);
-      }
+      setBoundedLru(frameCacheRef.current, key, bmp, MAX_FRAME_CACHE, (old) => old.close());
     };
 
     const loadRegion = (region: RadarRegion, ts: string) => {

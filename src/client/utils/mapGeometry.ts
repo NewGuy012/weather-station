@@ -10,7 +10,7 @@ export const MAP_HEIGHT = 610;
 export const usProjection = geoAlbersUsa().scale(1280).translate([488, 305]);
 export const usPathGen = geoPath(usProjection);
 
-export interface StateFeature {
+interface StateFeature {
   type: 'Feature';
   id?: string | number;
   properties: Record<string, unknown>;
@@ -65,21 +65,23 @@ function decodeUsStateFeatures(): StateFeature[] {
     return pts;
   };
 
-  return objects.states.geometries.map((geom) => ({
-    type: 'Feature',
-    id: geom.id,
-    properties: geom.properties ?? {},
-    geometry:
-      geom.type === 'Polygon'
-        ? { type: 'Polygon', coordinates: (geom.arcs as number[][]).map(decodeRing) }
-        : {
-            type: 'MultiPolygon',
-            coordinates: (geom.arcs as number[][][]).map((poly) => poly.map(decodeRing)),
-          },
-  }));
+  return objects.states.geometries
+    .filter((geom) => Object.hasOwn(STATE_BY_FIPS, String(geom.id ?? '').padStart(2, '0')))
+    .map((geom) => ({
+      type: 'Feature',
+      id: geom.id,
+      properties: geom.properties ?? {},
+      geometry:
+        geom.type === 'Polygon'
+          ? { type: 'Polygon', coordinates: (geom.arcs as number[][]).map(decodeRing) }
+          : {
+              type: 'MultiPolygon',
+              coordinates: (geom.arcs as number[][][]).map((poly) => poly.map(decodeRing)),
+            },
+    }));
 }
 
-export interface StateGeometryItem {
+interface StateGeometryItem {
   meta: StateMeta;
   pathD: string;
   bounds: [[number, number], [number, number]];

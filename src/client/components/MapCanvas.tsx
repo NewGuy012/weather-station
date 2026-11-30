@@ -1,6 +1,7 @@
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { TOP_CITIES_BY_STATE } from '../../shared/topCities';
 import type {
+  CityWeatherSnapshot,
   ColormapId,
   GeoJsonFeatureCollection,
   MetricLayer,
@@ -8,6 +9,7 @@ import type {
   StateCitiesWeatherResponse,
   StateWeatherSnapshot,
   TempUnit,
+  TopCityMeta,
   WeatherAlert,
 } from '../../shared/types';
 import {
@@ -57,6 +59,28 @@ import {
   hasActiveMapFx,
 } from '../../shared/weatherPhenomena';
 
+const EMPTY_ALERTS: Record<string, WeatherAlert[]> = {};
+
+const ALERT_SEVERITY_STYLE: Record<string, { fill: string; stroke: string; pulse?: boolean }> = {
+  Extreme: { fill: 'rgba(225, 29, 72, 0.34)', stroke: '#e11d48', pulse: true },
+  Severe: { fill: 'rgba(249, 115, 22, 0.28)', stroke: '#f97316', pulse: true },
+};
+const DEFAULT_ALERT_STYLE: { fill: string; stroke: string; pulse?: boolean } = {
+  fill: 'rgba(234, 179, 8, 0.22)',
+  stroke: '#eab308',
+};
+
+function isDryPrecipValue(
+  metric: MetricLayer,
+  rawMetric: number | null,
+  precipView: PrecipView,
+): boolean {
+  return (
+    metric === 'precipitation' &&
+    (rawMetric === null || rawMetric < (precipView === 'chance' ? 5 : 0.05))
+  );
+}
+
 interface MapCanvasProps {
   states: Record<string, StateWeatherSnapshot>;
   metric: MetricLayer;
@@ -72,25 +96,18 @@ interface MapCanvasProps {
   alertsByState?: Record<string, WeatherAlert[]>;
   alertPolygons?: GeoJsonFeatureCollection | null;
   showAlertPolygons?: boolean;
-  /** Disable keyboard shortcuts when a modal dialog is open */
   shortcutsEnabled?: boolean;
-  /** Detailed state inspection mode: auto-zoom selected state & render top 10 cities */
   detailedStateMode?: boolean;
-  onToggleDetailedStateMode?: () => void;
   stateCitiesWeather?: StateCitiesWeatherResponse | null;
   citiesLoading?: boolean;
   selectedCity?: string;
   onSelectCity?: (cityName: string) => void;
-  /** Optional canvas overlays rendered inside the exact 975x610 map coordinate space */
   overlays?: ReactNode;
   showWeatherFx?: boolean;
-  onToggleWeatherFx?: () => void;
   fxShowcase?: boolean;
   statePhenomena?: Record<string, StatePhenomenon>;
   onZoomChange?: (zoom: number) => void;
-  /** Optional initial zoom/pan view state (defaults to INITIAL_MAP_VIEW) */
   initialView?: MapViewState;
-  /** Exposed SVG ref for PNG export */
   mapContainerRef?: React.RefObject<HTMLDivElement | null>;
 }
 
@@ -106,19 +123,17 @@ export function MapCanvas({
   useTimeline,
   selectedCode,
   onSelectState,
-  alertsByState = {},
+  alertsByState = EMPTY_ALERTS,
   alertPolygons,
   showAlertPolygons = false,
   shortcutsEnabled = true,
   detailedStateMode = false,
-  onToggleDetailedStateMode,
   stateCitiesWeather = null,
   citiesLoading = false,
   selectedCity = '',
   onSelectCity,
   overlays,
   showWeatherFx = false,
-  onToggleWeatherFx,
   fxShowcase = false,
   statePhenomena,
   onZoomChange,
@@ -160,16 +175,13 @@ export function MapCanvas({
       const slice = resolveStateSlice(snap, timelineIndex, useTimeline);
       const rawMetric = extractMetricValue(metric, slice, snap.current, precipView);
       const fill = interpolateColor(rawMetric, activeStops, isDark, calmZero);
-      const isDryPrecip =
-        metric === 'precipitation' &&
-        (rawMetric === null || rawMetric < (precipView === 'chance' ? 5 : 0.05));
       byCode[item.meta.code] = {
         slice,
         displayVal: formatMetricMapValue(metric, rawMetric, unit, precipView),
         fill,
         lightFill: isColorLight(fill),
         phenomenon: resolvedPhenomena[item.meta.code]?.phenomenon ?? 'clear',
-        isDryPrecip,
+        isDryPrecip: isDryPrecipValue(metric, rawMetric, precipView),
         hasPrecipDot: !showWeatherFx && metric !== 'precipitation' && slice.precipitationMm >= 0.25,
       };
     }
@@ -212,6 +224,8 @@ export function MapCanvas({
   const suppressClickRef = useRef(false);
   const spaceHeldRef = useRef(spaceHeld);
   spaceHeldRef.current = spaceHeld;
+  const viewRef = useRef(view);
+  viewRef.current = view;
 
   const setStageRef = useCallback(
     (node: HTMLDivElement | null) => {
@@ -303,8 +317,8 @@ export function MapCanvas({
         pointerId: e.pointerId,
         startX: e.clientX,
         startY: e.clientY,
-        origX: view.pan.x,
-        origY: view.pan.y,
+        origX: viewRef.current.pan.x,
+        origY: viewRef.current.pan.y,
         moved: false,
         startedInPanMode,
       };
@@ -314,7 +328,7 @@ export function MapCanvas({
         setHovered(null);
       }
     },
-    [view.pan.x, view.pan.y],
+    [],
   );
 
   useEffect(() => {
@@ -424,18 +438,6 @@ export function MapCanvas({
 
       if (isEditableTarget(e.target)) return;
 
-      if (e.key.toLowerCase() === 'd' && !e.repeat && onToggleDetailedStateMode) {
-        e.preventDefault();
-        onToggleDetailedStateMode();
-        return;
-      }
-
-      if (e.key.toLowerCase() === 'a' && !e.repeat && onToggleWeatherFx) {
-        e.preventDefault();
-        onToggleWeatherFx();
-        return;
-      }
-
       const zoomAction = getZoomShortcutAction(e);
       if (zoomAction) {
         e.preventDefault();
@@ -476,7 +478,7 @@ export function MapCanvas({
       window.removeEventListener('keyup', handleKeyUp);
       window.removeEventListener('blur', handleBlur);
     };
-  }, [shortcutsEnabled, getStageSize, zoomByStep, onToggleDetailedStateMode, onToggleWeatherFx]);
+  }, [shortcutsEnabled, getStageSize, zoomByStep]);
 
   const showReset = isViewModified(view);
 
@@ -528,22 +530,19 @@ export function MapCanvas({
   const cityMarkers = useMemo(() => {
     if (!detailedStateMode || !selectedCode) return [];
 
-    const activeCities =
+    const sourceCities: Array<CityWeatherSnapshot | TopCityMeta> =
       stateCitiesWeather && stateCitiesWeather.code === selectedCode
         ? stateCitiesWeather.cities
-        : null;
+        : TOP_CITIES_BY_STATE[selectedCode] ?? [];
 
-    const baseItems = activeCities
-      ? activeCities.map((c) => {
-          const proj = usProjection([c.lon, c.lat]);
-          if (!proj) return null;
+    const projected = sourceCities
+      .map((c) => {
+        const proj = usProjection([c.lon, c.lat]);
+        if (!proj) return null;
+        if ('current' in c) {
           const slice = resolveStateSlice(c, timelineIndex, useTimeline);
           const rawMetric = extractMetricValue(metric, slice, c.current, precipView);
           const displayVal = formatMetricMapValue(metric, rawMetric, unit, precipView);
-          const fill = interpolateColor(rawMetric, activeStops, isDark, calmZero);
-          const isDryPrecip =
-            metric === 'precipitation' &&
-            (rawMetric === null || rawMetric < (precipView === 'chance' ? 5 : 0.05));
           const label = `${c.name} ${displayVal}`;
           return {
             rank: c.rank,
@@ -551,29 +550,25 @@ export function MapCanvas({
             px: proj[0],
             py: proj[1],
             displayVal,
-            fill,
-            isDryPrecip,
+            fill: interpolateColor(rawMetric, activeStops, isDark, calmZero),
+            isDryPrecip: isDryPrecipValue(metric, rawMetric, precipView),
             boxWidth: Math.max(76, Math.min(138, label.length * 5.6 + 22)),
             boxHeight: 20,
           };
-        })
-      : (TOP_CITIES_BY_STATE[selectedCode] ?? []).map((c) => {
-          const proj = usProjection([c.lon, c.lat]);
-          if (!proj) return null;
-          return {
-            rank: c.rank,
-            name: c.name,
-            px: proj[0],
-            py: proj[1],
-            displayVal: '…',
-            fill: isDark ? '#38bdf8' : '#0284c7',
-            isDryPrecip: false,
-            boxWidth: Math.max(66, Math.min(120, c.name.length * 5.6 + 18)),
-            boxHeight: 18,
-          };
-        });
-
-    const projected = baseItems.filter((item): item is NonNullable<typeof item> => item !== null);
+        }
+        return {
+          rank: c.rank,
+          name: c.name,
+          px: proj[0],
+          py: proj[1],
+          displayVal: '…',
+          fill: isDark ? '#38bdf8' : '#0284c7',
+          isDryPrecip: false,
+          boxWidth: Math.max(66, Math.min(120, c.name.length * 5.6 + 18)),
+          boxHeight: 18,
+        };
+      })
+      .filter((item): item is NonNullable<typeof item> => item !== null);
     const offsets = layoutCityMarkerOffsets(
       projected.map((item) => ({
         id: item.name,
@@ -722,32 +717,19 @@ export function MapCanvas({
 
           {alertPaths.length > 0 && (
             <g className="pointer-events-none">
-              {alertPaths.map((poly) => (
-                <path
-                  key={poly.id}
-                  d={poly.d}
-                  className={
-                    showWeatherFx && (poly.severity === 'Extreme' || poly.severity === 'Severe')
-                      ? 'ws-alert-pulse'
-                      : undefined
-                  }
-                  fill={
-                    poly.severity === 'Extreme'
-                      ? 'rgba(225, 29, 72, 0.34)'
-                      : poly.severity === 'Severe'
-                        ? 'rgba(249, 115, 22, 0.28)'
-                        : 'rgba(234, 179, 8, 0.22)'
-                  }
-                  stroke={
-                    poly.severity === 'Extreme'
-                      ? '#e11d48'
-                      : poly.severity === 'Severe'
-                        ? '#f97316'
-                        : '#eab308'
-                  }
-                  strokeWidth={0.8}
-                />
-              ))}
+              {alertPaths.map((poly) => {
+                const style = ALERT_SEVERITY_STYLE[poly.severity] ?? DEFAULT_ALERT_STYLE;
+                return (
+                  <path
+                    key={poly.id}
+                    d={poly.d}
+                    className={showWeatherFx && style.pulse ? 'ws-alert-pulse' : undefined}
+                    fill={style.fill}
+                    stroke={style.stroke}
+                    strokeWidth={0.8}
+                  />
+                );
+              })}
             </g>
           )}
         </svg>
