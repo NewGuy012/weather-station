@@ -10,7 +10,14 @@ import type {
   TempUnit,
   WeatherAlert,
 } from '../../shared/types';
-import { MAP_HEIGHT, MAP_WIDTH, getUsStateGeometries, usPathGen, usProjection } from '../utils/mapGeometry';
+import {
+  MAP_HEIGHT,
+  MAP_WIDTH,
+  getUsStateGeometries,
+  projectStateCity,
+  usPathGen,
+  usProjection,
+} from '../utils/mapGeometry';
 import {
   DEFAULT_ZOOM,
   DRAG_THRESHOLD_PX,
@@ -482,6 +489,11 @@ export function MapCanvas({
     [geometries, selectedCode],
   );
 
+  const selectedCityPoint = useMemo<[number, number] | null>(() => {
+    if (!selectedGeo) return null;
+    return projectStateCity(selectedGeo.meta.code, selectedCity) ?? selectedGeo.cityPoint;
+  }, [selectedGeo, selectedCity]);
+
   const wasFocusedRef = useRef(false);
   useEffect(() => {
     if (selectedGeo) {
@@ -591,6 +603,11 @@ export function MapCanvas({
     view.zoom,
   ]);
 
+  const normalizedSelectedCity = selectedCity.trim().toLowerCase();
+  const hasActiveCityMarker =
+    normalizedSelectedCity.length > 0 &&
+    cityMarkers.some((city) => city.name.toLowerCase() === normalizedSelectedCity);
+  const markerInvScale = 1 / Math.max(0.8, view.zoom);
   const hoveredSnap = hovered ? states[hovered.code] : undefined;
   const hoveredVisual = hovered ? stateVisuals[hovered.code] : undefined;
   const isPanning = isDragging || spaceHeld;
@@ -849,23 +866,28 @@ export function MapCanvas({
                   </g>
                 )}
 
-                {isSelected && !detailedStateMode && (
-                  <circle
-                    cx={item.cityPoint[0]}
-                    cy={item.cityPoint[1]}
-                    r={4}
-                    fill="#0284c7"
-                    stroke="#ffffff"
-                    strokeWidth={1.5}
-                  />
-                )}
               </g>
             );
           })}
 
+          {!detailedStateMode &&
+            selectedGeo &&
+            stateVisuals[selectedGeo.meta.code] &&
+            selectedCityPoint && (
+              <circle
+                cx={selectedCityPoint[0]}
+                cy={selectedCityPoint[1]}
+                r={4}
+                fill="#0284c7"
+                stroke="#ffffff"
+                strokeWidth={1.5}
+              />
+            )}
+
           {cityMarkers.map((city) => {
-            const invScale = 1 / Math.max(0.8, view.zoom);
-            const isActiveCity = city.name.toLowerCase() === selectedCity.toLowerCase();
+            const isActiveCity =
+              normalizedSelectedCity.length > 0 &&
+              city.name.toLowerCase() === normalizedSelectedCity;
             const { ox, oy } = city.offset;
             const showLeader = Math.hypot(ox, oy) > 14;
             const halfW = city.boxWidth / 2;
@@ -874,7 +896,7 @@ export function MapCanvas({
             return (
               <g
                 key={`top-city-${city.rank}-${city.name}`}
-                transform={`translate(${city.px}, ${city.py}) scale(${invScale})`}
+                transform={`translate(${city.px}, ${city.py}) scale(${markerInvScale})`}
                 className={spaceHeld ? 'pointer-events-none' : 'pointer-events-auto cursor-pointer'}
                 onClick={(e) => {
                   e.stopPropagation();
@@ -935,6 +957,18 @@ export function MapCanvas({
               </g>
             );
           })}
+
+          {detailedStateMode &&
+            selectedGeo &&
+            normalizedSelectedCity.length > 0 &&
+            selectedCityPoint &&
+            !hasActiveCityMarker && (
+              <g
+                transform={`translate(${selectedCityPoint[0]}, ${selectedCityPoint[1]}) scale(${markerInvScale})`}
+              >
+                <circle cx={0} cy={0} r={5} fill="#0284c7" stroke="#ffffff" strokeWidth={1.5} />
+              </g>
+            )}
         </svg>
       </div>
 

@@ -9,7 +9,12 @@ import { AlertsSection, StateDrawer } from '../src/client/components/StateDrawer
 import { HoverTooltip } from '../src/client/components/StateTooltip';
 import { TopBar } from '../src/client/components/TopBar';
 import { buildStateDetailCsv, buildStatesCsv } from '../src/client/utils/exporters';
-import { MAP_HEIGHT, MAP_WIDTH, getUsStateGeometries } from '../src/client/utils/mapGeometry';
+import {
+  MAP_HEIGHT,
+  MAP_WIDTH,
+  getUsStateGeometries,
+  projectStateCity,
+} from '../src/client/utils/mapGeometry';
 import {
   DEFAULT_ZOOM,
   INITIAL_MAP_VIEW,
@@ -709,5 +714,112 @@ describe('Colormaps, CSV Exporters & UI Smoke Tests', () => {
       }),
     );
     expect(dryChartHtml).toContain('No measurable precipitation');
+  });
+
+  test('positions the selected city blue dot at the selected city location', () => {
+    const dataset = seedHistorical as unknown as WeatherDatasetResponse;
+    const laPoint = projectStateCity('CA', 'Los Angeles')!;
+    const sfPoint = projectStateCity('CA', 'San Francisco')!;
+    const sjPoint = projectStateCity('CA', 'San Jose')!;
+    const flagstaffPoint = projectStateCity('AZ', 'Flagstaff')!;
+
+    expect(laPoint).toBeTruthy();
+    expect(sfPoint).toBeTruthy();
+    expect(sjPoint).toBeTruthy();
+    expect(flagstaffPoint).toBeTruthy();
+    expect(sfPoint[0]).not.toBeCloseTo(laPoint[0], 1);
+    expect(sfPoint[1]).not.toBeCloseTo(laPoint[1], 1);
+    expect(projectStateCity('CA', '')).toEqual(laPoint);
+    expect(projectStateCity('CA', 'Unknown City')).toEqual(laPoint);
+    expect(projectStateCity('ZZ', 'Nowhere')).toBeNull();
+
+    const sfSelectedHtml = renderToStaticMarkup(
+      createElement(MapCanvas, {
+        states: dataset.states,
+        metric: 'temperature',
+        unit: 'F',
+        isDark: true,
+        timelineIndex: 0,
+        useTimeline: false,
+        selectedCode: 'CA',
+        selectedCity: 'San Francisco',
+        onSelectState: () => {},
+      }),
+    );
+    expect(sfSelectedHtml).toContain(
+      `<circle cx="${sfPoint[0]}" cy="${sfPoint[1]}" r="4" fill="#0284c7"`,
+    );
+    expect(sfSelectedHtml).not.toContain(
+      `<circle cx="${laPoint[0]}" cy="${laPoint[1]}" r="4" fill="#0284c7"`,
+    );
+
+    const sjSelectedHtml = renderToStaticMarkup(
+      createElement(MapCanvas, {
+        states: dataset.states,
+        metric: 'temperature',
+        unit: 'F',
+        isDark: false,
+        timelineIndex: 0,
+        useTimeline: false,
+        selectedCode: 'CA',
+        selectedCity: 'San Jose',
+        onSelectState: () => {},
+      }),
+    );
+    expect(sjSelectedHtml).toContain(
+      `<circle cx="${sjPoint[0]}" cy="${sjPoint[1]}" r="4" fill="#0284c7"`,
+    );
+
+    const azDetailedFlagstaffHtml = renderToStaticMarkup(
+      createElement(MapCanvas, {
+        states: dataset.states,
+        metric: 'temperature',
+        unit: 'F',
+        isDark: true,
+        timelineIndex: 0,
+        useTimeline: false,
+        selectedCode: 'AZ',
+        selectedCity: 'Flagstaff',
+        detailedStateMode: true,
+        onSelectState: () => {},
+      }),
+    );
+    expect(azDetailedFlagstaffHtml).toContain(
+      `transform="translate(${flagstaffPoint[0]}, ${flagstaffPoint[1]}) scale(`,
+    );
+    expect(azDetailedFlagstaffHtml).toContain('r="5" fill="#0284c7"');
+
+    const caCitiesWeather: StateCitiesWeatherResponse = {
+      mode: 'historical',
+      code: 'CA',
+      name: 'California',
+      cached: true,
+      fetchedAt: '2026-11-24T12:00:00Z',
+      startDate: '2026-11-15',
+      endDate: '2026-11-19',
+      timelineHours: dataset.timelineHours,
+      cities: (TOP_CITIES_BY_STATE.CA ?? []).map((c) => ({
+        ...c,
+        timezone: 'UTC',
+        current: dataset.states.CA!.current,
+        timeline: dataset.states.CA!.timeline,
+      })),
+    };
+    const caDetailedSjHtml = renderToStaticMarkup(
+      createElement(MapCanvas, {
+        states: dataset.states,
+        metric: 'temperature',
+        unit: 'F',
+        isDark: true,
+        timelineIndex: 0,
+        useTimeline: true,
+        selectedCode: 'CA',
+        selectedCity: 'San Jose',
+        detailedStateMode: true,
+        stateCitiesWeather: caCitiesWeather,
+        onSelectState: () => {},
+      }),
+    );
+    expect(caDetailedSjHtml.match(/r="5" fill="#0284c7"/g)).toHaveLength(1);
   });
 });

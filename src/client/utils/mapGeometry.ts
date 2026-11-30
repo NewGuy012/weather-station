@@ -1,6 +1,7 @@
 import { type GeoPermissibleObjects, geoAlbersUsa, geoPath } from 'd3-geo';
 import usAtlasStates from 'us-atlas/states-10m.json';
 import { STATE_BY_FIPS, US_STATES } from '../../shared/states';
+import { findStateCity } from '../../shared/topCities';
 import type { StateMeta } from '../../shared/types';
 
 export const MAP_WIDTH = 975;
@@ -166,6 +167,17 @@ function buildGeometries(): void {
 export function getUsStateGeometries(): StateGeometryItem[] {
   buildGeometries();
   return cachedGeometries!;
+}
+
+/** Project a named city (falling back to the state's primary city) into map SVG coordinates. */
+export function projectStateCity(
+  code: string,
+  cityName?: string | null,
+): [number, number] | null {
+  const city = findStateCity(code, cityName) ?? findStateCity(code);
+  if (!city) return null;
+  const proj = usProjection([city.lon, city.lat]);
+  return proj ? [proj[0], proj[1]] : null;
 }
 
 export function getUsClipPath(): Path2D {
