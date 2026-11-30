@@ -1,11 +1,18 @@
 import type {
   ColormapId,
   MetricLayer,
+  PrecipView,
   StateCurrentMetrics,
   StateWeatherSnapshot,
   TempUnit,
+  WeatherMode,
 } from '../../shared/types';
-import { convertWind, formatPrecipValue, formatTemp } from '../../shared/units';
+import {
+  convertTemp,
+  convertWind,
+  formatPrecipDisplay,
+  formatTemp,
+} from '../../shared/units';
 
 export interface ColorStop {
   value: number;
@@ -24,6 +31,8 @@ export interface ResolvedStateSlice {
   temperatureF: number;
   apparentTemperatureF: number;
   precipitationMm: number;
+  precipitationProb: number | null;
+  precipitationTotalMm: number;
   windSpeedMph: number;
   windDirectionDeg: number;
   humidity: number;
@@ -57,6 +66,22 @@ const PRECIP_STOPS: ColorStop[] = [
   { value: 2, rgb: [56, 189, 248], label: '2' },
   { value: 5, rgb: [37, 99, 235], label: '5' },
   { value: 10, rgb: [109, 40, 217], label: '10+' },
+];
+
+const PRECIP_TOTAL_STOPS: ColorStop[] = [
+  { value: 0, rgb: [226, 232, 240], label: '0' },
+  { value: 2.5, rgb: [125, 211, 252], label: '2.5' },
+  { value: 10, rgb: [56, 189, 248], label: '10' },
+  { value: 25, rgb: [37, 99, 235], label: '25' },
+  { value: 50, rgb: [109, 40, 217], label: '50+' },
+];
+
+const PRECIP_CHANCE_STOPS: ColorStop[] = [
+  { value: 0, rgb: [226, 232, 240], label: '0%' },
+  { value: 20, rgb: [125, 211, 252], label: '20%' },
+  { value: 50, rgb: [56, 189, 248], label: '50%' },
+  { value: 75, rgb: [37, 99, 235], label: '75%' },
+  { value: 100, rgb: [109, 40, 217], label: '100%' },
 ];
 
 const WIND_STOPS: ColorStop[] = [
@@ -115,11 +140,7 @@ export const METRIC_SCALES: Record<MetricLayer, MetricScaleConfig> = {
     shortLabel: 'Precip',
     unitLabel: (u) => (u === 'C' ? 'mm/h' : 'in/h'),
     stops: PRECIP_STOPS,
-    formatMapValue: (v, u) => {
-      if (v === null) return '—';
-      if (v < 0.05) return '0';
-      return formatPrecipValue(v, u);
-    },
+    formatMapValue: (v, u) => (v === null ? '—' : formatPrecipDisplay(v, u)),
     extract: (s) => s.precipitationMm,
   },
   windSpeed: {
@@ -267,21 +288,152 @@ export function getNextColormapId(current: ColormapId): ColormapId {
   return COLORMAPS[(idx + 1) % COLORMAPS.length]?.id ?? 'default';
 }
 
+function estimateTimelinePrecipTotalMm(
+  snap: Pick<StateWeatherSnapshot, 'current' | 'timeline'>,
+): number {
+  const tl = snap.timeline;
+  if (!tl.length) return Math.max(0, snap.current.precipitationMm);
+  let strideHours = 1;
+  if (tl.length >= 2) {
+    const t0 = Date.parse(tl[0]!.time);
+    const t1 = Date.parse(tl[1]!.time);
+    if (Number.isFinite(t0) && Number.isFinite(t1) && t1 > t0) {
+      strideHours = Math.max(1, Math.min(6, Math.round((t1 - t0) / 3_600_000)));
+    }
+  }
+  const sum = tl.reduce((acc, pt) => acc + Math.max(0, pt.precipitationMm) * strideHours, 0);
+  return Number(sum.toFixed(2));
+}
+
 export function resolveStateSlice(
   snap: Pick<StateWeatherSnapshot, 'current' | 'timeline'>,
   timelineIndex: number,
   useTimeline: boolean,
 ): ResolvedStateSlice {
   const t = useTimeline ? snap.timeline[timelineIndex] : undefined;
+  const precipitationProb = useTimeline
+    ? t?.precipitationProb !== undefined
+      ? t.precipitationProb
+      : timelineIndex === 0
+        ? snap.current.precipitationProb
+        : null
+    : snap.current.precipitationProb;
+  const precipitationTotalMm =
+    snap.current.precipitationTotalMm !== undefined
+      ? Math.max(0, snap.current.precipitationTotalMm)
+      : estimateTimelinePrecipTotalMm(snap);
+
   return {
     temperatureF: t?.temperatureF ?? snap.current.temperatureF,
     apparentTemperatureF: t?.apparentTemperatureF ?? snap.current.apparentTemperatureF,
     precipitationMm: t?.precipitationMm ?? snap.current.precipitationMm,
+    precipitationProb,
+    precipitationTotalMm,
     windSpeedMph: t?.windSpeedMph ?? snap.current.windSpeedMph,
     windDirectionDeg: t?.windDirectionDeg ?? snap.current.windDirectionDeg,
     humidity: t?.humidity ?? snap.current.humidity,
     weatherCode: t?.weatherCode ?? snap.current.weatherCode,
   };
+}
+
+export function getBaseStopsForMetric(
+  metric: MetricLayer,
+  precipView: PrecipView = 'rate',
+): ColorStop[] {
+  if (metric === 'precipitation') {
+    if (precipView === 'total') return PRECIP_TOTAL_STOPS;
+    if (precipView === 'chance') return PRECIP_CHANCE_STOPS;
+    return PRECIP_STOPS;
+  }
+  return METRIC_SCALES[metric].stops;
+}
+
+export function formatMetricStopLabel(
+  metric: MetricLayer,
+  value: number,
+  unit: TempUnit,
+  isMax: boolean,
+  precipView: PrecipView = 'rate',
+): string {
+  const suffix = isMax ? '+' : '';
+  switch (metric) {
+    case 'temperature':
+    case 'apparentTemperature':
+      return `${convertTemp(value, unit)}°${suffix}`;
+    case 'windSpeed':
+      return `${convertWind(value, unit)}${suffix}`;
+    case 'humidity':
+      return `${Math.round(value)}%${suffix}`;
+    case 'precipitation': {
+      if (precipView === 'chance') return `${Math.round(value)}%`;
+      if (value <= 0) return '0';
+      if (precipView === 'total') {
+        if (unit === 'C') return `${value}${suffix}`;
+        const inches = value / 25.4;
+        return `${inches.toFixed(1).replace(/\.0$/, '')}${suffix}`;
+      }
+      if (unit === 'C') return `${value}${suffix}`;
+      const inches = value / 25.4;
+      return `${inches.toFixed(2).replace(/0$/, '')}${suffix}`;
+    }
+    case 'aqi':
+    case 'uvIndex':
+      return `${value}${suffix}`;
+  }
+}
+
+export function extractMetricValue(
+  metric: MetricLayer,
+  slice: ResolvedStateSlice,
+  current: StateCurrentMetrics,
+  precipView: PrecipView = 'rate',
+): number | null {
+  if (metric === 'precipitation') {
+    if (precipView === 'total') return slice.precipitationTotalMm;
+    if (precipView === 'chance') return slice.precipitationProb ?? current.precipitationProbMax ?? null;
+    return slice.precipitationMm;
+  }
+  return METRIC_SCALES[metric].extract(slice, current);
+}
+
+export function formatMetricMapValue(
+  metric: MetricLayer,
+  val: number | null,
+  unit: TempUnit,
+  precipView: PrecipView = 'rate',
+): string {
+  if (metric === 'precipitation') {
+    if (val === null || !Number.isFinite(val)) return '—';
+    if (precipView === 'chance') return `${Math.round(val)}%`;
+    return formatPrecipDisplay(val, unit);
+  }
+  return METRIC_SCALES[metric].formatMapValue(val, unit);
+}
+
+export function getMetricUnitLabel(
+  metric: MetricLayer,
+  unit: TempUnit,
+  precipView: PrecipView = 'rate',
+): string {
+  if (metric === 'precipitation') {
+    if (precipView === 'chance') return '%';
+    if (precipView === 'total') return unit === 'C' ? 'mm' : 'in';
+    return unit === 'C' ? 'mm/h' : 'in/h';
+  }
+  return METRIC_SCALES[metric].unitLabel(unit);
+}
+
+export function getMetricDisplayLabel(
+  metric: MetricLayer,
+  precipView: PrecipView = 'rate',
+  mode: WeatherMode = 'live',
+): string {
+  if (metric === 'precipitation') {
+    if (precipView === 'chance') return 'Precip Chance';
+    if (precipView === 'total') return mode === 'historical' ? 'Window Precip' : 'Today Precip';
+    return 'Precipitation';
+  }
+  return METRIC_SCALES[metric].label;
 }
 
 function samplePalette<T>(items: T[], normalizedPos: number): { a: T; b: T; frac: number } {
@@ -310,15 +462,27 @@ function sampleStopValue(stops: ColorStop[], normalizedPos: number): number {
 }
 
 /**
- * Resolve color stops for a metric under the active colormap and direction.
- * Preserves the metric's piecewise perceptual domain breakpoints and labels.
+ * Resolve color stops for a metric under the active colormap, direction, unit, and precip sub-mode.
+ * Preserves the metric's piecewise perceptual domain breakpoints with unit-accurate legend labels.
  */
 export function resolveMetricStops(
   metric: MetricLayer,
   colormap: ColormapId = 'default',
   reverse = false,
+  unit: TempUnit = 'F',
+  precipView: PrecipView = 'rate',
 ): ColorStop[] {
-  const baseStops = METRIC_SCALES[metric].stops;
+  const rawBaseStops = getBaseStopsForMetric(metric, precipView);
+  const baseStops = rawBaseStops.map((stop, idx) => ({
+    ...stop,
+    label: formatMetricStopLabel(
+      metric,
+      stop.value,
+      unit,
+      idx === rawBaseStops.length - 1,
+      precipView,
+    ),
+  }));
   const option = COLORMAP_BY_ID[colormap] ?? COLORMAPS[0]!;
 
   if (!option.palette) {
@@ -370,7 +534,13 @@ export function interpolateColor(
 
   // Soften zero precipitation/wind so calm regions stay subdued
   if (value <= (stops[0]?.value ?? 0)) {
-    if (calmZero || stops === PRECIP_STOPS || stops === WIND_STOPS) {
+    if (
+      calmZero ||
+      stops === PRECIP_STOPS ||
+      stops === PRECIP_TOTAL_STOPS ||
+      stops === PRECIP_CHANCE_STOPS ||
+      stops === WIND_STOPS
+    ) {
       return isDark ? 'rgb(24, 34, 52)' : 'rgb(235, 240, 247)';
     }
     const [r, g, b] = stops[0]!.rgb;

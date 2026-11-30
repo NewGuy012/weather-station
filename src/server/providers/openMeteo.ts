@@ -161,11 +161,13 @@ function extractTimelinePoint(
   tempFallback = 0,
 ): TimelinePoint {
   const tempF = num(hourly?.temperature_2m?.[idx], tempFallback);
+  const precipitationProb = optNum(hourly?.precipitation_probability?.[idx]);
   return {
     time,
     temperatureF: tempF,
     apparentTemperatureF: num(hourly?.apparent_temperature?.[idx], tempF),
     precipitationMm: num(hourly?.precipitation?.[idx]),
+    ...(precipitationProb !== null ? { precipitationProb } : {}),
     windSpeedMph: num(hourly?.wind_speed_10m?.[idx]),
     windDirectionDeg: num(hourly?.wind_direction_10m?.[idx]),
     humidity: num(hourly?.relative_humidity_2m?.[idx], 50),
@@ -224,12 +226,26 @@ function buildCurrentMetrics(params: {
   repHour?: Partial<HourlyPoint>;
   tempHighF: number;
   tempLowF: number;
+  precipitationTotalMm?: number;
+  precipitationProbMax?: number | null;
   uvFallback?: number | null;
   sunrise?: string;
   sunset?: string;
 }): StateCurrentMetrics {
-  const { mode, locCurrent, aq, aqHourIdx, repHour, tempHighF, tempLowF, uvFallback, sunrise, sunset } =
-    params;
+  const {
+    mode,
+    locCurrent,
+    aq,
+    aqHourIdx,
+    repHour,
+    tempHighF,
+    tempLowF,
+    precipitationTotalMm,
+    precipitationProbMax,
+    uvFallback,
+    sunrise,
+    sunset,
+  } = params;
   const useLiveCurrent = mode === 'live' && Boolean(locCurrent);
   const temperatureF = useLiveCurrent
     ? num(locCurrent?.temperature_2m)
@@ -252,6 +268,8 @@ function buildCurrentMetrics(params: {
       ? num(locCurrent?.precipitation)
       : repHour?.precipitationMm ?? 0,
     precipitationProb: repHour?.precipitationProb ?? null,
+    ...(precipitationTotalMm !== undefined ? { precipitationTotalMm } : {}),
+    ...(precipitationProbMax !== undefined ? { precipitationProbMax } : {}),
     windSpeedMph: useLiveCurrent ? num(locCurrent?.wind_speed_10m) : repHour?.windSpeedMph ?? 0,
     windGustMph: useLiveCurrent
       ? optNum(locCurrent?.wind_gusts_10m)
@@ -326,6 +344,17 @@ function extractLocationSnapshot(
     opts.mode === 'live' && loc.current ? num(loc.current.temperature_2m) : repTemp;
   const dailyHighs = (daily?.temperature_2m_max ?? []).filter((v): v is number => typeof v === 'number');
   const dailyLows = (daily?.temperature_2m_min ?? []).filter((v): v is number => typeof v === 'number');
+  const dailyPrecipSums = (daily?.precipitation_sum ?? []).filter(
+    (v): v is number => typeof v === 'number' && Number.isFinite(v),
+  );
+  const precipitationTotalMm =
+    opts.mode === 'live'
+      ? num(daily?.precipitation_sum?.[0], 0)
+      : dailyPrecipSums.length > 0
+        ? Number(dailyPrecipSums.reduce((acc, v) => acc + Math.max(0, v), 0).toFixed(2))
+        : 0;
+  const precipitationProbMax =
+    opts.mode === 'live' ? optNum(daily?.precipitation_probability_max?.[0]) : null;
 
   const current = buildCurrentMetrics({
     mode: opts.mode,
@@ -345,6 +374,8 @@ function extractLocationSnapshot(
         : dailyLows.length > 0
           ? Math.min(...dailyLows)
           : fallbackTemp,
+    precipitationTotalMm,
+    precipitationProbMax,
     uvFallback: optNum(daily?.uv_index_max?.[0]),
     sunrise: daily?.sunrise?.[0] ?? undefined,
     sunset: daily?.sunset?.[0] ?? undefined,
@@ -554,7 +585,7 @@ async function fetchBatchedWeatherAndAq(
       : [...HOURLY_BASE_FIELDS, 'precipitation_probability'],
     dailyFields: isHistorical
       ? [...DAILY_BASE_FIELDS, 'wind_speed_10m_max', 'wind_direction_10m_dominant']
-      : [...DAILY_BASE_FIELDS, 'uv_index_max'],
+      : [...DAILY_BASE_FIELDS, 'precipitation_probability_max', 'uv_index_max'],
     forecastDays: 3,
     weatherTimeoutMs: isHistorical ? 25_000 : 18_000,
     aqTimeoutMs: isHistorical ? 15_000 : 8_000,
@@ -700,6 +731,10 @@ export async function fetchStateDetail(opts: {
   const repDay = daily[0];
   const curTempFallback = repHour?.temperatureF ?? 60;
 
+  const precipitationTotalMm = isHistorical
+    ? Number(daily.reduce((acc, d) => acc + Math.max(0, d.precipitationSumMm), 0).toFixed(2))
+    : repDay?.precipitationSumMm ?? 0;
+
   const current = buildCurrentMetrics({
     mode: isHistorical ? 'historical' : 'live',
     locCurrent: weatherData.current,
@@ -708,6 +743,8 @@ export async function fetchStateDetail(opts: {
     repHour,
     tempHighF: repDay?.tempMaxF ?? curTempFallback,
     tempLowF: repDay?.tempMinF ?? curTempFallback,
+    precipitationTotalMm,
+    precipitationProbMax: isHistorical ? null : repDay?.precipitationProbMax ?? null,
     uvFallback: isHistorical ? null : repDay?.uvIndexMax ?? null,
     sunrise: repDay?.sunrise,
     sunset: repDay?.sunset,

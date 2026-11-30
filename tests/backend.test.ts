@@ -13,7 +13,16 @@ import { isValidPngBytes, parseNoaaCapabilitiesTimes } from '../src/server/provi
 import { buildHistoricalRadarFrames } from '../src/shared/radar';
 import { US_STATES } from '../src/shared/states';
 import { TOP_CITIES_BY_STATE } from '../src/shared/topCities';
-import { degToCompass, fToC, formatTemp } from '../src/shared/units';
+import {
+  degToCompass,
+  fToC,
+  formatPrecip,
+  formatPrecipCompact,
+  formatPrecipDisplay,
+  formatPrecipProb,
+  formatPrecipRate,
+  formatTemp,
+} from '../src/shared/units';
 import { getWmoInfo } from '../src/shared/wmoCodes';
 
 function makeLocationPayload(
@@ -40,6 +49,8 @@ function makeLocationPayload(
       time: ['2026-11-15'],
       temperature_2m_max: [Math.max(...temps) + 2],
       temperature_2m_min: [Math.min(...temps) - 2],
+      precipitation_sum: [4.6],
+      precipitation_probability_max: [85],
     },
     ...extra,
   };
@@ -90,8 +101,11 @@ describe('Providers & Shared Utilities', () => {
     );
     expect(hist.timelineHours).toEqual(['2026-11-15T00:00Z', '2026-11-15T01:00Z', '2026-11-15T02:00Z']);
     expect(hist.states.AL?.current.temperatureF).toBe(62);
+    expect(hist.states.AL?.current.precipitationTotalMm).toBe(4.6);
+    expect(hist.states.AL?.current.precipitationProbMax).toBeNull();
     expect(hist.states.AK?.current.usAqi).toBe(20);
     expect(hist.states.AK?.timeline[2]?.weatherCode).toBe(71);
+    expect(hist.states.AK?.timeline[1]?.precipitationProb).toBe(55);
 
     const live = buildCityBatchDataset(
       [
@@ -116,6 +130,9 @@ describe('Providers & Shared Utilities', () => {
     expect(live.cities[0]?.name).toBe('Los Angeles');
     expect(live.cities[0]?.current.usAqi).toBe(44);
     expect(live.cities[0]?.current.precipitationProb).toBe(10);
+    expect(live.cities[0]?.current.precipitationTotalMm).toBe(4.6);
+    expect(live.cities[0]?.current.precipitationProbMax).toBe(85);
+    expect(live.cities[0]?.timeline[2]?.precipitationProb).toBe(90);
   });
 
   test('parses NWS alerts, NOAA radar capabilities, PNG headers, and units', () => {
@@ -151,6 +168,15 @@ describe('Providers & Shared Utilities', () => {
 
     expect(Math.round(fToC(32))).toBe(0);
     expect(formatTemp(77, 'C', true)).toBe('25°C');
+    expect(formatPrecipDisplay(0.1, 'F')).toBe('<0.01');
+    expect(formatPrecipDisplay(2.54, 'F')).toBe('0.10');
+    expect(formatPrecipDisplay(0.02, 'F')).toBe('0');
+    expect(formatPrecipRate(0.1, 'F')).toBe('<0.01 in/h');
+    expect(formatPrecip(2.54, 'C')).toBe('2.5 mm');
+    expect(formatPrecipCompact(0.1, 'F')).toBe('<.01"');
+    expect(formatPrecipCompact(2.7, 'C')).toBe('2.7mm');
+    expect(formatPrecipProb(67.6)).toBe('68%');
+    expect(formatPrecipProb(null)).toBeNull();
     expect(degToCompass(225)).toBe('SW');
     expect(getWmoInfo(95).category).toBe('thunderstorm');
   });

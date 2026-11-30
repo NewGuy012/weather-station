@@ -9,6 +9,8 @@ export type MetricLayer =
   | 'uvIndex'
   | 'aqi';
 
+export type PrecipView = 'rate' | 'total' | 'chance';
+
 export type TempUnit = 'F' | 'C';
 
 export type ThemeMode = 'light' | 'dark';
@@ -64,6 +66,10 @@ export interface StateCurrentMetrics {
   dewPointF: number;
   precipitationMm: number;
   precipitationProb: number | null;
+  /** Daily (live) or multi-day window (historical) precipitation accumulation in mm */
+  precipitationTotalMm?: number;
+  /** Daily maximum precipitation probability (live mode) */
+  precipitationProbMax?: number | null;
   windSpeedMph: number;
   windGustMph: number | null;
   windDirectionDeg: number;
@@ -84,6 +90,7 @@ export interface TimelinePoint {
   temperatureF: number;
   apparentTemperatureF: number;
   precipitationMm: number;
+  precipitationProb?: number | null;
   windSpeedMph: number;
   windDirectionDeg: number;
   humidity: number;

@@ -30,9 +30,13 @@ import {
 } from '../src/client/utils/mapViewport';
 import {
   COLORMAPS,
+  extractMetricValue,
+  formatMetricMapValue,
+  getMetricUnitLabel,
   getNextColormapId,
   interpolateColor,
   resolveMetricStops,
+  resolveStateSlice,
   stopsToCssGradient,
 } from '../src/client/utils/scales';
 import seedHistorical from '../src/server/data/seedHistorical.json';
@@ -107,9 +111,28 @@ describe('Colormaps, CSV Exporters & UI Smoke Tests', () => {
     expect(interpolateColor(0, resolveMetricStops('precipitation', 'default', true), true, true)).toBe(
       'rgb(24, 34, 52)',
     );
+    const precipRateIn = resolveMetricStops('precipitation', 'default', false, 'F', 'rate');
+    expect(precipRateIn[0]?.label).toBe('0');
+    expect(precipRateIn[2]?.label).toBe('0.08');
+    expect(precipRateIn[4]?.label).toBe('0.39+');
+    const precipRateMm = resolveMetricStops('precipitation', 'default', false, 'C', 'rate');
+    expect(precipRateMm[4]?.label).toBe('10+');
+    const precipTotalIn = resolveMetricStops('precipitation', 'default', false, 'F', 'total');
+    expect(precipTotalIn[4]?.label).toBe('2+');
+    const precipChance = resolveMetricStops('precipitation', 'default', false, 'F', 'chance');
+    expect(precipChance[2]?.label).toBe('50%');
+    expect(getMetricUnitLabel('precipitation', 'F', 'total')).toBe('in');
+    expect(getMetricUnitLabel('precipitation', 'F', 'chance')).toBe('%');
+    expect(formatMetricMapValue('precipitation', 0.1, 'F', 'rate')).toBe('<0.01');
+    expect(formatMetricMapValue('precipitation', 65, 'F', 'chance')).toBe('65%');
     expect(getNextColormapId(COLORMAPS[COLORMAPS.length - 1]!.id)).toBe('default');
 
     const dataset = seedHistorical as unknown as WeatherDatasetResponse;
+    const caSlice = resolveStateSlice(dataset.states.CA!, 38, true);
+    expect(caSlice.precipitationTotalMm).toBeGreaterThan(15);
+    expect(extractMetricValue('precipitation', caSlice, dataset.states.CA!.current, 'total')).toBe(
+      caSlice.precipitationTotalMm,
+    );
     const csvLines = buildStatesCsv(dataset, 'F', 30, true).split('\n');
     expect(csvLines).toHaveLength(51);
     expect(csvLines[1]).toContain('AL,Alabama,Birmingham');

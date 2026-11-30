@@ -22,13 +22,40 @@ export function formatWind(mph: number, unit: TempUnit, includeUnit = true): str
   return includeUnit ? `${val} ${unit === 'C' ? 'km/h' : 'mph'}` : `${val}`;
 }
 
+/** Numeric precipitation value (for CSV exports and data tables). */
 export function formatPrecipValue(mm: number, unit: TempUnit): string {
-  return unit === 'C' ? mm.toFixed(1) : (mm / 25.4).toFixed(2);
+  const safe = Number.isFinite(mm) ? Math.max(0, mm) : 0;
+  return unit === 'C' ? safe.toFixed(1) : (safe / 25.4).toFixed(2);
+}
+
+/** Trace-safe display value for precipitation (avoids showing "0.00" for light rain in inches). */
+export function formatPrecipDisplay(mm: number, unit: TempUnit): string {
+  if (!Number.isFinite(mm) || mm < 0.05) return '0';
+  if (unit === 'C') return mm >= 10 ? mm.toFixed(1).replace(/\.0$/, '') : mm.toFixed(1);
+  const inches = mm / 25.4;
+  return inches < 0.01 ? '<0.01' : inches.toFixed(2);
 }
 
 export function formatPrecip(mm: number, unit: TempUnit, includeUnit = true): string {
-  const val = formatPrecipValue(mm, unit);
+  const val = formatPrecipDisplay(mm, unit);
   return includeUnit ? `${val} ${unit === 'C' ? 'mm' : 'in'}` : val;
+}
+
+export function formatPrecipRate(mm: number, unit: TempUnit, includeUnit = true): string {
+  const val = formatPrecipDisplay(mm, unit);
+  return includeUnit ? `${val} ${unit === 'C' ? 'mm/h' : 'in/h'}` : val;
+}
+
+export function formatPrecipCompact(mm: number, unit: TempUnit): string {
+  if (!Number.isFinite(mm) || mm < 0.05) return unit === 'C' ? '0mm' : '0"';
+  if (unit === 'C') return `${mm >= 10 ? Math.round(mm) : mm.toFixed(1)}mm`;
+  const inches = mm / 25.4;
+  return inches < 0.01 ? '<.01"' : `${inches.toFixed(2)}"`;
+}
+
+export function formatPrecipProb(prob: number | null | undefined): string | null {
+  if (typeof prob !== 'number' || !Number.isFinite(prob)) return null;
+  return `${Math.round(Math.max(0, Math.min(100, prob)))}%`;
 }
 
 export function degToCompass(deg: number): string {
