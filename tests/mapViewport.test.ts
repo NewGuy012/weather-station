@@ -41,6 +41,11 @@ import {
   resolveStateSlice,
   stopsToCssGradient,
 } from '../src/client/utils/scales';
+import {
+  formatRelativeAge,
+  formatTimeOnlyLabel,
+  formatTimestampLabel,
+} from '../src/client/utils/time';
 import seedHistorical from '../src/server/data/seedHistorical.json';
 import { STATE_BY_CODE, US_STATES } from '../src/shared/states';
 import { TOP_CITIES_BY_STATE } from '../src/shared/topCities';
@@ -287,6 +292,109 @@ describe('Colormaps, CSV Exporters & UI Smoke Tests', () => {
     );
     expect(topBarHtml).toContain('aria-label="Settings"');
     expect(topBarHtml).not.toContain('National weather extremes');
+    expect(topBarHtml).not.toContain('Syncing...');
+
+    expect(formatTimestampLabel('2026-11-30T20:06:25.123Z', 'utc')).toBe('Nov 30, 20:06 UTC');
+    expect(formatTimestampLabel('2026-11-30T00:00:00Z', 'utc')).toBe('Nov 30, 00:00 UTC');
+    expect(
+      formatTimestampLabel('2026-11-30T20:06:25.123Z', 'local', 'America/Los_Angeles'),
+    ).toBe('Nov 30, 12:06 PM PST');
+    expect(formatTimeOnlyLabel('2026-11-30T20:05:00Z', 'utc')).toBe('20:05 UTC');
+    expect(formatTimeOnlyLabel('2026-11-30T20:05:00Z', 'local', 'America/New_York')).toBe(
+      '3:05 PM EST',
+    );
+    expect(formatTimestampLabel(undefined, 'utc')).toBe('—');
+    expect(formatRelativeAge('2026-11-30T20:00:00Z', Date.parse('2026-11-30T20:08:00Z'))).toBe(
+      '8m ago',
+    );
+    expect(formatRelativeAge('2026-11-30T20:00:00Z', Date.parse('2026-11-30T20:00:20Z'))).toBe(
+      'just now',
+    );
+
+    const liveIso = '2026-11-30T20:06:25.123Z';
+    const liveTopBarLocalHtml = renderToStaticMarkup(
+      createElement(TopBar, {
+        mode: 'live',
+        onModeChange: () => {},
+        unit: 'F',
+        onUnitChange: () => {},
+        theme: 'dark',
+        onThemeToggle: () => {},
+        startDate: '2026-11-30',
+        endDate: '2026-12-02',
+        onSelectPreset: () => {},
+        onSelectCustomDates: () => {},
+        statesMeta: US_STATES,
+        onSelectState: () => {},
+        onRefresh: () => {},
+        onOpenExport: () => {},
+        isLoading: false,
+        sourceLabel: 'Live NOAA/Open-Meteo • Cached',
+        liveTimestamp: liveIso,
+        isCached: true,
+        timeZoneMode: 'local',
+        onTimeZoneModeChange: () => {},
+      }),
+    );
+    const expectedLocalLabel = formatTimestampLabel(liveIso, 'local');
+    expect(liveTopBarLocalHtml).toContain(expectedLocalLabel);
+    expect(liveTopBarLocalHtml).toContain('Nov 30, 20:06 UTC');
+    expect(liveTopBarLocalHtml).toContain('Cached');
+    expect(liveTopBarLocalHtml.indexOf('aria-label="Historical mode"')).toBeLessThan(
+      liveTopBarLocalHtml.indexOf(expectedLocalLabel),
+    );
+    expect(liveTopBarLocalHtml.indexOf(expectedLocalLabel)).toBeLessThan(
+      liveTopBarLocalHtml.indexOf('Find state or city...'),
+    );
+
+    const liveTopBarForecastUtcHtml = renderToStaticMarkup(
+      createElement(TopBar, {
+        mode: 'live',
+        onModeChange: () => {},
+        unit: 'F',
+        onUnitChange: () => {},
+        theme: 'dark',
+        onThemeToggle: () => {},
+        startDate: '2026-11-30',
+        endDate: '2026-12-02',
+        onSelectPreset: () => {},
+        onSelectCustomDates: () => {},
+        statesMeta: US_STATES,
+        onSelectState: () => {},
+        onRefresh: () => {},
+        onOpenExport: () => {},
+        isLoading: false,
+        sourceLabel: 'Live NOAA/Open-Meteo • Fresh',
+        liveTimestamp: '2026-12-01T14:00:00Z',
+        isForecastScrubbed: true,
+        timeZoneMode: 'utc',
+        onTimeZoneModeChange: () => {},
+      }),
+    );
+    expect(liveTopBarForecastUtcHtml).toContain('Forecast');
+    expect(liveTopBarForecastUtcHtml).toContain('Dec 1, 14:00 UTC');
+
+    const liveTopBarSyncingHtml = renderToStaticMarkup(
+      createElement(TopBar, {
+        mode: 'live',
+        onModeChange: () => {},
+        unit: 'F',
+        onUnitChange: () => {},
+        theme: 'dark',
+        onThemeToggle: () => {},
+        startDate: '2026-11-30',
+        endDate: '2026-12-02',
+        onSelectPreset: () => {},
+        onSelectCustomDates: () => {},
+        statesMeta: US_STATES,
+        onSelectState: () => {},
+        onRefresh: () => {},
+        onOpenExport: () => {},
+        isLoading: true,
+        sourceLabel: 'Loading live 50-state weather...',
+      }),
+    );
+    expect(liveTopBarSyncingHtml).toContain('Syncing...');
 
     const toolbarHtml = renderToStaticMarkup(
       createElement(MetricToolbar, {
@@ -351,9 +459,17 @@ describe('Colormaps, CSV Exporters & UI Smoke Tests', () => {
         useTimeline: true,
         selectedCode: 'CA',
         onSelectState: () => {},
+        initialView: { zoom: 2.23, pan: { x: 40, y: -20 } },
       }),
     );
     expect(selectedMapHtml).not.toContain('Clear selected state');
+    expect(selectedMapHtml).toContain('aria-label="Reset map view"');
+    expect(selectedMapHtml).toContain('left-3');
+    expect(selectedMapHtml).toContain('>Reset<');
+    expect(selectedMapHtml).not.toContain('right-[27.75rem]');
+    expect(selectedMapHtml).not.toContain('223%');
+    expect(selectedMapHtml).not.toContain('Reset view');
+    expect(selectedMapHtml).not.toContain('<kbd');
 
     const hoverHtml = renderToStaticMarkup(
       createElement(HoverTooltip, {

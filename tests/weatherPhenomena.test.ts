@@ -199,6 +199,76 @@ describe('Weather FX Rendering Smoke Tests', () => {
     expect(liveDockHtml).toContain('48h Forecast');
     expect(liveDockHtml).not.toContain('type="range"');
 
+    const expandedLiveDockHtml = renderToStaticMarkup(
+      createElement(BroadcastDock, {
+        mode: 'live',
+        timelineHours: ['2026-11-30T00:00Z', '2026-11-30T02:00Z'],
+        timelineIndex: 0,
+        onTimelineChange: () => {},
+        isTimelinePlaying: false,
+        onToggleTimelinePlay: () => {},
+        timelineSpeed: 1,
+        onCycleTimelineSpeed: () => {},
+        showRadar: true,
+        radarFrames: [
+          {
+            id: 'r1',
+            timestamp: '2026-11-30T20:05:00Z',
+            label: '20:05 UTC',
+            source: 'noaa-mrms',
+            hasAlaska: true,
+            hasHawaii: true,
+          },
+        ],
+        radarFrameIndex: 0,
+        onRadarFrameChange: () => {},
+        isRadarPlaying: false,
+        onToggleRadarPlay: () => {},
+        radarOpacity: 0.75,
+        onRadarOpacityChange: () => {},
+        radarLoading: false,
+        showWeatherFx: true,
+        expanded: true,
+        liveTimestamp: '2026-11-30T20:06:25.123Z',
+        timeZoneMode: 'utc',
+        onReturnToLive: () => {},
+      }),
+    );
+    expect(expandedLiveDockHtml).toContain('Live Observations');
+    expect(expandedLiveDockHtml).toContain('Nov 30, 20:06 UTC');
+    expect(expandedLiveDockHtml).toContain('20:05 UTC');
+    expect(expandedLiveDockHtml).not.toContain('Nov 30, 00:00 UTC');
+
+    const scrubbedLiveDockHtml = renderToStaticMarkup(
+      createElement(BroadcastDock, {
+        mode: 'live',
+        timelineHours: ['2026-11-30T00:00Z', '2026-11-30T02:00Z'],
+        timelineIndex: 1,
+        onTimelineChange: () => {},
+        isTimelinePlaying: false,
+        onToggleTimelinePlay: () => {},
+        timelineSpeed: 1,
+        onCycleTimelineSpeed: () => {},
+        showRadar: false,
+        radarFrames: [],
+        radarFrameIndex: 0,
+        onRadarFrameChange: () => {},
+        isRadarPlaying: false,
+        onToggleRadarPlay: () => {},
+        radarOpacity: 0.75,
+        onRadarOpacityChange: () => {},
+        radarLoading: false,
+        showWeatherFx: true,
+        expanded: true,
+        liveTimestamp: '2026-11-30T20:06:25.123Z',
+        timeZoneMode: 'utc',
+        onReturnToLive: () => {},
+      }),
+    );
+    expect(scrubbedLiveDockHtml).toContain('48h Forecast Sweep');
+    expect(scrubbedLiveDockHtml).toContain('Nov 30, 02:00 UTC');
+    expect(scrubbedLiveDockHtml).toContain('Return to current live observations');
+
     const mapBadgesHtml = renderToStaticMarkup(
       createElement(MapCanvas, {
         states: dataset.states,

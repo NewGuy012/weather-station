@@ -81,6 +81,8 @@ interface MapCanvasProps {
   fxShowcase?: boolean;
   statePhenomena?: Record<string, StatePhenomenon>;
   onZoomChange?: (zoom: number) => void;
+  /** Optional initial zoom/pan view state (defaults to INITIAL_MAP_VIEW) */
+  initialView?: MapViewState;
   /** Exposed SVG ref for PNG export */
   mapContainerRef?: React.RefObject<HTMLDivElement | null>;
 }
@@ -113,6 +115,7 @@ export function MapCanvas({
   fxShowcase = false,
   statePhenomena,
   onZoomChange,
+  initialView = INITIAL_MAP_VIEW,
   mapContainerRef,
 }: MapCanvasProps) {
   const geometries = useMemo(() => getUsStateGeometries(), []);
@@ -182,7 +185,7 @@ export function MapCanvas({
   ]);
 
   const [hovered, setHovered] = useState<{ code: string; x: number; y: number } | null>(null);
-  const [view, setView] = useState<MapViewState>(INITIAL_MAP_VIEW);
+  const [view, setView] = useState<MapViewState>(initialView);
   const [spaceHeld, setSpaceHeld] = useState(false);
   const [dragActive, setDragActive] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
@@ -944,18 +947,11 @@ export function MapCanvas({
             setView(INITIAL_MAP_VIEW);
           }}
           aria-label="Reset map view"
-          title="Reset map zoom and pan (0)"
-          className={`no-print fixed top-20 right-3 z-20 flex items-center gap-1.5 rounded-full border border-slate-200/85 bg-white/90 px-3 py-1.5 text-xs font-medium text-sky-700 shadow-md backdrop-blur-md transition-all duration-200 hover:bg-sky-50 dark:border-slate-700/70 dark:bg-slate-900/90 dark:text-sky-300 dark:hover:bg-slate-800 ${
-            selectedCode ? 'sm:right-[27.75rem]' : ''
-          }`}
+          title="Reset map zoom and pan"
+          className="no-print fixed top-[15rem] left-3 z-20 flex items-center gap-1.5 rounded-xl border border-slate-200/80 bg-white/85 px-2.5 py-1.5 text-xs font-medium text-sky-700 shadow-sm backdrop-blur-md transition hover:bg-white md:top-[13rem] dark:border-slate-700/60 dark:bg-slate-900/85 dark:text-sky-300 dark:hover:bg-slate-800"
         >
           <RotateCcw size={13} />
-          <span className="tabular-nums">
-            {Math.abs(view.zoom - 1) >= 0.05 ? `${Math.round(view.zoom * 100)}% • Reset` : 'Reset view'}
-          </span>
-          <kbd className="rounded bg-sky-100/80 px-1 py-0.5 text-[9px] leading-none font-semibold text-sky-600 dark:bg-sky-500/20 dark:text-sky-300">
-            0
-          </kbd>
+          <span>Reset</span>
         </button>
       )}
 

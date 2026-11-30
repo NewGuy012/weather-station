@@ -1,6 +1,12 @@
 import { Download, FileJson, FileSpreadsheet, Image, Printer, X } from './Icons';
 import { useState } from 'react';
-import type { StateDetailResponse, TempUnit, WeatherAlert, WeatherDatasetResponse } from '../../shared/types';
+import type {
+  StateDetailResponse,
+  TempUnit,
+  TimeZoneMode,
+  WeatherAlert,
+  WeatherDatasetResponse,
+} from '../../shared/types';
 import { formatTemp, formatWind } from '../../shared/units';
 import { getWmoInfo } from '../../shared/wmoCodes';
 import {
@@ -12,6 +18,7 @@ import {
   triggerDownload,
 } from '../utils/exporters';
 import { resolveStateSlice } from '../utils/scales';
+import { formatTimestampLabel } from '../utils/time';
 import { useDismiss } from '../utils/useDismiss';
 
 interface ExportModalProps {
@@ -26,6 +33,7 @@ interface ExportModalProps {
   timelineIndex: number;
   useTimeline: boolean;
   isDark: boolean;
+  timeZoneMode?: TimeZoneMode;
   mapContainerRef: React.RefObject<HTMLDivElement | null>;
 }
 
@@ -41,6 +49,7 @@ export function ExportModal({
   timelineIndex,
   useTimeline,
   isDark,
+  timeZoneMode = 'local',
   mapContainerRef,
 }: ExportModalProps) {
   const [pngBusy, setPngBusy] = useState(false);
@@ -52,6 +61,8 @@ export function ExportModal({
   const activeScope = scope === 'state' && detail ? 'state' : 'national';
   const sortedStates = getSortedStates(dataset.states);
   const stateAlerts = detail?.alerts.length ? detail.alerts : alerts;
+  const activeTimestamp = resolveActiveTimestamp(dataset, timelineIndex, useTimeline);
+  const formattedTimestamp = formatTimestampLabel(activeTimestamp, timeZoneMode);
 
   const handleDownloadCsv = () => {
     if (activeScope === 'state' && detail) {
@@ -77,11 +88,10 @@ export function ExportModal({
     setPngBusy(true);
     setPngError(null);
     try {
-      const ts = resolveActiveTimestamp(dataset, timelineIndex, useTimeline);
       await exportMapAsPng(
         mapContainerRef.current,
         'US Weather Station — 50-State Snapshot',
-        `${dataset.mode === 'historical' ? 'Historical Archive' : 'Live Feed'} • ${ts}`,
+        `${dataset.mode === 'historical' ? 'Historical Archive' : 'Live Feed'} • ${formattedTimestamp}`,
         isDark,
       );
     } catch (err) {
@@ -184,7 +194,9 @@ export function ExportModal({
                   : '50-State Weather Briefing Preview'}
               </div>
               <div className="text-[11px] text-slate-500 tabular-nums">
-                {dataset.startDate} → {dataset.endDate}
+                {dataset.mode === 'historical'
+                  ? `${dataset.startDate} → ${dataset.endDate}`
+                  : formattedTimestamp}
               </div>
             </div>
 

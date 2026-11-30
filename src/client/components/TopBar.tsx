@@ -2,6 +2,7 @@ import {
   ArrowLeftRight,
   Calendar,
   Check,
+  Clock,
   Compass,
   Moon,
   Palette,
@@ -21,10 +22,16 @@ import type {
   StateMeta,
   TempUnit,
   ThemeMode,
+  TimeZoneMode,
   WeatherMode,
 } from '../../shared/types';
 import { isEditableTarget } from '../utils/mapViewport';
 import { COLORMAPS, resolveMetricStops, stopsToCssGradient } from '../utils/scales';
+import {
+  formatRelativeAge,
+  formatTimestampLabel,
+  getLocalTimeZoneAbbr,
+} from '../utils/time';
 import { useDismiss } from '../utils/useDismiss';
 
 interface TopBarProps {
@@ -51,6 +58,11 @@ interface TopBarProps {
   onOpenExport: () => void;
   isLoading: boolean;
   sourceLabel: string;
+  liveTimestamp?: string;
+  isForecastScrubbed?: boolean;
+  isCached?: boolean;
+  timeZoneMode?: TimeZoneMode;
+  onTimeZoneModeChange?: (tz: TimeZoneMode) => void;
 }
 
 export function TopBar({
@@ -77,6 +89,11 @@ export function TopBar({
   onOpenExport,
   isLoading,
   sourceLabel,
+  liveTimestamp,
+  isForecastScrubbed = false,
+  isCached = false,
+  timeZoneMode = 'local',
+  onTimeZoneModeChange,
 }: TopBarProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
@@ -132,6 +149,50 @@ export function TopBar({
       .slice(0, 8);
   }, [searchQuery, statesMeta]);
 
+  const localTzAbbr = useMemo(() => getLocalTimeZoneAbbr(), []);
+  const liveLabel = liveTimestamp ? formatTimestampLabel(liveTimestamp, timeZoneMode) : null;
+  const liveTitle = liveTimestamp
+    ? [
+        `${isForecastScrubbed ? '48h forecast step' : 'Live observations'}: ${(() => {
+          const localStr = formatTimestampLabel(liveTimestamp, 'local');
+          const utcStr = formatTimestampLabel(liveTimestamp, 'utc');
+          return localStr === utcStr ? utcStr : `${localStr} (${utcStr})`;
+        })()}`,
+        !isForecastScrubbed ? formatRelativeAge(liveTimestamp) : null,
+        !isForecastScrubbed ? (isCached ? 'Cached' : 'Fresh') : null,
+        onTimeZoneModeChange ? 'Click to switch Local / UTC' : null,
+      ]
+        .filter(Boolean)
+        .join(' • ')
+    : 'Loading live weather timestamp...';
+
+  const livePillClass =
+    'flex shrink-0 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2 py-1.5 text-xs font-medium whitespace-nowrap text-slate-700 transition lg:px-2.5 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-200';
+  const livePillContent = liveLabel ? (
+    <>
+      <Clock
+        size={13}
+        className={`shrink-0 ${isForecastScrubbed ? 'text-sky-500' : 'text-emerald-500'}`}
+      />
+      {isForecastScrubbed && (
+        <>
+          <span className="hidden text-[11px] font-semibold text-sky-600 sm:inline dark:text-sky-400">
+            Forecast
+          </span>
+          <span aria-hidden="true" className="hidden text-slate-300 sm:inline dark:text-slate-600">
+            •
+          </span>
+        </>
+      )}
+      <span className="tabular-nums">{liveLabel}</span>
+    </>
+  ) : (
+    <>
+      <Clock size={13} className="shrink-0 animate-pulse text-emerald-500/70" />
+      <span className="tabular-nums text-slate-400 dark:text-slate-500">Syncing...</span>
+    </>
+  );
+
   return (
     <header className="no-print pointer-events-none fixed inset-x-0 top-3 z-30 flex justify-center px-3">
       <div className="pointer-events-auto flex w-full max-w-[86.25rem] flex-wrap items-center justify-between gap-x-1.5 gap-y-1.5 rounded-2xl border border-slate-200/80 bg-white/85 px-2.5 py-2 shadow-sm backdrop-blur-md lg:gap-x-2 lg:px-3 dark:border-slate-700/60 dark:bg-slate-900/85">
@@ -148,7 +209,10 @@ export function TopBar({
                 50 States
               </span>
             </div>
-            <p className="hidden max-w-[13.5rem] truncate text-[11px] text-slate-500 lg:block dark:text-slate-400">
+            <p
+              title={sourceLabel}
+              className="hidden max-w-[16rem] truncate text-[11px] text-slate-500 lg:block dark:text-slate-400"
+            >
               {sourceLabel}
             </p>
           </div>
@@ -185,6 +249,27 @@ export function TopBar({
               <span className="hidden min-[860px]:inline">Historical</span>
             </button>
           </div>
+
+          {mode === 'live' &&
+            (onTimeZoneModeChange && liveLabel ? (
+              <button
+                type="button"
+                onClick={() => onTimeZoneModeChange(timeZoneMode === 'local' ? 'utc' : 'local')}
+                aria-label={`${isForecastScrubbed ? 'Forecast timestamp' : 'Live timestamp'}: ${liveLabel}. Switch to ${timeZoneMode === 'local' ? 'UTC' : 'local time'}`}
+                title={liveTitle}
+                className={`${livePillClass} hover:bg-slate-50 dark:hover:bg-slate-800`}
+              >
+                {livePillContent}
+              </button>
+            ) : (
+              <div
+                aria-label={liveLabel ? `Live timestamp: ${liveLabel}` : 'Syncing live timestamp'}
+                title={liveTitle}
+                className={livePillClass}
+              >
+                {livePillContent}
+              </div>
+            ))}
 
           {mode === 'historical' && (
             <div ref={dateMenuRef} className="relative shrink-0">
@@ -429,6 +514,40 @@ export function TopBar({
                       </button>
                     </div>
                   </div>
+
+                  {onTimeZoneModeChange && (
+                    <div>
+                      <div className="mb-1.5 text-[10px] font-semibold tracking-wider text-slate-400 uppercase">
+                        Time Zone
+                      </div>
+                      <div className="grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-0.5 text-xs font-medium dark:bg-slate-800">
+                        <button
+                          type="button"
+                          onClick={() => onTimeZoneModeChange('local')}
+                          aria-pressed={timeZoneMode === 'local'}
+                          className={`rounded-lg px-2 py-1.5 transition ${
+                            timeZoneMode === 'local'
+                              ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-700 dark:text-white'
+                              : 'text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200'
+                          }`}
+                        >
+                          {localTzAbbr ? `Local (${localTzAbbr})` : 'Local'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onTimeZoneModeChange('utc')}
+                          aria-pressed={timeZoneMode === 'utc'}
+                          className={`rounded-lg px-2 py-1.5 transition ${
+                            timeZoneMode === 'utc'
+                              ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-700 dark:text-white'
+                              : 'text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200'
+                          }`}
+                        >
+                          UTC
+                        </button>
+                      </div>
+                    </div>
+                  )}
 
                   {onColormapChange && (
                     <div className="border-t border-slate-100 pt-2.5 dark:border-slate-800">

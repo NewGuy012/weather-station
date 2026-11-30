@@ -13,12 +13,15 @@ import type {
   StateDetailResponse,
   TempUnit,
   ThemeMode,
+  TimeZoneMode,
   WeatherDatasetResponse,
   WeatherMode,
 } from '../shared/types';
 import { classifyStatesPhenomena, hasActiveMapFx } from '../shared/weatherPhenomena';
+import { resolveActiveTimestamp } from './utils/exporters';
 import { isEditableTarget } from './utils/mapViewport';
 import { COLORMAP_BY_ID, getNextColormapId } from './utils/scales';
+import { formatRelativeAge } from './utils/time';
 import { BroadcastDock } from './components/BroadcastDock';
 import { DopplerRadarOverlay } from './components/DopplerRadarOverlay';
 import { ExportModal } from './components/ExportModal';
@@ -60,6 +63,11 @@ function getInitialTheme(): ThemeMode {
 function getInitialColormap(): ColormapId {
   const saved = readStorage('ws-colormap') as ColormapId | null;
   return saved && saved in COLORMAP_BY_ID ? saved : 'default';
+}
+
+function getInitialTimeZoneMode(): TimeZoneMode {
+  const saved = readStorage('ws-timezone');
+  return saved === 'utc' || saved === 'local' ? saved : 'local';
 }
 
 function isAbortError(err: unknown): boolean {
@@ -166,6 +174,8 @@ export function App() {
   const [precipView, setPrecipView] = useState<PrecipView>('rate');
   const [colormap, setColormap] = useState<ColormapId>(getInitialColormap);
   const [reverseColormap, setReverseColormap] = useState(() => readStorage('ws-colormap-reverse') === '1');
+  const [timeZoneMode, setTimeZoneMode] = useState<TimeZoneMode>(getInitialTimeZoneMode);
+  const [nowMs, setNowMs] = useState(() => Date.now());
 
   const [startDate, setStartDate] = useState(DEFAULT_HISTORICAL_PRESET.startDate);
   const [endDate, setEndDate] = useState(DEFAULT_HISTORICAL_PRESET.endDate);
@@ -226,6 +236,17 @@ export function App() {
   useEffect(() => {
     writeStorage('ws-colormap-reverse', reverseColormap ? '1' : '0');
   }, [reverseColormap]);
+
+  useEffect(() => {
+    writeStorage('ws-timezone', timeZoneMode);
+  }, [timeZoneMode]);
+
+  useEffect(() => {
+    if (mode !== 'live') return;
+    setNowMs(Date.now());
+    const id = window.setInterval(() => setNowMs(Date.now()), 30_000);
+    return () => window.clearInterval(id);
+  }, [mode, dataset?.fetchedAt]);
 
   useEffect(() => {
     if (exportOpen) return;
@@ -557,13 +578,22 @@ export function App() {
     return count;
   }, [showWeatherFx, dataset, fxShowcase, statePhenomena, metric]);
 
-  const sourceLabel = dataset
-    ? mode === 'historical'
-      ? dataset.presetLabel ?? 'Historical Archive'
-      : `Live NOAA/Open-Meteo ${dataset.cached ? '• Cached' : '• Fresh'}`
-    : mode === 'live'
-      ? 'Loading live 50-state weather...'
-      : 'Loading 50-state archive...';
+  const liveDataset = dataset && dataset.mode === 'live' ? dataset : null;
+  const activeLiveTimestamp = liveDataset
+    ? resolveActiveTimestamp(liveDataset, timelineIndex, useTimeline)
+    : undefined;
+  const liveAge = liveDataset ? formatRelativeAge(liveDataset.fetchedAt, nowMs) : null;
+
+  const sourceLabel =
+    dataset && dataset.mode === mode
+      ? mode === 'historical'
+        ? dataset.presetLabel ?? 'Historical Archive'
+        : dataset.cached
+          ? `Live NOAA/Open-Meteo • Cached${liveAge && liveAge !== 'just now' ? ` (${liveAge})` : ''}`
+          : 'Live NOAA/Open-Meteo • Fresh'
+      : mode === 'live'
+        ? 'Loading live 50-state weather...'
+        : 'Loading 50-state archive...';
 
   return (
     <div className="relative h-full w-full overflow-hidden bg-[var(--bg-canvas)] text-[var(--text-primary)]">
@@ -603,6 +633,11 @@ export function App() {
         }}
         isLoading={isLoading}
         sourceLabel={sourceLabel}
+        liveTimestamp={activeLiveTimestamp}
+        isForecastScrubbed={mode === 'live' && useTimeline}
+        isCached={liveDataset?.cached ?? false}
+        timeZoneMode={timeZoneMode}
+        onTimeZoneModeChange={setTimeZoneMode}
       />
 
       {dataset && (
@@ -798,6 +833,12 @@ export function App() {
           activeFxCount={activeFxCount}
           expanded={dockExpanded}
           onToggleExpanded={() => dispatchModeFx({ type: 'toggleDockExpanded' })}
+          liveTimestamp={liveDataset?.fetchedAt}
+          timeZoneMode={timeZoneMode}
+          onReturnToLive={() => {
+            setIsTimelinePlaying(false);
+            setTimelineIndex(0);
+          }}
         />
       )}
 
@@ -813,6 +854,7 @@ export function App() {
         timelineIndex={timelineIndex}
         useTimeline={useTimeline}
         isDark={theme === 'dark'}
+        timeZoneMode={timeZoneMode}
         mapContainerRef={mapContainerRef}
       />
 
@@ -824,6 +866,7 @@ export function App() {
         unit={unit}
         timelineIndex={timelineIndex}
         useTimeline={useTimeline}
+        timeZoneMode={timeZoneMode}
       />
     </div>
   );

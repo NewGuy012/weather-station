@@ -15,6 +15,8 @@ export type TempUnit = 'F' | 'C';
 
 export type ThemeMode = 'light' | 'dark';
 
+export type TimeZoneMode = 'local' | 'utc';
+
 export type ColormapId =
   | 'default'
   | 'viridis'

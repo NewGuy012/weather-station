@@ -1,6 +1,7 @@
 import type {
   StateDetailResponse,
   TempUnit,
+  TimeZoneMode,
   WeatherAlert,
   WeatherDatasetResponse,
 } from '../../shared/types';
@@ -15,6 +16,7 @@ import {
 import { getWmoInfo } from '../../shared/wmoCodes';
 import { getSortedStates, resolveActiveTimestamp } from '../utils/exporters';
 import { resolveStateSlice } from '../utils/scales';
+import { formatTimestampLabel } from '../utils/time';
 
 interface PrintSheetProps {
   scope: 'national' | 'state';
@@ -24,6 +26,7 @@ interface PrintSheetProps {
   unit: TempUnit;
   timelineIndex: number;
   useTimeline: boolean;
+  timeZoneMode?: TimeZoneMode;
 }
 
 export function PrintSheet({
@@ -34,10 +37,12 @@ export function PrintSheet({
   unit,
   timelineIndex,
   useTimeline,
+  timeZoneMode = 'local',
 }: PrintSheetProps) {
   if (!dataset) return null;
 
   const activeTime = resolveActiveTimestamp(dataset, timelineIndex, useTimeline);
+  const formattedTime = formatTimestampLabel(activeTime, timeZoneMode);
   const showState = scope === 'state' && detail !== null;
   const sortedStates = getSortedStates(dataset.states);
   const stateAlerts = detail?.alerts.length ? detail.alerts : alerts;
@@ -70,7 +75,7 @@ export function PrintSheet({
           <div>
             Window: {dataset.startDate} → {dataset.endDate}
           </div>
-          <div>Snapshot: {activeTime}</div>
+          <div>Snapshot: {formattedTime}</div>
         </div>
       </div>
 
