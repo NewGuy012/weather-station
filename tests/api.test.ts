@@ -147,18 +147,21 @@ describe('API Router & Security', () => {
     expect(liveImgRes?.headers.get('X-Radar-Cache')).toBe('hit');
   });
 
-  test('rejects oversized or error upstream payloads without poisoning cache', async () => {
+  test('rejects oversized, redirect, or error upstream payloads without poisoning cache', async () => {
     clearWorkerMemoryCache();
     const cache = new WorkerWeatherCache();
     const origFetch = globalThis.fetch;
+    const redirectModes: Array<RequestRedirect | undefined> = [];
 
-    globalThis.fetch = (() =>
-      Promise.resolve(
+    globalThis.fetch = ((_input: RequestInfo | URL, init?: RequestInit) => {
+      redirectModes.push(init?.redirect);
+      return Promise.resolve(
         new Response(JSON.stringify({ error: true, reason: 'rate limit' }), {
           status: 200,
           headers: { 'Content-Type': 'application/json' },
         }),
-      )) as unknown as typeof fetch;
+      );
+    }) as unknown as typeof fetch;
 
     try {
       const errRes = await handleApiRequest(
@@ -166,6 +169,23 @@ describe('API Router & Security', () => {
         cache,
       );
       expect(errRes?.status).toBe(502);
+      expect(redirectModes.length).toBeGreaterThan(0);
+      expect(redirectModes.every((mode) => mode === 'manual')).toBe(true);
+      expect(await cache.getJson('live:states')).toBeNull();
+
+      // Upstream 3xx redirects are rejected without following
+      globalThis.fetch = ((_input: RequestInfo | URL, init?: RequestInit) => {
+        expect(init?.redirect).toBe('manual');
+        return Promise.resolve(
+          new Response(null, { status: 302, headers: { Location: 'https://example.com/' } }),
+        );
+      }) as unknown as typeof fetch;
+
+      const redirRes = await handleApiRequest(
+        new Request('http://localhost/api/states?mode=live'),
+        cache,
+      );
+      expect(redirRes?.status).toBe(502);
       expect(await cache.getJson('live:states')).toBeNull();
 
       // Oversized chunked radar stream without Content-Length is aborted and not cached
@@ -177,10 +197,12 @@ describe('API Router & Security', () => {
           ctrl.close();
         },
       });
-      globalThis.fetch = (() =>
-        Promise.resolve(
+      globalThis.fetch = ((_input: RequestInfo | URL, init?: RequestInit) => {
+        expect(init?.redirect).toBe('manual');
+        return Promise.resolve(
           new Response(bigStream, { status: 200, headers: { 'Content-Type': 'image/png' } }),
-        )) as unknown as typeof fetch;
+        );
+      }) as unknown as typeof fetch;
 
       const overRes = await handleApiRequest(
         new Request(`http://localhost/api/radar/image?mode=live&region=conus&ts=${encodeURIComponent(liveTs)}`),

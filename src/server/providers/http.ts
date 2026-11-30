@@ -40,16 +40,37 @@ export async function readBoundedBytes(res: Response, maxBytes: number): Promise
   return out;
 }
 
+function isRedirectResponse(res: Response): boolean {
+  return res.type === 'opaqueredirect' || (res.status >= 300 && res.status < 400);
+}
+
+/**
+ * Fetch an upstream URL with a timeout while refusing HTTP redirects.
+ * Uses `redirect: 'manual'` because Cloudflare Workers rejects `redirect: 'error'`.
+ */
+export async function fetchNoRedirect(
+  url: string,
+  opts: { timeoutMs: number; headers?: HeadersInit; label: string },
+): Promise<Response> {
+  const res = await fetch(url, {
+    headers: opts.headers,
+    redirect: 'manual',
+    signal: AbortSignal.timeout(opts.timeoutMs),
+  });
+  if (isRedirectResponse(res)) {
+    await res.body?.cancel().catch(() => {});
+    throw new Error(`${opts.label} unexpected redirect (${res.status || 'opaque'})`);
+  }
+  return res;
+}
+
 export async function fetchBoundedText(
   url: string,
   opts: { timeoutMs: number; maxBytes: number; headers?: HeadersInit; label: string },
 ): Promise<string> {
-  const res = await fetch(url, {
-    headers: opts.headers,
-    redirect: 'error',
-    signal: AbortSignal.timeout(opts.timeoutMs),
-  });
+  const res = await fetchNoRedirect(url, opts);
   if (!res.ok) {
+    await res.body?.cancel().catch(() => {});
     throw new Error(`${opts.label} HTTP ${res.status}`);
   }
   return new TextDecoder().decode(await readBoundedBytes(res, opts.maxBytes));

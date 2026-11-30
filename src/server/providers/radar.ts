@@ -1,6 +1,6 @@
 import { RADAR_BBOX_4326, type RadarRegion, formatRadarFrameLabel } from '../../shared/radar';
 import type { RadarFrame, RadarFramesResponse, WeatherMode } from '../../shared/types';
-import { fetchBoundedText, readBoundedBytes } from './http';
+import { fetchBoundedText, fetchNoRedirect, readBoundedBytes } from './http';
 
 const NOAA_CAPS_URL =
   'https://opengeo.ncep.noaa.gov/geoserver/conus/conus_bref_qcd/wms?service=WMS&request=GetCapabilities';
@@ -141,10 +141,16 @@ export async function fetchRadarImagePng(opts: {
   const url = buildUpstreamRadarUrl(opts);
   if (!url) return null;
 
-  const res = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(14_000) });
-  if (!res.ok) return null;
+  const res = await fetchNoRedirect(url, { timeoutMs: 14_000, label: 'Radar WMS' });
+  if (!res.ok) {
+    await res.body?.cancel().catch(() => {});
+    return null;
+  }
   const ct = res.headers.get('content-type') ?? '';
-  if (!ct.includes('image/png')) return null;
+  if (!ct.includes('image/png')) {
+    await res.body?.cancel().catch(() => {});
+    return null;
+  }
 
   try {
     const bytes = await readBoundedBytes(res, MAX_RADAR_BYTES);
