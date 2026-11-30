@@ -4,6 +4,7 @@ import type {
   ColormapId,
   GeoJsonFeatureCollection,
   MetricLayer,
+  PrecipView,
   StateCitiesWeatherResponse,
   StateWeatherSnapshot,
   TempUnit,
@@ -31,14 +32,16 @@ import {
   zoomViewState,
 } from '../utils/mapViewport';
 import {
-  METRIC_SCALES,
   type ResolvedStateSlice,
+  extractMetricValue,
+  formatMetricMapValue,
   interpolateColor,
   isColorLight,
   resolveMetricStops,
   resolveStateSlice,
 } from '../utils/scales';
-import { HoverTooltip, PinnedStateTooltip } from './StateTooltip';
+import { RotateCcw } from './Icons';
+import { HoverTooltip } from './StateTooltip';
 import { WeatherGlyph } from './WeatherIcon';
 import {
   type StatePhenomenon,
@@ -50,6 +53,7 @@ import {
 interface MapCanvasProps {
   states: Record<string, StateWeatherSnapshot>;
   metric: MetricLayer;
+  precipView?: PrecipView;
   colormap?: ColormapId;
   reverseColormap?: boolean;
   unit: TempUnit;
@@ -77,10 +81,6 @@ interface MapCanvasProps {
   fxShowcase?: boolean;
   statePhenomena?: Record<string, StatePhenomenon>;
   onZoomChange?: (zoom: number) => void;
-  /** Incrementing counter to reset pan and zoom back to the default view */
-  resetTrigger?: number;
-  /** Called when zoom or pan differs from (or returns to) the default view */
-  onViewModifiedChange?: (modified: boolean) => void;
   /** Exposed SVG ref for PNG export */
   mapContainerRef?: React.RefObject<HTMLDivElement | null>;
 }
@@ -88,6 +88,7 @@ interface MapCanvasProps {
 export function MapCanvas({
   states,
   metric,
+  precipView = 'rate',
   colormap = 'default',
   reverseColormap = false,
   unit,
@@ -112,16 +113,13 @@ export function MapCanvas({
   fxShowcase = false,
   statePhenomena,
   onZoomChange,
-  resetTrigger,
-  onViewModifiedChange,
   mapContainerRef,
 }: MapCanvasProps) {
   const geometries = useMemo(() => getUsStateGeometries(), []);
-  const scaleConfig = METRIC_SCALES[metric];
   const calmZero = metric === 'precipitation' || metric === 'windSpeed';
   const activeStops = useMemo(
-    () => resolveMetricStops(metric, colormap, reverseColormap),
-    [metric, colormap, reverseColormap],
+    () => resolveMetricStops(metric, colormap, reverseColormap, unit, precipView),
+    [metric, colormap, reverseColormap, unit, precipView],
   );
   const stateVisuals = useMemo(() => {
     const resolvedPhenomena =
@@ -142,20 +140,27 @@ export function MapCanvas({
         fill: string;
         lightFill: boolean;
         phenomenon: WeatherPhenomenon;
+        isDryPrecip: boolean;
+        hasPrecipDot: boolean;
       }
     > = {};
     for (const item of geometries) {
       const snap = states[item.meta.code];
       if (!snap) continue;
       const slice = resolveStateSlice(snap, timelineIndex, useTimeline);
-      const rawMetric = scaleConfig.extract(slice, snap.current);
+      const rawMetric = extractMetricValue(metric, slice, snap.current, precipView);
       const fill = interpolateColor(rawMetric, activeStops, isDark, calmZero);
+      const isDryPrecip =
+        metric === 'precipitation' &&
+        (rawMetric === null || rawMetric < (precipView === 'chance' ? 5 : 0.05));
       byCode[item.meta.code] = {
         slice,
-        displayVal: scaleConfig.formatMapValue(rawMetric, unit),
+        displayVal: formatMetricMapValue(metric, rawMetric, unit, precipView),
         fill,
         lightFill: isColorLight(fill),
         phenomenon: resolvedPhenomena[item.meta.code]?.phenomenon ?? 'clear',
+        isDryPrecip,
+        hasPrecipDot: !showWeatherFx && metric !== 'precipitation' && slice.precipitationMm >= 0.25,
       };
     }
     return byCode;
@@ -165,7 +170,6 @@ export function MapCanvas({
     statePhenomena,
     timelineIndex,
     useTimeline,
-    scaleConfig,
     activeStops,
     unit,
     isDark,
@@ -174,6 +178,7 @@ export function MapCanvas({
     fxShowcase,
     alertsByState,
     metric,
+    precipView,
   ]);
 
   const [hovered, setHovered] = useState<{ code: string; x: number; y: number } | null>(null);
@@ -466,26 +471,13 @@ export function MapCanvas({
   const showReset = isViewModified(view);
 
   useEffect(() => {
-    onViewModifiedChange?.(showReset);
-  }, [showReset, onViewModifiedChange]);
-
-  useEffect(() => {
     onZoomChange?.(view.zoom);
   }, [view.zoom, onZoomChange]);
-
-  const prevResetTriggerRef = useRef(resetTrigger);
-  useEffect(() => {
-    if (resetTrigger !== undefined && resetTrigger !== prevResetTriggerRef.current) {
-      prevResetTriggerRef.current = resetTrigger;
-      setView(INITIAL_MAP_VIEW);
-    }
-  }, [resetTrigger]);
 
   const selectedGeo = useMemo(
     () => (selectedCode ? geometries.find((g) => g.meta.code === selectedCode) ?? null : null),
     [geometries, selectedCode],
   );
-  const selectedSnap = selectedCode ? states[selectedCode] : undefined;
 
   const wasFocusedRef = useRef(false);
   useEffect(() => {
@@ -530,9 +522,12 @@ export function MapCanvas({
           const proj = usProjection([c.lon, c.lat]);
           if (!proj) return null;
           const slice = resolveStateSlice(c, timelineIndex, useTimeline);
-          const rawMetric = scaleConfig.extract(slice, c.current);
-          const displayVal = scaleConfig.formatMapValue(rawMetric, unit);
+          const rawMetric = extractMetricValue(metric, slice, c.current, precipView);
+          const displayVal = formatMetricMapValue(metric, rawMetric, unit, precipView);
           const fill = interpolateColor(rawMetric, activeStops, isDark, calmZero);
+          const isDryPrecip =
+            metric === 'precipitation' &&
+            (rawMetric === null || rawMetric < (precipView === 'chance' ? 5 : 0.05));
           const label = `${c.name} ${displayVal}`;
           return {
             rank: c.rank,
@@ -541,6 +536,7 @@ export function MapCanvas({
             py: proj[1],
             displayVal,
             fill,
+            isDryPrecip,
             boxWidth: Math.max(76, Math.min(138, label.length * 5.6 + 22)),
             boxHeight: 20,
           };
@@ -555,6 +551,7 @@ export function MapCanvas({
             py: proj[1],
             displayVal: '…',
             fill: isDark ? '#38bdf8' : '#0284c7',
+            isDryPrecip: false,
             boxWidth: Math.max(66, Math.min(120, c.name.length * 5.6 + 18)),
             boxHeight: 18,
           };
@@ -581,7 +578,8 @@ export function MapCanvas({
     stateCitiesWeather,
     timelineIndex,
     useTimeline,
-    scaleConfig,
+    metric,
+    precipView,
     activeStops,
     calmZero,
     unit,
@@ -591,7 +589,6 @@ export function MapCanvas({
 
   const hoveredSnap = hovered ? states[hovered.code] : undefined;
   const hoveredVisual = hovered ? stateVisuals[hovered.code] : undefined;
-  const selectedVisual = selectedCode ? stateVisuals[selectedCode] : undefined;
   const isPanning = isDragging || spaceHeld;
 
   return (
@@ -746,7 +743,7 @@ export function MapCanvas({
             const visual = stateVisuals[item.meta.code];
             if (!visual) return null;
 
-            const { displayVal, lightFill, phenomenon } = visual;
+            const { displayVal, lightFill, phenomenon, isDryPrecip, hasPrecipDot } = visual;
             const isCompact = Boolean(item.meta.labelOffset);
             const hasAlerts = (alertsByState[item.meta.code]?.length ?? 0) > 0;
             const isSelected = selectedCode === item.meta.code;
@@ -759,7 +756,7 @@ export function MapCanvas({
             const [lx, ly] = item.labelPoint;
 
             return (
-              <g key={`label-${item.meta.code}`}>
+              <g key={`label-${item.meta.code}`} opacity={isDryPrecip ? 0.45 : 1}>
                 {item.meta.labelOffset && (
                   <line
                     x1={cx}
@@ -797,6 +794,9 @@ export function MapCanvas({
                     >
                       {item.meta.code} {displayVal}
                     </text>
+                    {hasPrecipDot && (
+                      <circle cx={-19} cy={-5.5} r={2.3} fill="#38bdf8" stroke="#ffffff" strokeWidth={0.8} />
+                    )}
                     {showBadge && (
                       <g transform="translate(23, -6) scale(0.46)">
                         <WeatherGlyph phenomenon={phenomenon} animated />
@@ -836,6 +836,9 @@ export function MapCanvas({
                     >
                       {displayVal}
                     </text>
+                    {hasPrecipDot && (
+                      <circle cx={-14} cy={-5} r={2.8} fill="#38bdf8" stroke="#ffffff" strokeWidth={0.9} />
+                    )}
                     {hasAlerts && (
                       <circle cx={14} cy={-5} r={3.2} fill="#ef4444" stroke="#ffffff" strokeWidth={1} />
                     )}
@@ -893,7 +896,7 @@ export function MapCanvas({
                   stroke="#ffffff"
                   strokeWidth={1.5}
                 />
-                <g transform={`translate(${ox}, ${oy})`}>
+                <g transform={`translate(${ox}, ${oy})`} opacity={city.isDryPrecip && !isActiveCity ? 0.6 : 1}>
                   <rect
                     x={-halfW}
                     y={-halfH}
@@ -929,22 +932,31 @@ export function MapCanvas({
             );
           })}
         </svg>
-
-        {!detailedStateMode && selectedGeo && selectedSnap && selectedVisual && (
-          <PinnedStateTooltip
-            snapshot={selectedSnap}
-            slice={selectedVisual.slice}
-            unit={unit}
-            svgX={selectedGeo.centroid[0]}
-            svgY={selectedGeo.centroid[1]}
-            mapWidth={MAP_WIDTH}
-            mapHeight={MAP_HEIGHT}
-            alerts={alertsByState[selectedGeo.meta.code]}
-            phenomenon={selectedVisual.phenomenon}
-            onClose={() => onSelectState(null)}
-          />
-        )}
       </div>
+
+      {showReset && (
+        <button
+          type="button"
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={(e) => {
+            e.stopPropagation();
+            setView(INITIAL_MAP_VIEW);
+          }}
+          aria-label="Reset map view"
+          title="Reset map zoom and pan (0)"
+          className={`no-print fixed top-20 right-3 z-20 flex items-center gap-1.5 rounded-full border border-slate-200/85 bg-white/90 px-3 py-1.5 text-xs font-medium text-sky-700 shadow-md backdrop-blur-md transition-all duration-200 hover:bg-sky-50 dark:border-slate-700/70 dark:bg-slate-900/90 dark:text-sky-300 dark:hover:bg-slate-800 ${
+            selectedCode ? 'sm:right-[27.75rem]' : ''
+          }`}
+        >
+          <RotateCcw size={13} />
+          <span className="tabular-nums">
+            {Math.abs(view.zoom - 1) >= 0.05 ? `${Math.round(view.zoom * 100)}% • Reset` : 'Reset view'}
+          </span>
+          <kbd className="rounded bg-sky-100/80 px-1 py-0.5 text-[9px] leading-none font-semibold text-sky-600 dark:bg-sky-500/20 dark:text-sky-300">
+            0
+          </kbd>
+        </button>
+      )}
 
       {detailedStateMode && (!selectedCode || citiesLoading) && (
         <div

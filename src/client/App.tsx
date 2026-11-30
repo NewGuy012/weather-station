@@ -191,8 +191,6 @@ export function App() {
   const [refreshTick, setRefreshTick] = useState(0);
   const detailRefreshRef = useRef({ tick: 0, key: '' });
   const citiesRefreshRef = useRef({ tick: 0, key: '' });
-  const [mapViewModified, setMapViewModified] = useState(false);
-  const [mapResetTrigger, setMapResetTrigger] = useState(0);
 
   const [timelineIndex, setTimelineIndex] = useState<number>(0);
   const [isTimelinePlaying, setIsTimelinePlaying] = useState(false);
@@ -637,6 +635,7 @@ export function App() {
           <MapCanvas
             states={dataset.states}
             metric={metric}
+            precipView={precipView}
             colormap={colormap}
             reverseColormap={reverseColormap}
             unit={unit}
@@ -655,8 +654,6 @@ export function App() {
             citiesLoading={citiesLoading}
             selectedCity={selectedCity || selectedMeta?.primaryCity || ''}
             onSelectCity={setSelectedCity}
-            resetTrigger={mapResetTrigger}
-            onViewModifiedChange={setMapViewModified}
             onZoomChange={setMapZoom}
             showWeatherFx={showWeatherFx}
             onToggleWeatherFx={handleToggleWeatherFx}
@@ -740,10 +737,11 @@ export function App() {
       <MetricToolbar
         metric={metric}
         onMetricChange={setMetric}
+        precipView={precipView}
+        onPrecipViewChange={setPrecipView}
         colormap={colormap}
-        onColormapChange={setColormap}
         reverseColormap={reverseColormap}
-        onToggleReverseColormap={() => setReverseColormap((r) => !r)}
+        onCycleColormap={() => setColormap((c) => getNextColormapId(c))}
         unit={unit}
         mode={mode}
         showRadar={showRadar}
@@ -762,8 +760,6 @@ export function App() {
         showAlertPolygons={showAlertPolygons}
         onToggleAlertPolygons={() => setShowAlertPolygons((v) => !v)}
         alertsCount={alertsData?.totalActive ?? 0}
-        canResetView={mapViewModified}
-        onResetView={() => setMapResetTrigger((n) => n + 1)}
       />
 
       {dataset && (

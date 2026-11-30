@@ -5,6 +5,7 @@ import { ExtremesBar } from '../src/client/components/ExtremesBar';
 import { MapCanvas } from '../src/client/components/MapCanvas';
 import { MetricToolbar } from '../src/client/components/MetricToolbar';
 import { StateDrawer } from '../src/client/components/StateDrawer';
+import { HoverTooltip } from '../src/client/components/StateTooltip';
 import { TopBar } from '../src/client/components/TopBar';
 import { buildStateDetailCsv, buildStatesCsv } from '../src/client/utils/exporters';
 import { MAP_HEIGHT, MAP_WIDTH, getUsStateGeometries } from '../src/client/utils/mapGeometry';
@@ -257,29 +258,37 @@ describe('Colormaps, CSV Exporters & UI Smoke Tests', () => {
     expect(topBarHtml).toContain('aria-label="Settings"');
     expect(topBarHtml).toContain('National weather extremes');
 
-    expect(
-      renderToStaticMarkup(
-        createElement(MetricToolbar, {
-          metric: 'temperature',
-          onMetricChange: () => {},
-          colormap: 'viridis',
-          onColormapChange: () => {},
-          reverseColormap: false,
-          onToggleReverseColormap: () => {},
-          unit: 'F',
-          mode: 'historical',
-          showRadar: false,
-          onToggleRadar: () => {},
-          showWind: false,
-          onToggleWind: () => {},
-          showAlertPolygons: false,
-          onToggleAlertPolygons: () => {},
-          alertsCount: 0,
-          canResetView: true,
-          onResetView: () => {},
-        }),
-      ),
-    ).toContain(stopsToCssGradient(resolveMetricStops('temperature', 'viridis', false)));
+    const toolbarHtml = renderToStaticMarkup(
+      createElement(MetricToolbar, {
+        metric: 'precipitation',
+        onMetricChange: () => {},
+        precipView: 'rate',
+        onPrecipViewChange: () => {},
+        colormap: 'viridis',
+        reverseColormap: false,
+        onCycleColormap: () => {},
+        unit: 'F',
+        mode: 'live',
+        showRadar: false,
+        onToggleRadar: () => {},
+        showWind: false,
+        onToggleWind: () => {},
+        showWeatherFx: true,
+        onToggleWeatherFx: () => {},
+        showAlertPolygons: true,
+        onToggleAlertPolygons: () => {},
+        alertsCount: 12,
+      }),
+    );
+    expect(toolbarHtml).toContain(
+      stopsToCssGradient(resolveMetricStops('precipitation', 'viridis', false, 'F', 'rate')),
+    );
+    expect(toolbarHtml).toContain('aria-haspopup="listbox"');
+    expect(toolbarHtml).toContain('Rate');
+    expect(toolbarHtml).toContain('Total');
+    expect(toolbarHtml).toContain('Chance');
+    expect(toolbarHtml).toContain('flex-col gap-1');
+    expect(toolbarHtml).not.toContain('Reset map view');
 
     const mapHtml = renderToStaticMarkup(
       createElement(MapCanvas, {
@@ -300,6 +309,36 @@ describe('Colormaps, CSV Exporters & UI Smoke Tests', () => {
       }),
     );
     expect(mapHtml).toContain('3. San Jose');
+
+    const selectedMapHtml = renderToStaticMarkup(
+      createElement(MapCanvas, {
+        states: dataset.states,
+        metric: 'precipitation',
+        precipView: 'rate',
+        unit: 'F',
+        isDark: true,
+        timelineIndex: 38,
+        useTimeline: true,
+        selectedCode: 'CA',
+        onSelectState: () => {},
+      }),
+    );
+    expect(selectedMapHtml).not.toContain('Clear selected state');
+
+    const hoverHtml = renderToStaticMarkup(
+      createElement(HoverTooltip, {
+        snapshot: dataset.states.CA!,
+        slice: {
+          ...resolveStateSlice(dataset.states.CA!, 38, true),
+          precipitationProb: 75,
+        },
+        unit: 'F',
+        x: 200,
+        y: 200,
+      }),
+    );
+    expect(hoverHtml).toContain('0.11 in/h • 75%');
+    expect(hoverHtml).toContain('Accumulation');
 
     const drawerHtml = renderToStaticMarkup(
       createElement(StateDrawer, {
