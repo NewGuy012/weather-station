@@ -66,6 +66,6 @@ src/
 ├── client/   # React UI, interactive map, radar/wind overlays, print & export views
 ├── worker/   # Cloudflare Worker entrypoint & edge cache adapter
 ├── server/   # API router, Open-Meteo/NWS/radar providers, baseline seed snapshot
-└── shared/   # Shared types, state/city tables, phenomena, radar, weather codes, presets, units
+└── shared/   # Shared types, state/city tables, phenomena, radar, weather codes, presets, units, helpers
 tests/        # Unit, Worker, and API test suites
 ```
