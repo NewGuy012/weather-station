@@ -44,7 +44,6 @@ import { type WeatherPhenomenon, classifySnapshotPhenomenon } from '../../shared
 import {
   extractMetricValue,
   formatMetricMapValue,
-  inferTimelineStrideHours,
   resolveStateSlice,
 } from '../utils/scales';
 import { formatHourShort } from '../utils/time';
@@ -332,26 +331,21 @@ export function StateDrawer({
   const activeDetail = detail?.code === meta.code ? detail : null;
   const stateAlerts = activeDetail?.alerts.length ? activeDetail.alerts : alerts;
   const baseCurrent = activeDetail?.current ?? snapshot.current;
-  const activeSlice = resolveStateSlice(snapshot, timelineIndex, useTimeline);
+  const timelineActive = mode === 'historical' && useTimeline;
+  const activeSlice = resolveStateSlice(snapshot, timelineIndex, timelineActive);
   const daily = activeDetail?.daily ?? [];
 
   const matchedHourlyIdx = useMemo(() => {
     const hourly = activeDetail?.hourly;
-    if (!hourly?.length || !useTimeline) return null;
-    if (mode === 'historical') {
-      const denom = Math.max(1, (timelineTotal || snapshot.timeline.length) - 1);
-      return Math.min(hourly.length - 1, Math.max(0, Math.round((timelineIndex / denom) * (hourly.length - 1))));
-    }
-    return Math.min(
-      hourly.length - 1,
-      Math.max(0, timelineIndex * inferTimelineStrideHours(snapshot.timeline)),
-    );
-  }, [activeDetail?.hourly, useTimeline, mode, timelineIndex, timelineTotal, snapshot.timeline]);
+    if (!hourly?.length || !timelineActive) return null;
+    const denom = Math.max(1, (timelineTotal || snapshot.timeline.length) - 1);
+    return Math.min(hourly.length - 1, Math.max(0, Math.round((timelineIndex / denom) * (hourly.length - 1))));
+  }, [activeDetail?.hourly, timelineActive, timelineIndex, timelineTotal, snapshot.timeline.length]);
 
   const matchedHour =
     matchedHourlyIdx !== null && activeDetail?.hourly ? activeDetail.hourly[matchedHourlyIdx] : null;
   const useStateSliceFallback =
-    useTimeline &&
+    timelineActive &&
     !matchedHour &&
     (!selectedCity || selectedCity.toLowerCase() === snapshot.city.toLowerCase());
 
@@ -899,7 +893,7 @@ export function StateDrawer({
             ) : citiesWeather && citiesWeather.code === meta.code ? (
               <div className="space-y-1">
                 {citiesWeather.cities.map((c) => {
-                  const slice = resolveStateSlice(c, timelineIndex, useTimeline);
+                  const slice = resolveStateSlice(c, timelineIndex, timelineActive);
                   const active = c.name.toLowerCase() === selectedCity.toLowerCase();
                   const rawMetric = extractMetricValue(metric, slice, c.current, precipView);
                   const isPrecipMetric = metric === 'precipitation';
@@ -1016,7 +1010,7 @@ export function StateDrawer({
             {compareCodes.map((c) => {
               const s = allStates[c];
               if (!s) return null;
-              const slice = resolveStateSlice(s, timelineIndex, useTimeline);
+              const slice = resolveStateSlice(s, timelineIndex, timelineActive);
               const isCurrent = c === meta.code;
               return (
                 <div

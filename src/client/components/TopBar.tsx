@@ -59,7 +59,6 @@ interface TopBarProps {
   isLoading: boolean;
   sourceLabel: string;
   liveTimestamp?: string;
-  isForecastScrubbed?: boolean;
   isCached?: boolean;
   timeZoneMode?: TimeZoneMode;
   onTimeZoneModeChange?: (tz: TimeZoneMode) => void;
@@ -131,7 +130,6 @@ export function TopBar({
   isLoading,
   sourceLabel,
   liveTimestamp,
-  isForecastScrubbed = false,
   isCached = false,
   timeZoneMode = 'local',
   onTimeZoneModeChange,
@@ -190,13 +188,13 @@ export function TopBar({
   const liveLabel = liveTimestamp ? formatTimestampLabel(liveTimestamp, timeZoneMode) : null;
   const liveTitle = liveTimestamp
     ? [
-        `${isForecastScrubbed ? '48h forecast step' : 'Live observations'}: ${(() => {
+        `Live observations: ${(() => {
           const localStr = formatTimestampLabel(liveTimestamp, 'local');
           const utcStr = formatTimestampLabel(liveTimestamp, 'utc');
           return localStr === utcStr ? utcStr : `${localStr} (${utcStr})`;
         })()}`,
-        !isForecastScrubbed ? formatRelativeAge(liveTimestamp) : null,
-        !isForecastScrubbed ? (isCached ? 'Cached' : 'Fresh') : null,
+        formatRelativeAge(liveTimestamp),
+        isCached ? 'Cached' : 'Fresh',
         onTimeZoneModeChange ? 'Click to switch Local / UTC' : null,
       ]
         .filter(Boolean)
@@ -207,20 +205,7 @@ export function TopBar({
     'flex shrink-0 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2 py-1.5 text-xs font-medium whitespace-nowrap text-slate-700 transition lg:px-2.5 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-200';
   const livePillContent = liveLabel ? (
     <>
-      <Clock
-        size={13}
-        className={`shrink-0 ${isForecastScrubbed ? 'text-sky-500' : 'text-emerald-500'}`}
-      />
-      {isForecastScrubbed && (
-        <>
-          <span className="hidden text-[11px] font-semibold text-sky-600 sm:inline dark:text-sky-400">
-            Forecast
-          </span>
-          <span aria-hidden="true" className="hidden text-slate-300 sm:inline dark:text-slate-600">
-            •
-          </span>
-        </>
-      )}
+      <Clock size={13} className="shrink-0 text-emerald-500" />
       <span className="tabular-nums">{liveLabel}</span>
     </>
   ) : (
@@ -292,7 +277,7 @@ export function TopBar({
               <button
                 type="button"
                 onClick={() => onTimeZoneModeChange(timeZoneMode === 'local' ? 'utc' : 'local')}
-                aria-label={`${isForecastScrubbed ? 'Forecast timestamp' : 'Live timestamp'}: ${liveLabel}. Switch to ${timeZoneMode === 'local' ? 'UTC' : 'local time'}`}
+                aria-label={`Live timestamp: ${liveLabel}. Switch to ${timeZoneMode === 'local' ? 'UTC' : 'local time'}`}
                 title={liveTitle}
                 className={`${livePillClass} hover:bg-slate-50 dark:hover:bg-slate-800`}
               >

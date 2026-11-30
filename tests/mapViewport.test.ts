@@ -283,17 +283,18 @@ describe('Colormaps, Time, Exporters & UI Smoke Tests', () => {
     expect(topBarLocalHtml).toContain('Nov 30, 20:06 UTC');
     expect(topBarLocalHtml).toContain('Cached');
 
-    const topBarForecastHtml = renderToStaticMarkup(
+    const topBarUtcHtml = renderToStaticMarkup(
       createElement(TopBar, {
         ...BASE_TOPBAR_PROPS,
         liveTimestamp: '2026-12-01T14:00:00Z',
-        isForecastScrubbed: true,
+        isCached: false,
         timeZoneMode: 'utc',
         onTimeZoneModeChange: () => {},
       }),
     );
-    expect(topBarForecastHtml).toContain('Forecast');
-    expect(topBarForecastHtml).toContain('Dec 1, 14:00 UTC');
+    expect(topBarUtcHtml).toContain('Fresh');
+    expect(topBarUtcHtml).toContain('Dec 1, 14:00 UTC');
+    expect(topBarUtcHtml).not.toContain('Forecast');
     expect(renderToStaticMarkup(createElement(TopBar, { ...BASE_TOPBAR_PROPS, isLoading: true }))).toContain(
       'Syncing...',
     );

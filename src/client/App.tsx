@@ -550,7 +550,6 @@ export function App() {
         isLoading={isLoading}
         sourceLabel={sourceLabel}
         liveTimestamp={activeLiveTimestamp}
-        isForecastScrubbed={mode === 'live' && useTimeline}
         isCached={liveDataset?.cached ?? false}
         timeZoneMode={timeZoneMode}
         onTimeZoneModeChange={setTimeZoneMode}
