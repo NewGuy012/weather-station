@@ -1,8 +1,10 @@
 import { STATE_BY_CODE } from '../../shared/states';
 import type { AlertsResponse, GeoJsonFeature, WeatherAlert } from '../../shared/types';
+import { fetchBoundedJson } from './http';
 
 const NWS_ALERTS_URL = 'https://api.weather.gov/alerts/active?status=actual';
 const USER_AGENT = 'USWeatherStation/1.0 (https://github.com/weather-station)';
+const MAX_NWS_BYTES = 10 * 1024 * 1024;
 
 interface NwsFeature {
   id?: string;
@@ -50,7 +52,7 @@ function extractAlertStates(ugcList: string[] | undefined): string[] {
   const found = new Set<string>();
   for (const ugc of ugcList) {
     const prefix = String(ugc).slice(0, 2).toUpperCase();
-    if (STATE_BY_CODE[prefix]) {
+    if (Object.hasOwn(STATE_BY_CODE, prefix)) {
       found.add(prefix);
     }
   }
@@ -134,16 +136,14 @@ export function parseNwsAlerts(raw: NwsResponse): AlertsResponse {
 }
 
 export async function fetchActiveNwsAlerts(): Promise<AlertsResponse> {
-  const res = await fetch(NWS_ALERTS_URL, {
+  const json = await fetchBoundedJson<NwsResponse>(NWS_ALERTS_URL, {
+    timeoutMs: 15_000,
+    maxBytes: MAX_NWS_BYTES,
     headers: {
       'User-Agent': USER_AGENT,
       Accept: 'application/geo+json',
     },
-    signal: AbortSignal.timeout(15_000),
+    label: 'NWS API',
   });
-  if (!res.ok) {
-    throw new Error(`NWS API HTTP ${res.status}`);
-  }
-  const json = (await res.json()) as NwsResponse;
   return parseNwsAlerts(json);
 }

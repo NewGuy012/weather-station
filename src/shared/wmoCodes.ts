@@ -49,7 +49,7 @@ const WMO_TABLE: Record<number, Omit<WmoInfo, 'code'>> = {
 
 export function getWmoInfo(code: number | null | undefined): WmoInfo {
   const safeCode = typeof code === 'number' && Number.isFinite(code) ? Math.round(code) : 0;
-  const match = WMO_TABLE[safeCode];
+  const match = Object.hasOwn(WMO_TABLE, safeCode) ? WMO_TABLE[safeCode] : undefined;
   if (match) {
     return { code: safeCode, ...match };
   }

@@ -1,15 +1,14 @@
 import { rm } from 'node:fs/promises';
 import path from 'node:path';
 import tailwind from 'bun-plugin-tailwind';
+import { ASSET_SECURITY_HEADERS } from '../api';
 
 const outDir = 'dist/client';
 
 const SECURITY_HEADERS = `/*
-  X-Content-Type-Options: nosniff
-  X-Frame-Options: DENY
-  Referrer-Policy: strict-origin-when-cross-origin
-  Permissions-Policy: camera=(), microphone=(), geolocation=()
-  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'
+${Object.entries(ASSET_SECURITY_HEADERS)
+  .map(([k, v]) => `  ${k}: ${v}`)
+  .join('\n')}
 `;
 
 /** Clean stale assets and bundle the client app into `dist/client` for Cloudflare Assets. */

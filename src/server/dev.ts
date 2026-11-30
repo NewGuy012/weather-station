@@ -1,20 +1,16 @@
 import { stat } from 'node:fs/promises';
 import path from 'node:path';
 import homepage from '../../index.html';
+import { ASSET_SECURITY_HEADERS } from './api';
 import worker from '../worker/index';
 
 const isProd = process.env.NODE_ENV === 'production';
-const port = Number(process.env.PORT ?? 3000);
+const rawPort = process.env.PORT !== undefined ? Number(process.env.PORT) : 3000;
+const port = Number.isInteger(rawPort) && rawPort > 0 && rawPort <= 65535 ? rawPort : 3000;
 const distClientDir = path.resolve(process.cwd(), 'dist/client');
 
-const PREVIEW_HEADERS: HeadersInit = {
-  'X-Content-Type-Options': 'nosniff',
-  'X-Frame-Options': 'DENY',
-  'Referrer-Policy': 'strict-origin-when-cross-origin',
-};
-
 /** Serve built static assets from `dist/client` with SPA fallback to `index.html`. */
-async function serveBuiltAsset(pathname: string): Promise<Response> {
+async function serveBuiltAsset(pathname: string, method: string): Promise<Response> {
   let decoded = '/';
   try {
     decoded = decodeURIComponent(pathname);
@@ -29,13 +25,17 @@ async function serveBuiltAsset(pathname: string): Promise<Response> {
   if (candidate.startsWith(`${distClientDir}${path.sep}`)) {
     const info = await stat(candidate).catch(() => null);
     if (info?.isFile()) {
-      return new Response(Bun.file(candidate), { headers: PREVIEW_HEADERS });
+      return new Response(method === 'HEAD' ? null : Bun.file(candidate), {
+        headers: ASSET_SECURITY_HEADERS,
+      });
     }
   }
 
   const spaEntry = path.join(distClientDir, 'index.html');
   if (await Bun.file(spaEntry).exists()) {
-    return new Response(Bun.file(spaEntry), { headers: PREVIEW_HEADERS });
+    return new Response(method === 'HEAD' ? null : Bun.file(spaEntry), {
+      headers: ASSET_SECURITY_HEADERS,
+    });
   }
   return new Response('Missing dist/client build. Run `bun run build` first.', { status: 500 });
 }
@@ -57,7 +57,7 @@ const server = Bun.serve({
       return new Response('Method Not Allowed', { status: 405, headers: { Allow: 'GET, HEAD' } });
     }
     if (isProd) {
-      return serveBuiltAsset(pathname);
+      return serveBuiltAsset(pathname, req.method);
     }
     return new Response('Not Found', { status: 404 });
   },

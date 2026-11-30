@@ -31,6 +31,7 @@ const LIVE_STATES_TTL_MS = 15 * 60_000;
 const LIVE_DETAIL_TTL_MS = 15 * 60_000;
 const ALERTS_TTL_MS = 5 * 60_000;
 const RADAR_FRAMES_TTL_MS = 3 * 60_000;
+const RADAR_FALLBACK_TTL_MS = 30_000;
 const LIVE_RADAR_IMAGE_TTL_MS = 10 * 60_000;
 const LIVE_REFRESH_COOLDOWN_MS = 60_000;
 const MIN_ARCHIVE_DATE = '1940-01-01';
@@ -38,10 +39,21 @@ const MIN_RADAR_MS = Date.UTC(1995, 0, 1);
 
 const inFlight = new Map<string, Promise<unknown>>();
 
+export const ASSET_SECURITY_HEADERS: Record<string, string> = {
+  'X-Content-Type-Options': 'nosniff',
+  'X-Frame-Options': 'DENY',
+  'Referrer-Policy': 'strict-origin-when-cross-origin',
+  'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
+  'Content-Security-Policy':
+    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'none'",
+};
+
 function securityHeaders(cacheControl: string, extraHeaders?: HeadersInit): Headers {
   const headers = new Headers(extraHeaders);
   headers.set('X-Content-Type-Options', 'nosniff');
+  headers.set('X-Frame-Options', 'DENY');
   headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
+  headers.set('Content-Security-Policy', "default-src 'none'; frame-ancestors 'none'");
   headers.set('Cache-Control', cacheControl);
   return headers;
 }
@@ -55,7 +67,7 @@ function jsonResponse(
   return Response.json(data, { status, headers: securityHeaders(cacheControl, extraHeaders) });
 }
 
-function jsonError(status: number, message: string, extraHeaders?: HeadersInit): Response {
+export function jsonError(status: number, message: string, extraHeaders?: HeadersInit): Response {
   return jsonResponse({ error: message }, status, 'no-store', extraHeaders);
 }
 
@@ -82,7 +94,7 @@ function isValidIsoDate(value: string | null): value is string {
 
 function isValidUtcTimestamp(value: string | null, liveWindowOnly = false): value is string {
   if (typeof value !== 'string') return false;
-  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,6})?)?Z$/.test(value)) return false;
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.000)?)?Z$/.test(value)) return false;
   const ms = Date.parse(value);
   if (Number.isNaN(ms)) return false;
   const now = Date.now();
@@ -139,20 +151,22 @@ function coalesce<T>(key: string, fn: () => Promise<T>): Promise<T> {
 async function getOrCache<T>(
   cache: WeatherCacheStore,
   key: string,
-  ttlMs: number | null,
+  ttlMs: number | null | ((val: T) => number | null),
   fetcher: () => Promise<T>,
   forceRefresh = false,
 ): Promise<{ value: T; fromCache: boolean }> {
+  const now = Date.now();
   const allowRefresh = forceRefresh && ttlMs !== null;
-  const hit = await cache.getJson<T>(key);
-  if (hit && (!allowRefresh || Date.now() - hit.createdAt < LIVE_REFRESH_COOLDOWN_MS)) {
+  const hit = await cache.getJson<T>(key, now, true);
+  if (hit && !hit.stale && (!allowRefresh || now - hit.createdAt < LIVE_REFRESH_COOLDOWN_MS)) {
     return { value: hit.value, fromCache: true };
   }
 
   return coalesce(key, async () => {
     try {
       const fresh = await fetcher();
-      await cache.setJson(key, fresh, ttlMs);
+      const resolvedTtl = typeof ttlMs === 'function' ? ttlMs(fresh) : ttlMs;
+      await cache.setJson(key, fresh, resolvedTtl);
       return { value: fresh, fromCache: false };
     } catch (err) {
       if (hit) return { value: hit.value, fromCache: true };
@@ -191,6 +205,17 @@ export async function handleApiRequest(
     return jsonError(405, 'Method not allowed', { Allow: 'GET, HEAD' });
   }
 
+  const res = await dispatchApi(url, path, cache);
+  return req.method === 'HEAD'
+    ? new Response(null, { status: res.status, headers: res.headers })
+    : res;
+}
+
+async function dispatchApi(
+  url: URL,
+  path: string,
+  cache: WeatherCacheStore,
+): Promise<Response> {
   try {
     if (path === '/api/health') {
       return jsonResponse({
@@ -250,7 +275,7 @@ export async function handleApiRequest(
     if (path.startsWith('/api/state/')) {
       const segments = path.slice('/api/state/'.length).split('/').filter(Boolean);
       const code = (segments[0] ?? '').trim().toUpperCase();
-      if (!STATE_BY_CODE[code] || segments.length > 2) {
+      if (!Object.hasOwn(STATE_BY_CODE, code) || segments.length > 2) {
         return jsonError(404, 'Unknown state endpoint');
       }
 
@@ -351,19 +376,24 @@ export async function handleApiRequest(
         );
       }
 
+      let isFallback = false;
       const { value: frames } = await getOrCache<RadarFramesResponse>(
         cache,
         'live:radar:frames',
-        RADAR_FRAMES_TTL_MS,
-        fetchLiveRadarFrames,
+        () => (isFallback ? RADAR_FALLBACK_TTL_MS : RADAR_FRAMES_TTL_MS),
+        async () => {
+          const res = await fetchLiveRadarFrames();
+          isFallback = res.isFallback;
+          return res.data;
+        },
       );
-      return jsonResponse(frames, 200, 'public, max-age=180');
+      return jsonResponse(frames, 200, isFallback ? 'public, max-age=30' : 'public, max-age=180');
     }
 
     if (path === '/api/radar/image') {
       const mode = parseMode(url);
       const regionParam = url.searchParams.get('region') ?? 'conus';
-      if (!(regionParam in RADAR_BBOX_4326)) {
+      if (!Object.hasOwn(RADAR_BBOX_4326, regionParam)) {
         return jsonError(400, 'Invalid radar region');
       }
       const region = regionParam as RadarRegion;

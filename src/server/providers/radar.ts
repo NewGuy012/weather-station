@@ -1,13 +1,14 @@
 import { RADAR_BBOX_4326, type RadarRegion, formatRadarFrameLabel } from '../../shared/radar';
 import type { RadarFrame, RadarFramesResponse, WeatherMode } from '../../shared/types';
+import { fetchBoundedText, readBoundedBytes } from './http';
 
 const NOAA_CAPS_URL =
   'https://opengeo.ncep.noaa.gov/geoserver/conus/conus_bref_qcd/wms?service=WMS&request=GetCapabilities';
-const MAX_RADAR_PNG_BYTES = 2 * 1024 * 1024;
+const MAX_RADAR_BYTES = 2 * 1024 * 1024;
 const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 
 export function isValidPngBytes(bytes: Uint8Array): boolean {
-  if (bytes.byteLength < PNG_SIGNATURE.length || bytes.byteLength > MAX_RADAR_PNG_BYTES) {
+  if (bytes.byteLength < PNG_SIGNATURE.length || bytes.byteLength > MAX_RADAR_BYTES) {
     return false;
   }
   return PNG_SIGNATURE.every((b, idx) => bytes[idx] === b);
@@ -36,14 +37,21 @@ export function parseNoaaCapabilitiesTimes(xml: string, maxFrames = 12): string[
   return selected;
 }
 
-export async function fetchLiveRadarFrames(): Promise<RadarFramesResponse> {
+export async function fetchLiveRadarFrames(): Promise<{
+  data: RadarFramesResponse;
+  isFallback: boolean;
+}> {
   try {
-    const res = await fetch(NOAA_CAPS_URL, { signal: AbortSignal.timeout(10_000) });
-    if (res.ok) {
-      const xml = await res.text();
-      const times = parseNoaaCapabilitiesTimes(xml, 12);
-      if (times.length > 0) {
-        return {
+    const xml = await fetchBoundedText(NOAA_CAPS_URL, {
+      timeoutMs: 10_000,
+      maxBytes: MAX_RADAR_BYTES,
+      label: 'NOAA WMS',
+    });
+    const times = parseNoaaCapabilitiesTimes(xml, 12);
+    if (times.length > 0) {
+      return {
+        isFallback: false,
+        data: {
           mode: 'live',
           source: 'noaa-mrms',
           frames: times.map((ts, idx) => ({
@@ -54,8 +62,8 @@ export async function fetchLiveRadarFrames(): Promise<RadarFramesResponse> {
             hasAlaska: true,
             hasHawaii: true,
           })),
-        };
-      }
+        },
+      };
     }
   } catch {
     // Fall back to synthetic 5-minute UTC steps below
@@ -74,7 +82,7 @@ export async function fetchLiveRadarFrames(): Promise<RadarFramesResponse> {
       hasHawaii: true,
     });
   }
-  return { mode: 'live', source: 'noaa-mrms', frames };
+  return { isFallback: true, data: { mode: 'live', source: 'noaa-mrms', frames } };
 }
 
 function buildUpstreamRadarUrl(opts: {
@@ -133,14 +141,15 @@ export async function fetchRadarImagePng(opts: {
   const url = buildUpstreamRadarUrl(opts);
   if (!url) return null;
 
-  const res = await fetch(url, { signal: AbortSignal.timeout(14_000) });
+  const res = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(14_000) });
   if (!res.ok) return null;
   const ct = res.headers.get('content-type') ?? '';
   if (!ct.includes('image/png')) return null;
 
-  const declaredLen = Number(res.headers.get('content-length'));
-  if (Number.isFinite(declaredLen) && declaredLen > MAX_RADAR_PNG_BYTES) return null;
-
-  const bytes = new Uint8Array(await res.arrayBuffer());
-  return isValidPngBytes(bytes) ? bytes : null;
+  try {
+    const bytes = await readBoundedBytes(res, MAX_RADAR_BYTES);
+    return isValidPngBytes(bytes) ? bytes : null;
+  } catch {
+    return null;
+  }
 }

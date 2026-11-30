@@ -1,7 +1,10 @@
+import { setBoundedLru, touchLru } from '../shared/lru';
+
 export interface CacheHit<T> {
   value: T;
   createdAt: number;
   expiresAt: number | null;
+  stale?: boolean;
 }
 
 export interface BlobCacheHit {
@@ -17,7 +20,7 @@ export interface CacheStats {
 }
 
 export interface WeatherCacheStore {
-  getJson<T>(key: string, now?: number): Promise<CacheHit<T> | null>;
+  getJson<T>(key: string, now?: number, includeStale?: boolean): Promise<CacheHit<T> | null>;
   setJson<T>(key: string, value: T, ttlMs: number | null, now?: number): Promise<void>;
   getBlob(key: string, now?: number): Promise<BlobCacheHit | null>;
   setBlob(
@@ -40,36 +43,23 @@ interface MemoryEntry<T> {
 const MAX_MEMORY_ENTRIES = 32;
 const MAX_BLOB_MEMORY_BYTES = 16 * 1024 * 1024;
 const HISTORICAL_EDGE_TTL_SECONDS = 7 * 24 * 60 * 60;
+const MIN_STALE_EDGE_GRACE_SECONDS = 60 * 60;
 
 const memoryJsonCache = new Map<string, MemoryEntry<unknown>>();
 const memoryBlobCache = new Map<string, MemoryEntry<Uint8Array>>();
 let memoryBlobBytes = 0;
 
-function setBoundedJson(map: Map<string, MemoryEntry<unknown>>, key: string, value: MemoryEntry<unknown>): void {
-  if (map.has(key)) map.delete(key);
-  map.set(key, value);
-  while (map.size > MAX_MEMORY_ENTRIES) {
-    const oldestKey = map.keys().next().value;
-    if (oldestKey === undefined) break;
-    map.delete(oldestKey);
-  }
-}
-
 function setBoundedBlob(key: string, entry: MemoryEntry<Uint8Array>): void {
-  const existing = memoryBlobCache.get(key);
-  if (existing) {
-    memoryBlobBytes -= existing.value.byteLength;
-    memoryBlobCache.delete(key);
-  }
   if (entry.value.byteLength > MAX_BLOB_MEMORY_BYTES) return;
-  memoryBlobCache.set(key, entry);
+  setBoundedLru(memoryBlobCache, key, entry, MAX_MEMORY_ENTRIES, (old) => {
+    memoryBlobBytes -= old.value.byteLength;
+  });
   memoryBlobBytes += entry.value.byteLength;
-  while (memoryBlobCache.size > MAX_MEMORY_ENTRIES || memoryBlobBytes > MAX_BLOB_MEMORY_BYTES) {
-    const oldestKey = memoryBlobCache.keys().next().value;
-    if (oldestKey === undefined) break;
-    const old = memoryBlobCache.get(oldestKey);
-    if (old) memoryBlobBytes -= old.value.byteLength;
-    memoryBlobCache.delete(oldestKey);
+  while (memoryBlobBytes > MAX_BLOB_MEMORY_BYTES) {
+    const oldest = memoryBlobCache.entries().next().value;
+    if (!oldest) break;
+    memoryBlobCache.delete(oldest[0]);
+    memoryBlobBytes -= oldest[1].value.byteLength;
   }
 }
 
@@ -101,18 +91,25 @@ export class WorkerWeatherCache implements WeatherCacheStore {
   private async getEntry<T>(
     kind: 'json' | 'blob',
     map: Map<string, MemoryEntry<T>>,
+    storeMemory: (key: string, entry: MemoryEntry<T>) => void,
+    onDeleteMemory: ((entry: MemoryEntry<T>) => void) | undefined,
     key: string,
     decode: (res: Response) => Promise<T>,
     now: number,
-  ): Promise<MemoryEntry<T> | null> {
+    includeStale = false,
+  ): Promise<{ entry: MemoryEntry<T>; stale: boolean } | null> {
     const memHit = map.get(key);
     if (memHit) {
-      if (memHit.expiresAt !== null && memHit.expiresAt <= now) {
-        if (kind === 'blob') memoryBlobBytes -= (memHit.value as unknown as Uint8Array).byteLength;
-        map.delete(key);
-      } else {
-        return memHit;
+      const expired = memHit.expiresAt !== null && memHit.expiresAt <= now;
+      if (!expired) {
+        touchLru(map, key, memHit);
+        return { entry: memHit, stale: false };
       }
+      if (includeStale) {
+        return { entry: memHit, stale: true };
+      }
+      map.delete(key);
+      onDeleteMemory?.(memHit);
     }
 
     const edgeCache = getDefaultEdgeCache();
@@ -127,8 +124,9 @@ export class WorkerWeatherCache implements WeatherCacheStore {
       const parsedExpires = rawExpires ? Number(rawExpires) : null;
       const expiresAt =
         parsedExpires !== null && Number.isFinite(parsedExpires) ? parsedExpires : null;
+      const expired = expiresAt !== null && expiresAt <= now;
 
-      if (expiresAt !== null && expiresAt <= now) return null;
+      if (expired && !includeStale) return null;
 
       const entry: MemoryEntry<T> = {
         value: await decode(res),
@@ -136,12 +134,8 @@ export class WorkerWeatherCache implements WeatherCacheStore {
         createdAt: Number.isFinite(createdAt) ? createdAt : now,
         expiresAt,
       };
-      if (kind === 'blob') {
-        setBoundedBlob(key, entry as unknown as MemoryEntry<Uint8Array>);
-      } else {
-        setBoundedJson(map as Map<string, MemoryEntry<unknown>>, key, entry as MemoryEntry<unknown>);
-      }
-      return entry;
+      storeMemory(key, entry);
+      return { entry, stale: expired };
     } catch {
       return null;
     }
@@ -149,6 +143,7 @@ export class WorkerWeatherCache implements WeatherCacheStore {
 
   private async setEntry<T>(
     kind: 'json' | 'blob',
+    storeMemory: (key: string, entry: MemoryEntry<T>) => void,
     key: string,
     value: T,
     contentType: string,
@@ -157,18 +152,18 @@ export class WorkerWeatherCache implements WeatherCacheStore {
     now: number,
   ): Promise<void> {
     const expiresAt = ttlMs === null ? null : now + ttlMs;
-    const entry = { value, contentType, createdAt: now, expiresAt };
-    if (kind === 'blob') {
-      setBoundedBlob(key, entry as unknown as MemoryEntry<Uint8Array>);
-    } else {
-      setBoundedJson(memoryJsonCache, key, entry as MemoryEntry<unknown>);
-    }
+    storeMemory(key, { value, contentType, createdAt: now, expiresAt });
 
     const edgeCache = getDefaultEdgeCache();
     if (!edgeCache) return;
 
-    const maxAge =
+    const ttlSeconds =
       ttlMs === null ? HISTORICAL_EDGE_TTL_SECONDS : Math.max(1, Math.floor(ttlMs / 1000));
+    // Retain expired JSON at the edge for stale-on-error fallback; logical TTL stays in X-Cache-Expires-At
+    const maxAge =
+      kind === 'json' && ttlMs !== null
+        ? Math.max(MIN_STALE_EDGE_GRACE_SECONDS, ttlSeconds * 4)
+        : ttlSeconds;
     const headers = new Headers({
       'Content-Type': contentType,
       'Cache-Control': `public, max-age=${maxAge}`,
@@ -189,15 +184,30 @@ export class WorkerWeatherCache implements WeatherCacheStore {
     }
   }
 
-  async getJson<T>(key: string, now = Date.now()): Promise<CacheHit<T> | null> {
-    const hit = await this.getEntry('json', memoryJsonCache, key, (r) => r.json(), now);
+  async getJson<T>(key: string, now = Date.now(), includeStale = false): Promise<CacheHit<T> | null> {
+    const hit = await this.getEntry(
+      'json',
+      memoryJsonCache,
+      (k, e) => setBoundedLru(memoryJsonCache, k, e, MAX_MEMORY_ENTRIES),
+      undefined,
+      key,
+      (r) => r.json(),
+      now,
+      includeStale,
+    );
     if (!hit) return null;
-    return { value: hit.value as T, createdAt: hit.createdAt, expiresAt: hit.expiresAt };
+    return {
+      value: hit.entry.value as T,
+      createdAt: hit.entry.createdAt,
+      expiresAt: hit.entry.expiresAt,
+      stale: hit.stale,
+    };
   }
 
   async setJson<T>(key: string, value: T, ttlMs: number | null, now = Date.now()): Promise<void> {
     await this.setEntry(
       'json',
+      (k, e) => setBoundedLru(memoryJsonCache, k, e, MAX_MEMORY_ENTRIES),
       key,
       value,
       'application/json; charset=utf-8',
@@ -211,12 +221,20 @@ export class WorkerWeatherCache implements WeatherCacheStore {
     const hit = await this.getEntry(
       'blob',
       memoryBlobCache,
+      setBoundedBlob,
+      (e) => {
+        memoryBlobBytes -= e.value.byteLength;
+      },
       key,
       async (r) => new Uint8Array(await r.arrayBuffer()),
       now,
     );
     if (!hit) return null;
-    return { data: hit.value, contentType: hit.contentType, createdAt: hit.createdAt };
+    return {
+      data: hit.entry.value,
+      contentType: hit.entry.contentType,
+      createdAt: hit.entry.createdAt,
+    };
   }
 
   async setBlob(
@@ -227,7 +245,7 @@ export class WorkerWeatherCache implements WeatherCacheStore {
     now = Date.now(),
   ): Promise<void> {
     const copy = new Uint8Array(data);
-    await this.setEntry('blob', key, copy, contentType, copy, ttlMs, now);
+    await this.setEntry('blob', setBoundedBlob, key, copy, contentType, copy, ttlMs, now);
   }
 
   stats(): CacheStats {

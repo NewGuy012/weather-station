@@ -70,13 +70,14 @@ export const TOP_CITIES_BY_STATE: Record<string, TopCityMeta[]> = Object.fromEnt
 );
 
 export function findStateCity(code: string, cityName?: string | null): CityLocation | null {
-  const meta = STATE_BY_CODE[code];
+  const meta = Object.hasOwn(STATE_BY_CODE, code) ? STATE_BY_CODE[code] : undefined;
   if (!meta) return null;
   if (!cityName) return meta.cities[0] ?? null;
   const lower = cityName.trim().toLowerCase();
+  const topCities = Object.hasOwn(TOP_CITIES_BY_STATE, code) ? TOP_CITIES_BY_STATE[code] : undefined;
   return (
     meta.cities.find((c) => c.name.toLowerCase() === lower) ??
-    TOP_CITIES_BY_STATE[code]?.find((c) => c.name.toLowerCase() === lower) ??
+    topCities?.find((c) => c.name.toLowerCase() === lower) ??
     null
   );
 }

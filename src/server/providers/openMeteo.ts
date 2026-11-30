@@ -15,11 +15,13 @@ import type {
 } from '../../shared/types';
 import { fToC } from '../../shared/units';
 import { TOP_CITIES_BY_STATE, findStateCity } from '../../shared/topCities';
+import { fetchBoundedJson } from './http';
 
 const FORECAST_BASE = 'https://api.open-meteo.com/v1/forecast';
 const ARCHIVE_BASE = 'https://archive-api.open-meteo.com/v1/archive';
 const AIR_QUALITY_BASE = 'https://air-quality-api.open-meteo.com/v1/air-quality';
 const AQ_ARCHIVE_START = '2022-08-01';
+const MAX_OPEN_METEO_BYTES = 8 * 1024 * 1024;
 
 const CURRENT_WEATHER_FIELDS = [
   'temperature_2m',
@@ -483,12 +485,16 @@ export function shouldUseArchiveEndpoint(endDate: string): boolean {
   return endDate <= isoDateDaysAgo(5);
 }
 
+function isOpenMeteoError(raw: unknown): boolean {
+  return Boolean(raw && typeof raw === 'object' && 'error' in raw && (raw as { error?: unknown }).error);
+}
+
 async function fetchJson<T>(url: string, timeoutMs = 18_000): Promise<T> {
-  const res = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) });
-  if (!res.ok) {
-    throw new Error(`Open-Meteo HTTP ${res.status}`);
-  }
-  return (await res.json()) as T;
+  return fetchBoundedJson<T>(url, {
+    timeoutMs,
+    maxBytes: MAX_OPEN_METEO_BYTES,
+    label: 'Open-Meteo',
+  });
 }
 
 async function fetchOpenMeteoPair<W, A>(opts: {
@@ -591,9 +597,18 @@ async function fetchBatchedWeatherAndAq(
     aqTimeoutMs: isHistorical ? 15_000 : 8_000,
   });
 
+  if (!weather || isOpenMeteoError(weather)) {
+    throw new Error('Open-Meteo returned an error payload');
+  }
+  const locations = normalizeArrayPayload(weather);
+  if (locations.length !== coords.length) {
+    throw new Error(`Open-Meteo location count mismatch (${locations.length}/${coords.length})`);
+  }
+  const normalizedAq = aq && !isOpenMeteoError(aq) ? normalizeArrayPayload(aq) : [];
+
   return {
-    locations: normalizeArrayPayload(weather),
-    aqLocations: aq ? normalizeArrayPayload(aq) : coords.map(() => null),
+    locations,
+    aqLocations: coords.map((_, idx) => normalizedAq[idx] ?? null),
     startDate,
     endDate,
   };
@@ -644,8 +659,10 @@ export async function fetchStateTopCitiesWeather(opts: {
   defaultFrameIndex?: number;
 }): Promise<StateCitiesWeatherResponse> {
   const upperCode = opts.code.toUpperCase();
-  const meta = STATE_BY_CODE[upperCode];
-  const citiesList = TOP_CITIES_BY_STATE[upperCode];
+  const meta = Object.hasOwn(STATE_BY_CODE, upperCode) ? STATE_BY_CODE[upperCode] : undefined;
+  const citiesList = Object.hasOwn(TOP_CITIES_BY_STATE, upperCode)
+    ? TOP_CITIES_BY_STATE[upperCode]
+    : undefined;
   if (!meta || !citiesList?.length) {
     throw new Error(`Unknown state code: ${opts.code}`);
   }
@@ -671,7 +688,7 @@ export async function fetchStateDetail(opts: {
   endDate?: string;
 }): Promise<StateDetailResponse> {
   const upperCode = opts.code.toUpperCase();
-  const meta = STATE_BY_CODE[upperCode];
+  const meta = Object.hasOwn(STATE_BY_CODE, upperCode) ? STATE_BY_CODE[upperCode] : undefined;
   if (!meta) {
     throw new Error(`Unknown state code: ${opts.code}`);
   }
@@ -703,10 +720,14 @@ export async function fetchStateDetail(opts: {
     forecastDays: 7,
   });
 
+  if (!weatherData || isOpenMeteoError(weatherData) || !weatherData.hourly?.time?.length) {
+    throw new Error('Open-Meteo returned invalid detail payload');
+  }
+
   const hourlyRaw = weatherData.hourly;
   const dailyRaw = weatherData.daily;
   const hTimes = hourlyRaw?.time ?? [];
-  const aqUv = aqData?.hourly?.uv_index;
+  const aqUv = aqData && !isOpenMeteoError(aqData) ? aqData.hourly?.uv_index : undefined;
   const hourly: HourlyPoint[] = hTimes.map((t, idx) => extractHourlyPoint(hourlyRaw, idx, t, aqUv));
 
   const dTimes = dailyRaw?.time ?? [];
