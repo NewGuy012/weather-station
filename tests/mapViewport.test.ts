@@ -137,6 +137,7 @@ describe('Colormaps, CSV Exporters & UI Smoke Tests', () => {
     );
     const csvLines = buildStatesCsv(dataset, 'F', 30, true).split('\n');
     expect(csvLines).toHaveLength(51);
+    expect(csvLines[0]).toContain('Precip Total (in),Precip Chance (%)');
     expect(csvLines[1]).toContain('AL,Alabama,Birmingham');
 
     const mockDetail: StateDetailResponse = {
@@ -175,6 +176,7 @@ describe('Colormaps, CSV Exporters & UI Smoke Tests', () => {
       alerts: [],
     };
     const detailCsv = buildStateDetailCsv(mockDetail, 'C').split('\n');
+    expect(detailCsv[0]).toContain('Precip,Precip Chance (%),Pressure (hPa)');
     expect(detailCsv[1]).toContain("CA,' =CMD(),'|calc,-21,");
   });
 

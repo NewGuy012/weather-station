@@ -21,11 +21,11 @@ An interactive 50-state US weather atlas with historical archives, live forecast
 
 ## Features
 
-- **50-State Interactive Map** — Explore temperatures, feels-like, precipitation, wind, humidity, AQI, and UV across all 50 states in light or dark mode.
-- **Historical & Live Weather** — Inspect curated US weather events or custom dates back to 1940, or switch to **Live** for current forecasts and active NWS severe alerts.
-- **State Details & Top 10 Cities** — Click any state for hourly trends, daily forecasts, and a city selector dropdown, or enable **Detailed State Mode** (`D`) to zoom in on its 10 most populated cities.
-- **Radar, Wind & Weather FX** — Overlay animated Doppler radar loops, live wind flow lines, and procedural **Weather FX** (`A`, enabled by default in **Live** mode), and scrub across time with the bottom playback dock.
-- **Customizable Colormaps & Controls** — Switch or flip colormaps (`C` / `Shift+C`), pan (drag or hold `Space`), zoom (`+`/`-`/`0` or scroll), and export briefings to PDF, PNG, CSV, or JSON.
+- **50-State Interactive Map** — Explore temperatures, feels-like, precipitation (rate, total, and live chance via `P`), wind, humidity, AQI, and UV across all 50 states in light or dark mode.
+- **Live & Historical Weather** — Opens directly on **Live** current observations, active NWS severe alerts, and 48h forecasts, or switch to **Historical** for curated US weather events and custom dates back to 1940.
+- **State Details & Top 10 Cities** — Click any state for a dedicated precipitation summary, dual-band hourly temperature & precipitation chart, daily forecasts, and a city selector dropdown, or enable **Detailed State Mode** (`D`) to zoom in on its 10 most populated cities.
+- **Radar, Wind & Weather FX** — Overlay animated Doppler radar loops, live wind flow lines, and procedural **Weather FX** (`A`, enabled by default in **Live** mode), and expand the bottom playback dock to scrub across time.
+- **Settings & Controls** — Configure units (`°F`/`°C`), light/dark theme, colormaps (`C` / `Shift+C`), and briefings (PDF, PNG, CSV, or JSON) from the top-right Settings menu, plus pan (drag or hold `Space`) and zoom (`+`/`-`/`0` or scroll).
 
 [![Detailed State Mode — California Top 10 Populated Cities with Weather FX (Dark Mode)](docs/screenshot-detailed.png)](https://weather-station.juyoung-m-yoo.workers.dev/)
 

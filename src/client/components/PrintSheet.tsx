@@ -4,7 +4,14 @@ import type {
   WeatherAlert,
   WeatherDatasetResponse,
 } from '../../shared/types';
-import { degToCompass, formatPrecip, formatTemp, formatWind } from '../../shared/units';
+import {
+  degToCompass,
+  formatPrecip,
+  formatPrecipProb,
+  formatPrecipRate,
+  formatTemp,
+  formatWind,
+} from '../../shared/units';
 import { getWmoInfo } from '../../shared/wmoCodes';
 import { getSortedStates, resolveActiveTimestamp } from '../utils/exporters';
 import { resolveStateSlice } from '../utils/scales';
@@ -34,6 +41,14 @@ export function PrintSheet({
   const showState = scope === 'state' && detail !== null;
   const sortedStates = getSortedStates(dataset.states);
   const stateAlerts = detail?.alerts.length ? detail.alerts : alerts;
+  const isLive = dataset.mode === 'live';
+  const detailTotalPrecipMm = showState
+    ? detail.daily.length > 0
+      ? isLive
+        ? Math.max(0, detail.daily[0]!.precipitationSumMm)
+        : detail.daily.reduce((sum, d) => sum + Math.max(0, d.precipitationSumMm), 0)
+      : Math.max(0, detail.current.precipitationTotalMm ?? 0)
+    : 0;
 
   return (
     <div className="print-only bg-white p-2 text-slate-900">
@@ -71,23 +86,38 @@ export function PrintSheet({
                 Feels {formatTemp(detail.current.apparentTemperatureF, unit)} •{' '}
                 {getWmoInfo(detail.current.weatherCode).label}
               </div>
-            </div>
-            <div>
-              <div className="text-[10px] text-slate-500 uppercase">High / Low</div>
-              <div className="text-lg font-semibold tabular-nums">
-                {formatTemp(detail.current.tempHighF, unit)} /{' '}
-                {formatTemp(detail.current.tempLowF, unit)}
+              <div className="text-[11px] text-slate-500 tabular-nums">
+                H {formatTemp(detail.current.tempHighF, unit)} / L{' '}
+                {formatTemp(detail.current.tempLowF, unit)} • Elev {detail.elevationM}m
               </div>
-              <div className="text-xs text-slate-600">Elev {detail.elevationM}m</div>
             </div>
             <div>
-              <div className="text-[10px] text-slate-500 uppercase">Wind & Precip</div>
+              <div className="text-[10px] font-semibold text-blue-700 uppercase">Precipitation</div>
+              <div className="text-lg font-bold text-slate-900 tabular-nums">
+                {formatPrecipRate(detail.current.precipitationMm, unit)}
+              </div>
+              <div className="text-xs text-slate-700 tabular-nums">
+                {isLive ? 'Today' : 'Window'} total: {formatPrecip(detailTotalPrecipMm, unit)}
+              </div>
+              {formatPrecipProb(detail.current.precipitationProb) && (
+                <div className="text-[11px] font-medium text-blue-700 tabular-nums">
+                  Chance: {formatPrecipProb(detail.current.precipitationProb)}
+                </div>
+              )}
+            </div>
+            <div>
+              <div className="text-[10px] text-slate-500 uppercase">Wind & Pressure</div>
               <div className="text-sm font-semibold tabular-nums">
                 {formatWind(detail.current.windSpeedMph, unit)}{' '}
                 {degToCompass(detail.current.windDirectionDeg)}
               </div>
-              <div className="text-xs text-slate-600">
-                Precip {formatPrecip(detail.current.precipitationMm, unit)}
+              <div className="text-xs text-slate-600 tabular-nums">
+                {detail.current.pressureHpa !== null
+                  ? `${Math.round(detail.current.pressureHpa)} hPa`
+                  : '—'}
+                {detail.current.cloudCoverPct !== null
+                  ? ` • ${Math.round(detail.current.cloudCoverPct)}% clouds`
+                  : ''}
               </div>
             </div>
             <div>
@@ -127,6 +157,7 @@ export function PrintSheet({
                   <th className="py-1">Low</th>
                   <th className="py-1">High</th>
                   <th className="py-1">Precip</th>
+                  {isLive && <th className="py-1">Chance</th>}
                   <th className="py-1">Max Wind</th>
                 </tr>
               </thead>
@@ -137,7 +168,12 @@ export function PrintSheet({
                     <td className="py-1">{getWmoInfo(d.weatherCode).label}</td>
                     <td className="py-1">{formatTemp(d.tempMinF, unit, true)}</td>
                     <td className="py-1 font-semibold">{formatTemp(d.tempMaxF, unit, true)}</td>
-                    <td className="py-1">{formatPrecip(d.precipitationSumMm, unit)}</td>
+                    <td className={`py-1 ${d.precipitationSumMm >= 0.05 ? 'font-semibold text-blue-700' : ''}`}>
+                      {formatPrecip(d.precipitationSumMm, unit)}
+                    </td>
+                    {isLive && (
+                      <td className="py-1">{formatPrecipProb(d.precipitationProbMax) ?? '—'}</td>
+                    )}
                     <td className="py-1">{formatWind(d.windSpeedMaxMph, unit)}</td>
                   </tr>
                 ))}
@@ -159,6 +195,7 @@ export function PrintSheet({
                   <th className="py-1">Wind</th>
                   <th className="py-1">RH</th>
                   <th className="py-1">Precip</th>
+                  {isLive && <th className="py-1">Chance</th>}
                 </tr>
               </thead>
               <tbody>
@@ -172,7 +209,12 @@ export function PrintSheet({
                       {formatWind(h.windSpeedMph, unit)} {degToCompass(h.windDirectionDeg)}
                     </td>
                     <td className="py-0.5">{Math.round(h.humidity)}%</td>
-                    <td className="py-0.5">{formatPrecip(h.precipitationMm, unit)}</td>
+                    <td className={`py-0.5 ${h.precipitationMm >= 0.05 ? 'font-semibold text-blue-700' : ''}`}>
+                      {formatPrecipRate(h.precipitationMm, unit)}
+                    </td>
+                    {isLive && (
+                      <td className="py-0.5">{formatPrecipProb(h.precipitationProb) ?? '—'}</td>
+                    )}
                   </tr>
                 ))}
               </tbody>
@@ -192,6 +234,8 @@ export function PrintSheet({
                 <th className="py-1">Wind</th>
                 <th className="py-1">RH</th>
                 <th className="py-1">Precip</th>
+                <th className="py-1">{isLive ? 'Today' : 'Total'}</th>
+                {isLive && <th className="py-1">Chance</th>}
                 <th className="py-1">AQI</th>
               </tr>
             </thead>
@@ -214,7 +258,15 @@ export function PrintSheet({
                       {formatWind(s.windSpeedMph, unit)} {degToCompass(s.windDirectionDeg)}
                     </td>
                     <td className="py-1">{Math.round(s.humidity)}%</td>
-                    <td className="py-1">{formatPrecip(s.precipitationMm, unit)}</td>
+                    <td className={`py-1 ${s.precipitationMm >= 0.05 ? 'font-semibold text-blue-700' : ''}`}>
+                      {formatPrecipRate(s.precipitationMm, unit)}
+                    </td>
+                    <td className={`py-1 ${s.precipitationTotalMm >= 0.05 ? 'font-semibold text-blue-700' : ''}`}>
+                      {formatPrecip(s.precipitationTotalMm, unit)}
+                    </td>
+                    {isLive && (
+                      <td className="py-1">{formatPrecipProb(s.precipitationProb) ?? '—'}</td>
+                    )}
                     <td className="py-1">{snap.current.usAqi ?? '—'}</td>
                   </tr>
                 );

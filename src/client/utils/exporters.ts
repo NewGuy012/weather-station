@@ -64,6 +64,8 @@ export function buildStatesCsv(
     'Wind Direction',
     'Humidity (%)',
     unit === 'C' ? 'Precip (mm)' : 'Precip (in)',
+    unit === 'C' ? 'Precip Total (mm)' : 'Precip Total (in)',
+    'Precip Chance (%)',
     'US AQI',
     'UV Index',
     'Timestamp',
@@ -85,6 +87,8 @@ export function buildStatesCsv(
       degToCompass(slice.windDirectionDeg),
       Math.round(slice.humidity),
       formatPrecipValue(slice.precipitationMm, unit),
+      formatPrecipValue(slice.precipitationTotalMm, unit),
+      slice.precipitationProb !== null ? Math.round(slice.precipitationProb) : '',
       snap.current.usAqi ?? '',
       snap.current.uvIndex ?? '',
       ts,
@@ -109,6 +113,7 @@ export function buildStateDetailCsv(detail: StateDetailResponse, unit: TempUnit)
     'Wind',
     'Wind Dir',
     'Precip',
+    'Precip Chance (%)',
     'Pressure (hPa)',
   ];
 
@@ -125,6 +130,7 @@ export function buildStateDetailCsv(detail: StateDetailResponse, unit: TempUnit)
       formatWind(h.windSpeedMph, unit),
       degToCompass(h.windDirectionDeg),
       formatPrecip(h.precipitationMm, unit),
+      h.precipitationProb !== null ? Math.round(h.precipitationProb) : '',
       h.pressureHpa ?? '',
     ]
       .map(escapeCsv)
