@@ -49,7 +49,6 @@ import {
   resolveMetricStops,
   resolveStateSlice,
 } from '../utils/scales';
-import { RotateCcw } from './Icons';
 import { HoverTooltip } from './StateTooltip';
 import { WeatherGlyph } from './WeatherIcon';
 import {
@@ -107,6 +106,8 @@ interface MapCanvasProps {
   fxShowcase?: boolean;
   statePhenomena?: Record<string, StatePhenomenon>;
   onZoomChange?: (zoom: number) => void;
+  onViewModifiedChange?: (modified: boolean) => void;
+  resetSignal?: number;
   initialView?: MapViewState;
   mapContainerRef?: React.RefObject<HTMLDivElement | null>;
 }
@@ -137,6 +138,8 @@ export function MapCanvas({
   fxShowcase = false,
   statePhenomena,
   onZoomChange,
+  onViewModifiedChange,
+  resetSignal = 0,
   initialView = INITIAL_MAP_VIEW,
   mapContainerRef,
 }: MapCanvasProps) {
@@ -480,11 +483,23 @@ export function MapCanvas({
     };
   }, [shortcutsEnabled, getStageSize, zoomByStep]);
 
-  const showReset = isViewModified(view);
+  const viewModified = isViewModified(view);
 
   useEffect(() => {
     onZoomChange?.(view.zoom);
   }, [view.zoom, onZoomChange]);
+
+  useEffect(() => {
+    onViewModifiedChange?.(viewModified);
+  }, [viewModified, onViewModifiedChange]);
+
+  const prevResetSignalRef = useRef(resetSignal);
+  useEffect(() => {
+    if (resetSignal !== prevResetSignalRef.current) {
+      prevResetSignalRef.current = resetSignal;
+      setView(INITIAL_MAP_VIEW);
+    }
+  }, [resetSignal]);
 
   const selectedGeo = useMemo(
     () => (selectedCode ? geometries.find((g) => g.meta.code === selectedCode) ?? null : null),
@@ -953,23 +968,6 @@ export function MapCanvas({
             )}
         </svg>
       </div>
-
-      {showReset && (
-        <button
-          type="button"
-          onPointerDown={(e) => e.stopPropagation()}
-          onClick={(e) => {
-            e.stopPropagation();
-            setView(INITIAL_MAP_VIEW);
-          }}
-          aria-label="Reset map view"
-          title="Reset map zoom and pan"
-          className="no-print fixed top-[15rem] left-3 z-20 flex items-center gap-1.5 rounded-xl border border-slate-200/80 bg-white/85 px-2.5 py-1.5 text-xs font-medium text-sky-700 shadow-sm backdrop-blur-md transition hover:bg-white md:top-[13rem] dark:border-slate-700/60 dark:bg-slate-900/85 dark:text-sky-300 dark:hover:bg-slate-800"
-        >
-          <RotateCcw size={13} />
-          <span>Reset</span>
-        </button>
-      )}
 
       {detailedStateMode && (!selectedCode || citiesLoading) && (
         <div

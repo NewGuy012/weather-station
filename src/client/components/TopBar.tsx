@@ -9,6 +9,7 @@ import {
   Printer,
   Radio,
   RefreshCw,
+  RotateCcw,
   Search,
   Settings,
   Sun,
@@ -55,7 +56,10 @@ interface TopBarProps {
   statesMeta: StateMeta[];
   onSelectState: (code: string) => void;
   onRefresh: () => void;
+  onResetView?: () => void;
+  canResetView?: boolean;
   onOpenExport: () => void;
+  initialSettingsOpen?: boolean;
   isLoading: boolean;
   sourceLabel: string;
   liveTimestamp?: string;
@@ -126,7 +130,10 @@ export function TopBar({
   statesMeta,
   onSelectState,
   onRefresh,
+  onResetView,
+  canResetView = false,
   onOpenExport,
+  initialSettingsOpen = false,
   isLoading,
   sourceLabel,
   liveTimestamp,
@@ -137,7 +144,7 @@ export function TopBar({
   const [searchQuery, setSearchQuery] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
   const [dateMenuOpen, setDateMenuOpen] = useState(false);
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(initialSettingsOpen);
   const [customStart, setCustomStart] = useState(startDate);
   const [customEnd, setCustomEnd] = useState(endDate);
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -240,8 +247,9 @@ export function TopBar({
           </div>
         </div>
 
-        <div className="order-3 flex w-full min-w-0 flex-nowrap items-center justify-between gap-1.5 md:order-2 md:w-auto md:shrink md:justify-start lg:gap-2">
-          <div className="flex shrink-0 items-center rounded-xl bg-slate-100 p-0.5 dark:bg-slate-800">
+        <div className="order-3 flex w-full min-w-0 items-center justify-between gap-1.5 md:contents">
+          <div className="flex min-w-0 shrink-0 items-center gap-1.5 md:order-2 md:mx-auto lg:gap-2">
+            <div className="flex shrink-0 items-center rounded-xl bg-slate-100 p-0.5 dark:bg-slate-800">
             <button
               type="button"
               onClick={() => onModeChange('live')}
@@ -373,8 +381,9 @@ export function TopBar({
               )}
             </div>
           )}
+          </div>
 
-          <div ref={searchRef} className="relative min-w-0 flex-1 md:flex-initial md:shrink">
+          <div ref={searchRef} className="relative min-w-0 flex-1 md:order-3 md:flex-initial md:shrink">
             <div className="flex min-w-0 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2 py-1.5 text-xs lg:px-2.5 dark:border-slate-700 dark:bg-slate-800/80">
               <Search size={13} className="shrink-0 text-slate-400" />
               <input
@@ -425,19 +434,31 @@ export function TopBar({
           </div>
         </div>
 
-        <div className="order-2 flex shrink-0 flex-nowrap items-center gap-1.5 md:order-3">
-          {mode === 'live' && (
-            <button
-              type="button"
-              onClick={onRefresh}
-              disabled={isLoading}
-              aria-label="Refresh live weather data"
-              title="Refresh live weather data"
-              className="shrink-0 rounded-xl border border-slate-200 bg-white p-1.5 text-slate-600 transition hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
-            >
-              <RefreshCw size={14} className={isLoading ? 'animate-spin' : ''} />
-            </button>
-          )}
+        <div className="order-2 flex shrink-0 flex-nowrap items-center gap-1.5 md:order-4">
+          <button
+            type="button"
+            onClick={() => {
+              setDateMenuOpen(false);
+              setSearchOpen(false);
+              setSettingsOpen(false);
+              onResetView?.();
+            }}
+            disabled={!canResetView || !onResetView}
+            aria-label="Reset map view"
+            title={
+              canResetView
+                ? 'Reset map zoom and pan (0)'
+                : 'Map is at default zoom and pan'
+            }
+            className={`flex shrink-0 items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-medium whitespace-nowrap transition ${
+              canResetView && onResetView
+                ? 'border-slate-200 bg-white text-sky-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-sky-300 dark:hover:bg-slate-700'
+                : 'cursor-default border-slate-200 bg-white text-slate-400 opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-500'
+            }`}
+          >
+            <RotateCcw size={13} className="shrink-0" />
+            <span className="hidden min-[360px]:inline">Reset</span>
+          </button>
 
           <div ref={settingsRef} className="relative shrink-0">
             <button
@@ -450,8 +471,8 @@ export function TopBar({
               aria-label="Settings"
               aria-expanded={settingsOpen}
               aria-haspopup="dialog"
-              title="Display, Colormap & Export Settings"
-              className={`flex shrink-0 items-center justify-center rounded-xl border p-1.5 transition ${
+              title="Display, Colormap, Refresh & Export Settings"
+              className={`flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-xl border transition ${
                 settingsOpen
                   ? 'border-sky-500 bg-sky-50 text-sky-700 dark:border-sky-400 dark:bg-sky-500/20 dark:text-sky-300'
                   : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700'
@@ -463,7 +484,7 @@ export function TopBar({
             {settingsOpen && (
               <div
                 role="dialog"
-                aria-label="Display, colormap, and export settings"
+                aria-label="Display, colormap, refresh, and export settings"
                 className="absolute top-11 right-0 z-50 w-72 max-h-[calc(100vh-5.5rem)] overflow-y-auto rounded-2xl border border-slate-200/90 bg-white/95 p-3 shadow-xl backdrop-blur-lg dark:border-slate-700/80 dark:bg-slate-900/95"
               >
                 <div className="space-y-2.5">
@@ -605,7 +626,21 @@ export function TopBar({
                     </div>
                   )}
 
-                  <div className="border-t border-slate-100 pt-2.5 dark:border-slate-800">
+                  <div className="space-y-1.5 border-t border-slate-100 pt-2.5 dark:border-slate-800">
+                    {mode === 'live' && (
+                      <button
+                        type="button"
+                        onClick={onRefresh}
+                        disabled={isLoading}
+                        aria-label="Refresh live weather data"
+                        title="Refresh live weather data"
+                        className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 transition hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+                      >
+                        <RefreshCw size={13} className={isLoading ? 'animate-spin' : ''} />
+                        <span>{isLoading ? 'Refreshing Live Data...' : 'Refresh Live Data'}</span>
+                      </button>
+                    )}
+
                     <button
                       type="button"
                       onClick={() => {

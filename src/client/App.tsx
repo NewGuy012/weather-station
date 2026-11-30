@@ -199,6 +199,8 @@ export function App() {
   const [showWind, setShowWind] = useState(false);
   const [fxShowcase, setFxShowcase] = useState(false);
   const [mapZoom, setMapZoom] = useState(1);
+  const [mapViewModified, setMapViewModified] = useState(false);
+  const [mapResetTick, setMapResetTick] = useState(0);
   const [showAlertPolygons, setShowAlertPolygons] = useState(true);
   const [exportOpen, setExportOpen] = useState(false);
   const [exportScope, setExportScope] = useState<'national' | 'state'>('national');
@@ -543,6 +545,8 @@ export function App() {
             refresh: true,
           });
         }}
+        onResetView={() => setMapResetTick((t) => t + 1)}
+        canResetView={mapViewModified}
         onOpenExport={() => {
           setExportScope(selectedCode ? 'state' : 'national');
           setExportOpen(true);
@@ -607,6 +611,8 @@ export function App() {
             selectedCity={selectedCity || selectedMeta?.primaryCity || ''}
             onSelectCity={setSelectedCity}
             onZoomChange={setMapZoom}
+            onViewModifiedChange={setMapViewModified}
+            resetSignal={mapResetTick}
             showWeatherFx={showWeatherFx}
             fxShowcase={fxShowcase}
             statePhenomena={statePhenomena}

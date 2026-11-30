@@ -78,6 +78,8 @@ const BASE_TOPBAR_PROPS: ComponentProps<typeof TopBar> = {
   statesMeta: US_STATES,
   onSelectState: () => {},
   onRefresh: () => {},
+  onResetView: () => {},
+  canResetView: false,
   onOpenExport: () => {},
   isLoading: false,
   sourceLabel: 'Live NOAA/Open-Meteo • Fresh',
@@ -295,6 +297,25 @@ describe('Colormaps, Time, Exporters & UI Smoke Tests', () => {
     expect(topBarUtcHtml).toContain('Fresh');
     expect(topBarUtcHtml).toContain('Dec 1, 14:00 UTC');
     expect(topBarUtcHtml).not.toContain('Forecast');
+    expect(topBarUtcHtml).not.toContain('aria-label="Refresh live weather data"');
+    expect(topBarUtcHtml).toMatch(/disabled=""[^>]*aria-label="Reset map view"/);
+    expect(topBarUtcHtml.indexOf('Find state or city...')).toBeLessThan(
+      topBarUtcHtml.indexOf('aria-label="Reset map view"'),
+    );
+    expect(topBarUtcHtml.indexOf('aria-label="Reset map view"')).toBeLessThan(
+      topBarUtcHtml.indexOf('aria-label="Settings"'),
+    );
+
+    const topBarResetEnabledHtml = renderToStaticMarkup(
+      createElement(TopBar, {
+        ...BASE_TOPBAR_PROPS,
+        canResetView: true,
+        initialSettingsOpen: true,
+      }),
+    );
+    expect(topBarResetEnabledHtml).not.toMatch(/disabled=""[^>]*aria-label="Reset map view"/);
+    expect(topBarResetEnabledHtml).toContain('aria-label="Refresh live weather data"');
+    expect(topBarResetEnabledHtml).toContain('Refresh Live Data');
     expect(renderToStaticMarkup(createElement(TopBar, { ...BASE_TOPBAR_PROPS, isLoading: true }))).toContain(
       'Syncing...',
     );
@@ -515,7 +536,7 @@ describe('Colormaps, Time, Exporters & UI Smoke Tests', () => {
     );
     expect(sfSelectedHtml).toContain(`<circle cx="${sfPoint[0]}" cy="${sfPoint[1]}" r="4" fill="#0284c7"`);
     expect(sfSelectedHtml).not.toContain(`<circle cx="${laPoint[0]}" cy="${laPoint[1]}" r="4" fill="#0284c7"`);
-    expect(sfSelectedHtml).toContain('aria-label="Reset map view"');
+    expect(sfSelectedHtml).not.toContain('aria-label="Reset map view"');
 
     const azDetailedHtml = renderToStaticMarkup(
       createElement(MapCanvas, {
