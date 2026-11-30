@@ -713,7 +713,9 @@ export function App() {
           mode={mode}
           unit={unit}
           metric={metric}
+          precipView={precipView}
           timelineIndex={timelineIndex}
+          timelineTotal={dataset.timelineHours.length}
           useTimeline={useTimeline}
           selectedCity={selectedCity || selectedMeta.primaryCity}
           onSelectCity={setSelectedCity}

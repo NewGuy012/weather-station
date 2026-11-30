@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { ExtremesBar } from '../src/client/components/ExtremesBar';
+import { HourlyChart } from '../src/client/components/HourlyChart';
 import { MapCanvas } from '../src/client/components/MapCanvas';
 import { MetricToolbar } from '../src/client/components/MetricToolbar';
 import { StateDrawer } from '../src/client/components/StateDrawer';
@@ -345,7 +346,7 @@ describe('Colormaps, CSV Exporters & UI Smoke Tests', () => {
         meta: STATE_BY_CODE.CA!,
         snapshot: dataset.states.CA!,
         detail: {
-          mode: 'historical',
+          mode: 'live',
           code: 'CA',
           name: 'California',
           city: 'San Jose',
@@ -357,17 +358,71 @@ describe('Colormaps, CSV Exporters & UI Smoke Tests', () => {
           cached: true,
           startDate: '2026-11-15',
           endDate: '2026-11-19',
-          current: dataset.states.CA!.current,
-          hourly: [],
-          daily: [],
+          current: {
+            ...dataset.states.CA!.current,
+            precipitationMm: 2.8,
+            precipitationProb: 75,
+            precipitationTotalMm: 11.4,
+            precipitationProbMax: 85,
+            weatherCode: 63,
+          },
+          hourly: [
+            {
+              time: '2026-11-19T12:00',
+              temperatureF: 58,
+              apparentTemperatureF: 56,
+              dewPointF: 54,
+              humidity: 88,
+              precipitationMm: 2.8,
+              precipitationProb: 75,
+              windSpeedMph: 9,
+              windGustMph: 16,
+              windDirectionDeg: 190,
+              pressureHpa: 1009,
+              cloudCoverPct: 92,
+              uvIndex: 2,
+              weatherCode: 63,
+            },
+            {
+              time: '2026-11-19T13:00',
+              temperatureF: 60,
+              apparentTemperatureF: 58,
+              dewPointF: 55,
+              humidity: 85,
+              precipitationMm: 1.4,
+              precipitationProb: 60,
+              windSpeedMph: 8,
+              windGustMph: 14,
+              windDirectionDeg: 200,
+              pressureHpa: 1010,
+              cloudCoverPct: 85,
+              uvIndex: 3,
+              weatherCode: 61,
+            },
+          ],
+          daily: [
+            {
+              date: '2026-11-19',
+              tempMaxF: 64,
+              tempMinF: 53,
+              precipitationSumMm: 11.4,
+              precipitationProbMax: 85,
+              windSpeedMaxMph: 16,
+              windDirectionDomDeg: 195,
+              uvIndexMax: 3,
+              weatherCode: 63,
+            },
+          ],
           alerts: [],
         },
         isLoading: false,
-        mode: 'historical',
+        mode: 'live',
         unit: 'F',
-        metric: 'temperature',
+        metric: 'precipitation',
+        precipView: 'rate',
         timelineIndex: 0,
-        useTimeline: true,
+        timelineTotal: dataset.timelineHours.length,
+        useTimeline: false,
         selectedCity: 'San Jose',
         onSelectCity: () => {},
         compareCodes: ['TX'],
@@ -385,7 +440,56 @@ describe('Colormaps, CSV Exporters & UI Smoke Tests', () => {
     expect(drawerHtml).toContain('Elev 87m • America/Los_Angeles');
     expect(drawerHtml).not.toMatch(/<span[^>]*class="[^"]*truncate[^"]*"[^>]*>Elev 87m/);
     expect(drawerHtml).not.toMatch(/<select[^>]*class="[^"]*truncate[^"]*"/);
+    expect(drawerHtml).toContain('Precipitation');
+    expect(drawerHtml).toContain('0.11 in/h');
+    expect(drawerHtml).toContain('75% chance');
+    expect(drawerHtml).toContain('0.45 in');
+    expect(drawerHtml).toContain('85%');
+    expect(drawerHtml).toContain('Pressure &amp; Clouds');
+    expect(drawerHtml).toContain('Cloud cover 77%');
+    expect(drawerHtml).toContain('Precip &amp; Prob %');
     expect(drawerHtml).toContain('Compare States (1/3)');
     expect(drawerHtml).toMatch(/value="San Jose"[^>]*selected=""/);
+
+    const dryChartHtml = renderToStaticMarkup(
+      createElement(HourlyChart, {
+        hourly: [
+          {
+            time: '2026-11-19T12:00',
+            temperatureF: 68,
+            apparentTemperatureF: 67,
+            dewPointF: 44,
+            humidity: 40,
+            precipitationMm: 0,
+            precipitationProb: 0,
+            windSpeedMph: 5,
+            windGustMph: 9,
+            windDirectionDeg: 270,
+            pressureHpa: 1018,
+            cloudCoverPct: 10,
+            uvIndex: 4,
+            weatherCode: 0,
+          },
+          {
+            time: '2026-11-19T13:00',
+            temperatureF: 71,
+            apparentTemperatureF: 70,
+            dewPointF: 45,
+            humidity: 38,
+            precipitationMm: 0,
+            precipitationProb: 5,
+            windSpeedMph: 6,
+            windGustMph: 10,
+            windDirectionDeg: 275,
+            pressureHpa: 1018,
+            cloudCoverPct: 5,
+            uvIndex: 5,
+            weatherCode: 0,
+          },
+        ],
+        unit: 'F',
+      }),
+    );
+    expect(dryChartHtml).toContain('No measurable precipitation');
   });
 });
