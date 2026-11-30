@@ -1,17 +1,30 @@
 import {
+  ArrowLeftRight,
   Calendar,
+  Check,
   Compass,
   Moon,
+  Palette,
   Printer,
   Radio,
   RefreshCw,
   Search,
+  Settings,
   Sun,
 } from './Icons';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { HISTORICAL_PRESETS } from '../../shared/presets';
-import type { StateMeta, TempUnit, ThemeMode, WeatherMode } from '../../shared/types';
+import type {
+  ColormapId,
+  MetricLayer,
+  PrecipView,
+  StateMeta,
+  TempUnit,
+  ThemeMode,
+  WeatherMode,
+} from '../../shared/types';
 import { isEditableTarget } from '../utils/mapViewport';
+import { COLORMAPS, resolveMetricStops, stopsToCssGradient } from '../utils/scales';
 import { useDismiss } from '../utils/useDismiss';
 
 interface TopBarProps {
@@ -21,6 +34,12 @@ interface TopBarProps {
   onUnitChange: (unit: TempUnit) => void;
   theme: ThemeMode;
   onThemeToggle: () => void;
+  metric?: MetricLayer;
+  precipView?: PrecipView;
+  colormap?: ColormapId;
+  onColormapChange?: (c: ColormapId) => void;
+  reverseColormap?: boolean;
+  onToggleReverseColormap?: () => void;
   startDate: string;
   endDate: string;
   activePresetId?: string;
@@ -32,6 +51,7 @@ interface TopBarProps {
   onOpenExport: () => void;
   isLoading: boolean;
   sourceLabel: string;
+  extremesSlot?: ReactNode;
 }
 
 export function TopBar({
@@ -41,6 +61,12 @@ export function TopBar({
   onUnitChange,
   theme,
   onThemeToggle,
+  metric = 'temperature',
+  precipView = 'rate',
+  colormap = 'default',
+  onColormapChange,
+  reverseColormap = false,
+  onToggleReverseColormap,
   startDate,
   endDate,
   activePresetId,
@@ -52,15 +78,18 @@ export function TopBar({
   onOpenExport,
   isLoading,
   sourceLabel,
+  extremesSlot,
 }: TopBarProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
   const [dateMenuOpen, setDateMenuOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [customStart, setCustomStart] = useState(startDate);
   const [customEnd, setCustomEnd] = useState(endDate);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const searchRef = useRef<HTMLDivElement>(null);
   const dateMenuRef = useRef<HTMLDivElement>(null);
+  const settingsRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     setCustomStart(startDate);
@@ -69,15 +98,20 @@ export function TopBar({
 
   useDismiss(dateMenuOpen, () => setDateMenuOpen(false), dateMenuRef);
   useDismiss(searchOpen, () => setSearchOpen(false), searchRef);
+  useDismiss(settingsOpen, () => setSettingsOpen(false), settingsRef);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
+        setDateMenuOpen(false);
+        setSettingsOpen(false);
         setSearchOpen(true);
         requestAnimationFrame(() => searchInputRef.current?.focus());
       } else if (e.key === '/' && !isEditableTarget(e.target)) {
         e.preventDefault();
+        setDateMenuOpen(false);
+        setSettingsOpen(false);
         setSearchOpen(true);
         requestAnimationFrame(() => searchInputRef.current?.focus());
       }
@@ -112,7 +146,7 @@ export function TopBar({
               <h1 className="text-sm font-semibold tracking-tight whitespace-nowrap text-slate-900 dark:text-white">
                 US Weather Station
               </h1>
-              <span className="hidden shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-600 xl:inline-block dark:bg-slate-800 dark:text-slate-300">
+              <span className="hidden shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-600 2xl:inline-block dark:bg-slate-800 dark:text-slate-300">
                 50 States
               </span>
             </div>
@@ -124,20 +158,6 @@ export function TopBar({
 
         <div className="order-3 flex w-full min-w-0 flex-nowrap items-center justify-between gap-1.5 md:order-2 md:w-auto md:shrink md:justify-start lg:gap-2">
           <div className="flex shrink-0 items-center rounded-xl bg-slate-100 p-0.5 dark:bg-slate-800">
-            <button
-              type="button"
-              onClick={() => onModeChange('historical')}
-              aria-label="Historical mode"
-              title="Historical mode"
-              className={`flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium whitespace-nowrap transition ${
-                mode === 'historical'
-                  ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-700 dark:text-white'
-                  : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
-              }`}
-            >
-              <Calendar size={13} />
-              <span className="hidden min-[860px]:inline">Historical</span>
-            </button>
             <button
               type="button"
               onClick={() => onModeChange('live')}
@@ -152,13 +172,31 @@ export function TopBar({
               <Radio size={13} className={mode === 'live' ? 'animate-pulse text-emerald-500' : ''} />
               <span className="hidden min-[860px]:inline">Live</span>
             </button>
+            <button
+              type="button"
+              onClick={() => onModeChange('historical')}
+              aria-label="Historical mode"
+              title="Historical mode"
+              className={`flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium whitespace-nowrap transition ${
+                mode === 'historical'
+                  ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-700 dark:text-white'
+                  : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
+              }`}
+            >
+              <Calendar size={13} />
+              <span className="hidden min-[860px]:inline">Historical</span>
+            </button>
           </div>
 
           {mode === 'historical' && (
             <div ref={dateMenuRef} className="relative shrink-0">
               <button
                 type="button"
-                onClick={() => setDateMenuOpen((v) => !v)}
+                onClick={() => {
+                  setSettingsOpen(false);
+                  setSearchOpen(false);
+                  setDateMenuOpen((v) => !v);
+                }}
                 className="flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-1.5 py-1.5 text-xs font-medium whitespace-nowrap text-slate-700 hover:bg-slate-50 sm:px-2 lg:px-2.5 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-200 dark:hover:bg-slate-800"
               >
                 <Calendar size={13} className="shrink-0 text-sky-500" />
@@ -238,13 +276,17 @@ export function TopBar({
                 ref={searchInputRef}
                 type="text"
                 value={searchQuery}
-                onFocus={() => setSearchOpen(true)}
+                onFocus={() => {
+                  setDateMenuOpen(false);
+                  setSettingsOpen(false);
+                  setSearchOpen(true);
+                }}
                 onChange={(e) => {
                   setSearchQuery(e.target.value);
                   setSearchOpen(true);
                 }}
                 placeholder="Find state or city..."
-                className="w-full min-w-0 shrink bg-transparent text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none md:w-20 md:min-w-20 lg:w-28 xl:w-32 min-[1360px]:w-40 dark:text-slate-100"
+                className="w-full min-w-0 shrink bg-transparent text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none md:w-24 md:min-w-20 lg:w-28 xl:w-32 min-[1440px]:w-36 dark:text-slate-100"
               />
               <kbd className="hidden shrink-0 rounded bg-slate-100 px-1 py-0.5 text-[10px] text-slate-400 xl:inline dark:bg-slate-700">
                 ⌘K
@@ -278,65 +320,212 @@ export function TopBar({
           </div>
         </div>
 
-        <div className="order-2 flex shrink-0 flex-nowrap items-center gap-1 md:order-3 lg:gap-1.5">
+        <div className="order-2 flex shrink-0 flex-nowrap items-center gap-1.5 md:order-3">
+          {extremesSlot}
+
           {mode === 'live' && (
             <button
               type="button"
               onClick={onRefresh}
               disabled={isLoading}
+              aria-label="Refresh live weather data"
               title="Refresh live weather data"
-              className="shrink-0 rounded-xl border border-slate-200 bg-white p-1.5 text-slate-600 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+              className="shrink-0 rounded-xl border border-slate-200 bg-white p-1.5 text-slate-600 transition hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
             >
               <RefreshCw size={14} className={isLoading ? 'animate-spin' : ''} />
             </button>
           )}
 
-          <div className="flex shrink-0 items-center rounded-xl bg-slate-100 p-0.5 text-xs font-semibold dark:bg-slate-800">
+          <div ref={settingsRef} className="relative shrink-0">
             <button
               type="button"
-              onClick={() => onUnitChange('F')}
-              className={`rounded-lg px-2 py-1 transition ${
-                unit === 'F'
-                  ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-700 dark:text-white'
-                  : 'text-slate-500 dark:text-slate-400'
+              onClick={() => {
+                setDateMenuOpen(false);
+                setSearchOpen(false);
+                setSettingsOpen((v) => !v);
+              }}
+              aria-label="Settings"
+              aria-expanded={settingsOpen}
+              aria-haspopup="dialog"
+              title="Display, Colormap & Export Settings"
+              className={`flex shrink-0 items-center justify-center rounded-xl border p-1.5 transition ${
+                settingsOpen
+                  ? 'border-sky-500 bg-sky-50 text-sky-700 dark:border-sky-400 dark:bg-sky-500/20 dark:text-sky-300'
+                  : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700'
               }`}
             >
-              °F
+              <Settings size={15} />
             </button>
-            <button
-              type="button"
-              onClick={() => onUnitChange('C')}
-              className={`rounded-lg px-2 py-1 transition ${
-                unit === 'C'
-                  ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-700 dark:text-white'
-                  : 'text-slate-500 dark:text-slate-400'
-              }`}
-            >
-              °C
-            </button>
+
+            {settingsOpen && (
+              <div
+                role="dialog"
+                aria-label="Display, colormap, and export settings"
+                className="absolute top-11 right-0 z-50 w-72 max-h-[calc(100vh-5.5rem)] overflow-y-auto rounded-2xl border border-slate-200/90 bg-white/95 p-3 shadow-xl backdrop-blur-lg dark:border-slate-700/80 dark:bg-slate-900/95"
+              >
+                <div className="space-y-2.5">
+                  <div>
+                    <div className="mb-1.5 text-[10px] font-semibold tracking-wider text-slate-400 uppercase">
+                      Units
+                    </div>
+                    <div className="grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-0.5 text-xs font-semibold dark:bg-slate-800">
+                      <button
+                        type="button"
+                        onClick={() => onUnitChange('F')}
+                        aria-pressed={unit === 'F'}
+                        className={`rounded-lg px-2 py-1.5 transition ${
+                          unit === 'F'
+                            ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-700 dark:text-white'
+                            : 'text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200'
+                        }`}
+                      >
+                        °F • Imperial
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onUnitChange('C')}
+                        aria-pressed={unit === 'C'}
+                        className={`rounded-lg px-2 py-1.5 transition ${
+                          unit === 'C'
+                            ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-700 dark:text-white'
+                            : 'text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200'
+                        }`}
+                      >
+                        °C • Metric
+                      </button>
+                    </div>
+                  </div>
+
+                  <div>
+                    <div className="mb-1.5 text-[10px] font-semibold tracking-wider text-slate-400 uppercase">
+                      Appearance
+                    </div>
+                    <div className="grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-0.5 text-xs font-medium dark:bg-slate-800">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (theme !== 'light') onThemeToggle();
+                        }}
+                        aria-pressed={theme === 'light'}
+                        className={`flex items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 transition ${
+                          theme === 'light'
+                            ? 'bg-white text-slate-900 shadow-xs'
+                            : 'text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200'
+                        }`}
+                      >
+                        <Sun size={13} className={theme === 'light' ? 'text-amber-500' : ''} />
+                        <span>Light</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (theme !== 'dark') onThemeToggle();
+                        }}
+                        aria-pressed={theme === 'dark'}
+                        className={`flex items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 transition ${
+                          theme === 'dark'
+                            ? 'bg-slate-700 text-white shadow-xs'
+                            : 'text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200'
+                        }`}
+                      >
+                        <Moon size={13} />
+                        <span>Dark</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {onColormapChange && (
+                    <div className="border-t border-slate-100 pt-2.5 dark:border-slate-800">
+                      <div className="mb-1.5 flex items-center justify-between">
+                        <div className="flex items-center gap-1.5">
+                          <Palette size={12} className="text-sky-500" />
+                          <span className="text-[10px] font-semibold tracking-wider text-slate-400 uppercase">
+                            Colormap
+                          </span>
+                          <kbd className="rounded bg-slate-100 px-1 py-0.5 text-[9px] font-semibold text-slate-400 dark:bg-slate-800 dark:text-slate-500">
+                            C
+                          </kbd>
+                        </div>
+                        {onToggleReverseColormap && (
+                          <button
+                            type="button"
+                            onClick={onToggleReverseColormap}
+                            aria-pressed={reverseColormap}
+                            title="Reverse color scale (Shift+C)"
+                            className={`flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-medium transition ${
+                              reverseColormap
+                                ? 'bg-sky-600 text-white dark:bg-sky-500 dark:text-slate-950'
+                                : 'bg-slate-100 text-slate-600 hover:bg-slate-200/70 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'
+                            }`}
+                          >
+                            <ArrowLeftRight size={10} />
+                            <span>Flip</span>
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="space-y-0.5">
+                        {COLORMAPS.map((opt) => {
+                          const selected = opt.id === colormap;
+                          const previewStops = resolveMetricStops(
+                            metric,
+                            opt.id,
+                            reverseColormap,
+                            unit,
+                            precipView,
+                          );
+                          const previewGradient = stopsToCssGradient(previewStops);
+                          return (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              onClick={() => onColormapChange(opt.id)}
+                              aria-pressed={selected}
+                              className={`flex w-full items-center gap-2.5 rounded-xl px-2 py-1.5 text-left transition ${
+                                selected
+                                  ? 'bg-sky-50 text-sky-900 ring-1 ring-sky-200 dark:bg-sky-500/15 dark:text-sky-200 dark:ring-sky-500/30'
+                                  : 'hover:bg-slate-100/80 dark:hover:bg-slate-800/70'
+                              }`}
+                            >
+                              <span
+                                className="h-2.5 w-10 shrink-0 rounded-full ring-1 ring-black/10 dark:ring-white/10"
+                                style={{ background: previewGradient }}
+                              />
+                              <div className="min-w-0 flex-1">
+                                <div className="text-xs leading-tight font-semibold text-slate-900 dark:text-white">
+                                  {opt.label}
+                                </div>
+                                <div className="truncate text-[10px] text-slate-500 dark:text-slate-400">
+                                  {opt.description}
+                                </div>
+                              </div>
+                              {selected && (
+                                <Check size={13} className="shrink-0 text-sky-600 dark:text-sky-400" />
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="border-t border-slate-100 pt-2.5 dark:border-slate-800">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSettingsOpen(false);
+                        onOpenExport();
+                      }}
+                      className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-slate-900 px-3 py-2 text-xs font-medium text-white transition hover:bg-slate-800 dark:bg-sky-500 dark:text-slate-950 dark:hover:bg-sky-400"
+                    >
+                      <Printer size={14} />
+                      <span>Print / Export Briefing</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
-
-          <button
-            type="button"
-            onClick={onThemeToggle}
-            aria-label={`Switch to ${theme === 'light' ? 'dark' : 'light'} theme`}
-            title={`Switch to ${theme === 'light' ? 'Dark Broadcast' : 'Light Minimal'} theme`}
-            className="flex shrink-0 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2 py-1.5 text-xs font-medium whitespace-nowrap text-slate-700 hover:bg-slate-50 lg:px-2.5 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
-          >
-            {theme === 'light' ? <Moon size={14} /> : <Sun size={14} className="text-amber-400" />}
-            <span className="hidden xl:inline">{theme === 'light' ? 'Dark' : 'Light'}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={onOpenExport}
-            aria-label="Print / Export"
-            title="Print / Export"
-            className="flex shrink-0 items-center gap-1.5 rounded-xl bg-slate-900 px-2.5 py-1.5 text-xs font-medium whitespace-nowrap text-white hover:bg-slate-800 lg:px-3 dark:bg-sky-500 dark:text-slate-950 dark:hover:bg-sky-400"
-          >
-            <Printer size={14} />
-            <span className="hidden lg:inline">Print / Export</span>
-          </button>
         </div>
       </div>
     </header>

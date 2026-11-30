@@ -195,6 +195,21 @@ describe('Colormaps, CSV Exporters & UI Smoke Tests', () => {
       })),
     };
 
+    const extremesHtml = renderToStaticMarkup(
+      createElement(ExtremesBar, {
+        states: dataset.states,
+        unit: 'F',
+        timelineIndex: 38,
+        useTimeline: true,
+        onSelectState: () => {},
+        mode: 'historical',
+        metric: 'precipitation',
+        precipView: 'rate',
+      }),
+    );
+    expect(extremesHtml).toContain('National weather extremes');
+    expect(extremesHtml).toContain('Wet:');
+
     const topBarHtml = renderToStaticMarkup(
       createElement(TopBar, {
         mode: 'historical',
@@ -203,6 +218,11 @@ describe('Colormaps, CSV Exporters & UI Smoke Tests', () => {
         onUnitChange: () => {},
         theme: 'dark',
         onThemeToggle: () => {},
+        metric: 'temperature',
+        colormap: 'viridis',
+        onColormapChange: () => {},
+        reverseColormap: false,
+        onToggleReverseColormap: () => {},
         startDate: '2026-11-15',
         endDate: '2026-11-19',
         activePresetId: 'recent-nov-2026',
@@ -214,6 +234,14 @@ describe('Colormaps, CSV Exporters & UI Smoke Tests', () => {
         onOpenExport: () => {},
         isLoading: false,
         sourceLabel: 'Recent 5-Day US Archive',
+        extremesSlot: createElement(ExtremesBar, {
+          states: dataset.states,
+          unit: 'F',
+          timelineIndex: 38,
+          useTimeline: true,
+          onSelectState: () => {},
+          mode: 'historical',
+        }),
       }),
     );
     expect(topBarHtml).toContain('US Weather Station');
@@ -223,19 +251,11 @@ describe('Colormaps, CSV Exporters & UI Smoke Tests', () => {
     expect(topBarHtml).not.toMatch(
       /<h1[^>]*class="[^"]*truncate[^"]*"[^>]*>US Weather Station<\/h1>/,
     );
-
-    expect(
-      renderToStaticMarkup(
-        createElement(ExtremesBar, {
-          states: dataset.states,
-          unit: 'F',
-          timelineIndex: 0,
-          useTimeline: true,
-          onSelectState: () => {},
-          dockedToDrawer: true,
-        }),
-      ),
-    ).toContain('National weather extremes');
+    expect(topBarHtml.indexOf('aria-label="Live mode"')).toBeLessThan(
+      topBarHtml.indexOf('aria-label="Historical mode"'),
+    );
+    expect(topBarHtml).toContain('aria-label="Settings"');
+    expect(topBarHtml).toContain('National weather extremes');
 
     expect(
       renderToStaticMarkup(

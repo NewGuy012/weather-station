@@ -6,6 +6,7 @@ import type {
   AlertsResponse,
   ColormapId,
   MetricLayer,
+  PrecipView,
   RadarFrame,
   RadarFramesResponse,
   StateCitiesWeatherResponse,
@@ -103,20 +104,25 @@ async function fetchCachedApiJson<T>(
 export interface ModeWeatherFxState {
   mode: WeatherMode;
   showWeatherFx: boolean;
+  dockExpanded: boolean;
 }
 
 export type ModeWeatherFxAction =
   | { type: 'setMode'; mode: WeatherMode }
-  | { type: 'toggleWeatherFx' };
+  | { type: 'toggleWeatherFx' }
+  | { type: 'toggleDockExpanded' }
+  | { type: 'setDockExpanded'; expanded: boolean };
 
 export const INITIAL_MODE_WEATHER_FX_STATE: ModeWeatherFxState = {
-  mode: 'historical',
-  showWeatherFx: false,
+  mode: 'live',
+  showWeatherFx: true,
+  dockExpanded: false,
 };
 
 /**
- * Transitions weather mode and applies each mode's Weather FX default
- * (on for live mode, off for historical mode) whenever the mode changes.
+ * Transitions weather mode and applies each mode's defaults:
+ * - Live mode: Weather FX on, BroadcastDock collapsed
+ * - Historical mode: Weather FX off, BroadcastDock expanded
  */
 export function modeWeatherFxReducer(
   state: ModeWeatherFxState,
@@ -128,23 +134,36 @@ export function modeWeatherFxReducer(
       return {
         mode: action.mode,
         showWeatherFx: action.mode === 'live',
+        dockExpanded: action.mode === 'historical',
       };
     case 'toggleWeatherFx':
       return {
         ...state,
         showWeatherFx: !state.showWeatherFx,
       };
+    case 'toggleDockExpanded':
+      return {
+        ...state,
+        dockExpanded: !state.dockExpanded,
+      };
+    case 'setDockExpanded':
+      if (state.dockExpanded === action.expanded) return state;
+      return {
+        ...state,
+        dockExpanded: action.expanded,
+      };
   }
 }
 
 export function App() {
   const [theme, setTheme] = useState<ThemeMode>(getInitialTheme);
-  const [{ mode, showWeatherFx }, dispatchModeFx] = useReducer(
+  const [{ mode, showWeatherFx, dockExpanded }, dispatchModeFx] = useReducer(
     modeWeatherFxReducer,
     INITIAL_MODE_WEATHER_FX_STATE,
   );
   const [unit, setUnit] = useState<TempUnit>('F');
   const [metric, setMetric] = useState<MetricLayer>('temperature');
+  const [precipView, setPrecipView] = useState<PrecipView>('rate');
   const [colormap, setColormap] = useState<ColormapId>(getInitialColormap);
   const [reverseColormap, setReverseColormap] = useState(() => readStorage('ws-colormap-reverse') === '1');
 
@@ -175,9 +194,7 @@ export function App() {
   const [mapViewModified, setMapViewModified] = useState(false);
   const [mapResetTrigger, setMapResetTrigger] = useState(0);
 
-  const [timelineIndex, setTimelineIndex] = useState<number>(
-    DEFAULT_HISTORICAL_PRESET.defaultFrameIndex ?? 30,
-  );
+  const [timelineIndex, setTimelineIndex] = useState<number>(0);
   const [isTimelinePlaying, setIsTimelinePlaying] = useState(false);
   const [timelineSpeed, setTimelineSpeed] = useState<number>(1);
 
@@ -214,18 +231,23 @@ export function App() {
 
   useEffect(() => {
     if (exportOpen) return;
-    const handleColormapShortcut = (e: KeyboardEvent) => {
+    const handleGlobalShortcuts = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey || e.repeat || isEditableTarget(e.target)) return;
-      if (e.key.toLowerCase() !== 'c') return;
-      e.preventDefault();
-      if (e.shiftKey) {
-        setReverseColormap((r) => !r);
-      } else {
-        setColormap((c) => getNextColormapId(c));
+      const key = e.key.toLowerCase();
+      if (key === 'c') {
+        e.preventDefault();
+        if (e.shiftKey) {
+          setReverseColormap((r) => !r);
+        } else {
+          setColormap((c) => getNextColormapId(c));
+        }
+      } else if (key === 'p' && !e.shiftKey) {
+        e.preventDefault();
+        setMetric((m) => (m === 'precipitation' ? 'temperature' : 'precipitation'));
       }
     };
-    window.addEventListener('keydown', handleColormapShortcut);
-    return () => window.removeEventListener('keydown', handleColormapShortcut);
+    window.addEventListener('keydown', handleGlobalShortcuts);
+    return () => window.removeEventListener('keydown', handleGlobalShortcuts);
   }, [exportOpen]);
 
   const loadDataset = useCallback(
@@ -292,13 +314,7 @@ export function App() {
   );
 
   useEffect(() => {
-    void loadDataset({
-      targetMode: 'historical',
-      start: DEFAULT_HISTORICAL_PRESET.startDate,
-      end: DEFAULT_HISTORICAL_PRESET.endDate,
-      presetId: DEFAULT_HISTORICAL_PRESET.id,
-      defaultFrame: DEFAULT_HISTORICAL_PRESET.defaultFrameIndex,
-    });
+    void loadDataset({ targetMode: 'live' });
     return () => datasetAbortRef.current?.abort();
   }, [loadDataset]);
 
@@ -468,11 +484,14 @@ export function App() {
     if (nextMode === 'live') {
       void loadDataset({ targetMode: 'live' });
     } else {
+      setPrecipView((v) => (v === 'chance' ? 'rate' : v));
+      const activePreset = HISTORICAL_PRESETS.find((p) => p.id === activePresetId);
       void loadDataset({
         targetMode: 'historical',
         start: startDate,
         end: endDate,
         presetId: activePresetId,
+        defaultFrame: activePreset?.defaultFrameIndex,
       });
     }
   };
@@ -483,6 +502,7 @@ export function App() {
     setActivePresetId(preset.id);
     setStartDate(preset.startDate);
     setEndDate(preset.endDate);
+    setPrecipView((v) => (v === 'chance' ? 'rate' : v));
     dispatchModeFx({ type: 'setMode', mode: 'historical' });
     void loadDataset({
       targetMode: 'historical',
@@ -497,6 +517,7 @@ export function App() {
     setActivePresetId(undefined);
     setStartDate(s);
     setEndDate(e);
+    setPrecipView((v) => (v === 'chance' ? 'rate' : v));
     dispatchModeFx({ type: 'setMode', mode: 'historical' });
     void loadDataset({
       targetMode: 'historical',
@@ -538,7 +559,9 @@ export function App() {
     ? mode === 'historical'
       ? dataset.presetLabel ?? 'Historical Archive'
       : `Live NOAA/Open-Meteo ${dataset.cached ? '• Cached' : '• Fresh'}`
-    : 'Loading 50-state archive...';
+    : mode === 'live'
+      ? 'Loading live 50-state weather...'
+      : 'Loading 50-state archive...';
 
   return (
     <div className="relative h-full w-full overflow-hidden bg-[var(--bg-canvas)] text-[var(--text-primary)]">
@@ -549,6 +572,12 @@ export function App() {
         onUnitChange={setUnit}
         theme={theme}
         onThemeToggle={() => setTheme((t) => (t === 'light' ? 'dark' : 'light'))}
+        metric={metric}
+        precipView={precipView}
+        colormap={colormap}
+        onColormapChange={setColormap}
+        reverseColormap={reverseColormap}
+        onToggleReverseColormap={() => setReverseColormap((r) => !r)}
         startDate={startDate}
         endDate={endDate}
         activePresetId={activePresetId}
@@ -572,24 +601,34 @@ export function App() {
         }}
         isLoading={isLoading}
         sourceLabel={sourceLabel}
+        extremesSlot={
+          dataset ? (
+            <ExtremesBar
+              states={dataset.states}
+              unit={unit}
+              timelineIndex={timelineIndex}
+              useTimeline={useTimeline}
+              onSelectState={(c) => handleSelectState(c)}
+              mode={mode}
+              metric={metric}
+              precipView={precipView}
+            />
+          ) : null
+        }
       />
 
       {errorMsg && (
-        <div className="fixed top-20 left-1/2 z-40 -translate-x-1/2 rounded-xl border border-rose-300 bg-rose-50 px-4 py-2 text-xs font-medium text-rose-700 shadow-md dark:border-rose-500/40 dark:bg-rose-950/90 dark:text-rose-200">
-          {errorMsg}
-        </div>
-      )}
-
-      {dataset && (
-        <div className="pointer-events-none fixed right-3 bottom-3 z-20">
-          <ExtremesBar
-            states={dataset.states}
-            unit={unit}
-            timelineIndex={timelineIndex}
-            useTimeline={useTimeline}
-            onSelectState={(c) => handleSelectState(c)}
-            dockedToDrawer={Boolean(selectedCode && selectedMeta && dataset.states[selectedCode])}
-          />
+        <div className="fixed top-20 left-1/2 z-40 flex -translate-x-1/2 items-center gap-2.5 rounded-xl border border-rose-300 bg-rose-50 px-4 py-2 text-xs font-medium text-rose-700 shadow-md dark:border-rose-500/40 dark:bg-rose-950/90 dark:text-rose-200">
+          <span>{errorMsg}</span>
+          {mode === 'live' && (
+            <button
+              type="button"
+              onClick={() => handleModeChange('historical')}
+              className="shrink-0 rounded-lg bg-rose-600 px-2.5 py-1 text-[11px] font-semibold text-white transition hover:bg-rose-500 dark:bg-rose-500 dark:text-slate-950"
+            >
+              Switch to Historical Archive
+            </button>
+          )}
         </div>
       )}
 
@@ -708,7 +747,13 @@ export function App() {
         unit={unit}
         mode={mode}
         showRadar={showRadar}
-        onToggleRadar={() => setShowRadar((v) => !v)}
+        onToggleRadar={() => {
+          setShowRadar((v) => {
+            const next = !v;
+            if (next) dispatchModeFx({ type: 'setDockExpanded', expanded: true });
+            return next;
+          });
+        }}
         showWind={showWind}
         onToggleWind={() => setShowWind((v) => !v)}
         showWeatherFx={showWeatherFx}
@@ -752,6 +797,8 @@ export function App() {
           fxShowcase={fxShowcase}
           onToggleFxShowcase={() => setFxShowcase((v) => !v)}
           activeFxCount={activeFxCount}
+          expanded={dockExpanded}
+          onToggleExpanded={() => dispatchModeFx({ type: 'toggleDockExpanded' })}
         />
       )}
 

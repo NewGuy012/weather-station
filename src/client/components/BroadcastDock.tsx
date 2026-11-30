@@ -1,4 +1,15 @@
-import { CloudRain, Pause, Play, Radar, SkipBack, SkipForward, Sparkles } from './Icons';
+import {
+  ChevronDown,
+  ChevronUp,
+  CloudRain,
+  Pause,
+  Play,
+  Radar,
+  SkipBack,
+  SkipForward,
+  Sparkles,
+} from './Icons';
+import { useState } from 'react';
 import type { RadarFrame, WeatherMode } from '../../shared/types';
 
 interface BroadcastDockProps {
@@ -23,6 +34,8 @@ interface BroadcastDockProps {
   fxShowcase?: boolean;
   onToggleFxShowcase?: () => void;
   activeFxCount?: number;
+  expanded?: boolean;
+  onToggleExpanded?: () => void;
 }
 
 function formatTimelineTick(iso: string | undefined): string {
@@ -63,11 +76,100 @@ export function BroadcastDock({
   fxShowcase = false,
   onToggleFxShowcase,
   activeFxCount = 0,
+  expanded,
+  onToggleExpanded,
 }: BroadcastDockProps) {
+  const [internalExpanded, setInternalExpanded] = useState(mode === 'historical');
+  const isExpanded = expanded ?? internalExpanded;
+  const handleToggleExpanded = () => {
+    if (onToggleExpanded) {
+      onToggleExpanded();
+    } else {
+      setInternalExpanded((v) => !v);
+    }
+  };
+
   const hasTimeline = timelineHours.length > 1;
   const activeRadarFrame = radarFrames[radarFrameIndex];
 
   if (!hasTimeline && !showRadar && !showWeatherFx) return null;
+
+  if (!isExpanded) {
+    const showScrubbedTime = hasTimeline && (isTimelinePlaying || timelineIndex > 0);
+    return (
+      <div className="no-print pointer-events-none fixed inset-x-0 bottom-3 z-20 flex justify-center px-3">
+        <button
+          type="button"
+          onClick={handleToggleExpanded}
+          aria-expanded={false}
+          aria-label="Expand forecast, radar, and Weather FX controls"
+          title="Expand playback & Weather FX dock"
+          className="pointer-events-auto flex items-center gap-2 rounded-full border border-slate-200/80 bg-white/90 px-3.5 py-1.5 text-xs font-medium text-slate-700 shadow-lg backdrop-blur-md transition hover:bg-white dark:border-slate-700/60 dark:bg-slate-900/90 dark:text-slate-200 dark:hover:bg-slate-800"
+        >
+          {showWeatherFx && (
+            <span className="flex items-center gap-1">
+              <CloudRain size={13} className="text-indigo-500 dark:text-indigo-400" />
+              {fxShowcase ? (
+                <span className="rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800 dark:bg-amber-500/20 dark:text-amber-300">
+                  FX Showcase
+                </span>
+              ) : (
+                <span className="tabular-nums text-[11px] font-semibold text-slate-800 dark:text-slate-100">
+                  {activeFxCount > 0 ? `${activeFxCount} FX` : 'Weather FX'}
+                </span>
+              )}
+            </span>
+          )}
+
+          {showRadar && (
+            <>
+              {showWeatherFx && (
+                <span aria-hidden="true" className="text-slate-300 dark:text-slate-600">
+                  •
+                </span>
+              )}
+              <span className="flex items-center gap-1 text-sky-600 dark:text-sky-400">
+                <Radar size={12} />
+                <span className="text-[11px] font-semibold">Radar</span>
+              </span>
+            </>
+          )}
+
+          {hasTimeline && (
+            <>
+              {(showWeatherFx || showRadar) && (
+                <span aria-hidden="true" className="text-slate-300 dark:text-slate-600">
+                  •
+                </span>
+              )}
+              <span className="tabular-nums text-[11px] text-slate-500 dark:text-slate-400">
+                {showScrubbedTime
+                  ? formatTimelineTick(timelineHours[timelineIndex])
+                  : mode === 'historical'
+                    ? 'Archive Sweep'
+                    : '48h Forecast'}
+              </span>
+            </>
+          )}
+
+          <ChevronUp size={13} className="text-slate-400" />
+        </button>
+      </div>
+    );
+  }
+
+  const collapseBtn = (
+    <button
+      type="button"
+      onClick={handleToggleExpanded}
+      aria-expanded={true}
+      aria-label="Collapse playback dock"
+      title="Collapse dock"
+      className="rounded-lg p-1 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+    >
+      <ChevronDown size={14} />
+    </button>
+  );
 
   return (
     <div className="no-print pointer-events-none fixed inset-x-0 bottom-3 z-20 flex justify-center px-3">
@@ -111,12 +213,17 @@ export function BroadcastDock({
                   <span>FX Showcase</span>
                 </button>
               )}
+              {collapseBtn}
             </div>
           </div>
         )}
 
         {showRadar && (
-          <div className="flex flex-col gap-1.5 border-b border-slate-100 pb-2 dark:border-slate-800">
+          <div
+            className={`flex flex-col gap-1.5 ${
+              hasTimeline ? 'border-b border-slate-100 pb-2 dark:border-slate-800' : ''
+            }`}
+          >
             <div className="flex items-center justify-between gap-2 text-xs">
               <div className="flex items-center gap-1.5">
                 <button
@@ -154,6 +261,7 @@ export function BroadcastDock({
                     className="w-14 accent-sky-500"
                   />
                 </label>
+                {!showWeatherFx && collapseBtn}
               </div>
             </div>
 
@@ -241,6 +349,8 @@ export function BroadcastDock({
             >
               {timelineSpeed}x
             </button>
+
+            {!showWeatherFx && !showRadar && collapseBtn}
           </div>
         )}
       </div>

@@ -169,6 +169,36 @@ describe('Weather FX Rendering Smoke Tests', () => {
     );
     expect(dockHtml).toContain('FX Showcase');
 
+    const liveDockHtml = renderToStaticMarkup(
+      createElement(BroadcastDock, {
+        mode: 'live',
+        timelineHours: ['2026-11-30T00:00Z', '2026-11-30T01:00Z'],
+        timelineIndex: 0,
+        onTimelineChange: () => {},
+        isTimelinePlaying: false,
+        onToggleTimelinePlay: () => {},
+        timelineSpeed: 1,
+        onCycleTimelineSpeed: () => {},
+        showRadar: false,
+        radarFrames: [],
+        radarFrameIndex: 0,
+        onRadarFrameChange: () => {},
+        isRadarPlaying: false,
+        onToggleRadarPlay: () => {},
+        radarOpacity: 0.75,
+        onRadarOpacityChange: () => {},
+        radarLoading: false,
+        showWeatherFx: true,
+        fxShowcase: false,
+        onToggleFxShowcase: () => {},
+        activeFxCount: 14,
+      }),
+    );
+    expect(liveDockHtml).toContain('aria-expanded="false"');
+    expect(liveDockHtml).toContain('14 FX');
+    expect(liveDockHtml).toContain('48h Forecast');
+    expect(liveDockHtml).not.toContain('type="range"');
+
     const mapBadgesHtml = renderToStaticMarkup(
       createElement(MapCanvas, {
         states: dataset.states,
@@ -186,36 +216,45 @@ describe('Weather FX Rendering Smoke Tests', () => {
     expect(mapBadgesHtml).toContain('ws-anim-vortex');
   });
 
-  test('defaults Weather FX on when toggling to live mode and off in historical mode', () => {
+  test('defaults to live mode with Weather FX on, dock collapsed, and Live before Historical', () => {
     expect(INITIAL_MODE_WEATHER_FX_STATE).toEqual({
-      mode: 'historical',
-      showWeatherFx: false,
+      mode: 'live',
+      showWeatherFx: true,
+      dockExpanded: false,
     });
 
     const appHtml = renderToStaticMarkup(createElement(App));
-    expect(appHtml).toMatch(/aria-pressed="false"[^>]*title="Toggle animated Weather FX on map \(A\)"/);
+    expect(appHtml).toMatch(/aria-pressed="true"[^>]*title="Toggle animated Weather FX on map \(A\)"/);
+    expect(appHtml.indexOf('aria-label="Live mode"')).toBeLessThan(
+      appHtml.indexOf('aria-label="Historical mode"'),
+    );
+    expect(appHtml).toContain('aria-label="Settings"');
 
     let state = INITIAL_MODE_WEATHER_FX_STATE;
-    state = modeWeatherFxReducer(state, { type: 'setMode', mode: 'live' });
-    expect(state).toEqual({ mode: 'live', showWeatherFx: true });
-
+    // Manual toggles in live mode
     state = modeWeatherFxReducer(state, { type: 'toggleWeatherFx' });
-    expect(state).toEqual({ mode: 'live', showWeatherFx: false });
+    expect(state).toEqual({ mode: 'live', showWeatherFx: false, dockExpanded: false });
+    state = modeWeatherFxReducer(state, { type: 'toggleDockExpanded' });
+    expect(state).toEqual({ mode: 'live', showWeatherFx: false, dockExpanded: true });
 
     // Re-selecting the active mode preserves manual toggle state
     expect(modeWeatherFxReducer(state, { type: 'setMode', mode: 'live' })).toBe(state);
 
-    // Switching back to historical mode disables Weather FX by default
+    // Switching to historical mode disables Weather FX and expands BroadcastDock by default
     state = modeWeatherFxReducer(state, { type: 'setMode', mode: 'historical' });
-    expect(state).toEqual({ mode: 'historical', showWeatherFx: false });
+    expect(state).toEqual({ mode: 'historical', showWeatherFx: false, dockExpanded: true });
 
     // Manual toggle in historical mode is preserved when loading another historical window
     state = modeWeatherFxReducer(state, { type: 'toggleWeatherFx' });
-    expect(state).toEqual({ mode: 'historical', showWeatherFx: true });
+    expect(state).toEqual({ mode: 'historical', showWeatherFx: true, dockExpanded: true });
     expect(modeWeatherFxReducer(state, { type: 'setMode', mode: 'historical' })).toBe(state);
 
-    // Toggling live mode again automatically enables Weather FX by default
+    // Switching back to live mode enables Weather FX and collapses BroadcastDock by default
     state = modeWeatherFxReducer(state, { type: 'setMode', mode: 'live' });
-    expect(state).toEqual({ mode: 'live', showWeatherFx: true });
+    expect(state).toEqual({ mode: 'live', showWeatherFx: true, dockExpanded: false });
+
+    // Enabling radar can explicitly expand the dock
+    state = modeWeatherFxReducer(state, { type: 'setDockExpanded', expanded: true });
+    expect(state).toEqual({ mode: 'live', showWeatherFx: true, dockExpanded: true });
   });
 });
