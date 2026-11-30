@@ -15,7 +15,7 @@
     "skipLibCheck": true,
     "esModuleInterop": true,
     "forceConsistentCasingInFileNames": true,
-    "types": ["bun-types", "./worker-configuration.d.ts"]
+    "types": ["bun-types"]
   },
   "include": [
     "src/server/dev.ts",

@@ -1,8 +1,8 @@
 import { handleApiRequest } from '../server/api';
-import { WorkerWeatherCache } from './cache';
+import { type WaitUntilContext, WorkerWeatherCache } from './cache';
 
 export default {
-  async fetch(request: Request, _env?: Env, ctx?: ExecutionContext): Promise<Response> {
+  async fetch(request: Request, _env?: unknown, ctx?: WaitUntilContext): Promise<Response> {
     const cache = new WorkerWeatherCache(ctx);
     const response = await handleApiRequest(request, cache);
     return (
