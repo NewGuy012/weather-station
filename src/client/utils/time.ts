@@ -1,15 +1,24 @@
 import type { TimeZoneMode } from '../../shared/types';
 
+const formatterCache = new Map<string, Intl.DateTimeFormat>();
+
+function getFormatter(key: string, options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
+  let fmt = formatterCache.get(key);
+  if (!fmt) {
+    fmt = new Intl.DateTimeFormat('en-US', options);
+    formatterCache.set(key, fmt);
+  }
+  return fmt;
+}
+
 function partsMap(
   date: Date,
+  key: string,
   options: Intl.DateTimeFormatOptions,
 ): Partial<Record<Intl.DateTimeFormatPartTypes, string>> {
-  const parts = new Intl.DateTimeFormat('en-US', options).formatToParts(date);
   const map: Partial<Record<Intl.DateTimeFormatPartTypes, string>> = {};
-  for (const part of parts) {
-    if (!map[part.type]) {
-      map[part.type] = part.value;
-    }
+  for (const part of getFormatter(key, options).formatToParts(date)) {
+    if (!map[part.type]) map[part.type] = part.value;
   }
   return map;
 }
@@ -25,7 +34,8 @@ function formatDateOrTime(
   if (Number.isNaN(d.getTime())) return iso;
 
   const isUtc = timeZoneMode === 'utc';
-  const m = partsMap(d, {
+  const key = `${includeDate ? 'd' : 't'}:${timeZoneMode}:${localTimeZone ?? ''}`;
+  const m = partsMap(d, key, {
     ...(includeDate ? { month: 'short', day: 'numeric' } : {}),
     hour: isUtc ? '2-digit' : 'numeric',
     minute: '2-digit',
@@ -41,10 +51,6 @@ function formatDateOrTime(
   return includeDate ? `${m.month ?? ''} ${m.day ?? ''}, ${timeStr}`.trim() : timeStr;
 }
 
-/**
- * Formats an ISO timestamp for UI badges and timeline readouts in either
- * the user's local timezone (with short zone label) or 24-hour UTC.
- */
 export function formatTimestampLabel(
   iso: string | undefined,
   timeZoneMode: TimeZoneMode = 'local',
@@ -53,7 +59,6 @@ export function formatTimestampLabel(
   return formatDateOrTime(iso, true, timeZoneMode, localTimeZone);
 }
 
-/** Formats an ISO timestamp as time-only (e.g. for radar frames) in Local or UTC. */
 export function formatTimeOnlyLabel(
   iso: string | undefined,
   timeZoneMode: TimeZoneMode = 'local',
@@ -62,7 +67,14 @@ export function formatTimeOnlyLabel(
   return formatDateOrTime(iso, false, timeZoneMode, localTimeZone);
 }
 
-/** Returns a concise relative age string (e.g. "just now", "8m ago", "2h ago"). */
+export function formatHourShort(iso: string): string {
+  const h = Number(iso.slice(11, 13));
+  if (Number.isNaN(h)) return iso.slice(11, 16);
+  if (h === 0) return '12a';
+  if (h === 12) return '12p';
+  return h > 12 ? `${h - 12}p` : `${h}a`;
+}
+
 export function formatRelativeAge(iso: string | undefined, nowMs = Date.now()): string | null {
   if (!iso) return null;
   const ms = Date.parse(iso);
@@ -75,9 +87,8 @@ export function formatRelativeAge(iso: string | undefined, nowMs = Date.now()): 
   return `${Math.floor(diffHours / 24)}d ago`;
 }
 
-/** Returns the browser's short local timezone abbreviation (e.g. "PST", "EST"). */
 export function getLocalTimeZoneAbbr(date = new Date(), localTimeZone?: string): string | null {
-  const m = partsMap(date, {
+  const m = partsMap(date, `tz:${localTimeZone ?? ''}`, {
     timeZoneName: 'short',
     ...(localTimeZone ? { timeZone: localTimeZone } : {}),
   });

@@ -1,4 +1,4 @@
-export type WeatherCategory =
+type WeatherCategory =
   | 'clear'
   | 'partly-cloudy'
   | 'cloudy'
@@ -9,7 +9,7 @@ export type WeatherCategory =
   | 'snow'
   | 'thunderstorm';
 
-export interface WmoInfo {
+interface WmoInfo {
   code: number;
   label: string;
   shortLabel: string;

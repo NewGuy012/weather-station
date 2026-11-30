@@ -3,10 +3,10 @@ export const DEFAULT_ZOOM = 1;
 export const MAX_ZOOM = 12;
 export const ZOOM_BUTTON_STEP = 0.25;
 export const DRAG_THRESHOLD_PX = 4;
-export const KEYBOARD_PAN_STEP_PX = 40;
+const KEYBOARD_PAN_STEP_PX = 40;
 export const KEYBOARD_PAN_FAST_STEP_PX = 100;
 
-export interface PanOffset {
+interface PanOffset {
   x: number;
   y: number;
 }
@@ -21,7 +21,7 @@ export interface StageSize {
   height: number;
 }
 
-export interface KeyLike {
+interface KeyLike {
   key: string;
   code?: string;
   metaKey?: boolean;
@@ -212,7 +212,7 @@ export function getZoomShortcutAction(e: KeyLike): 'in' | 'out' | 'reset' | null
   return null;
 }
 
-export interface CityMarkerLayoutInput {
+interface CityMarkerLayoutInput {
   id: string;
   screenX: number;
   screenY: number;

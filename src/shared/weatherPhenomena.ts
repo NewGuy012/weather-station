@@ -52,7 +52,7 @@ export interface StatePhenomenon {
   label: string;
 }
 
-export const PHENOMENON_LABELS: Record<WeatherPhenomenon, string> = {
+const PHENOMENON_LABELS: Record<WeatherPhenomenon, string> = {
   clear: 'Clear',
   'partly-cloudy': 'Partly Cloudy',
   cloudy: 'Overcast',

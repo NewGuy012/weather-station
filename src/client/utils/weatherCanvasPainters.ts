@@ -1,6 +1,6 @@
 import type { WeatherPhenomenon } from '../../shared/weatherPhenomena';
 
-export interface ThemeFxPalette {
+interface ThemeFxPalette {
   cloudFill: string;
   cloudBelly: string;
   cloudHighlight: string;
@@ -110,9 +110,7 @@ export interface LightningSegment {
   isBranch: boolean;
 }
 
-/**
- * Generates a jagged branching lightning bolt path downward from `(startX, startY)`.
- */
+/** Generates a jagged branching lightning bolt path downward from `(startX, startY)`. */
 export function generateLightningSegments(
   startX: number,
   startY: number,
@@ -131,7 +129,6 @@ export function generateLightningSegments(
     const ny = startY + length * t;
     segments.push({ x1: px, y1: py, x2: nx, y2: ny, isBranch: false });
 
-    // Spawn 1–2 jagged secondary forks in the upper-middle span
     if (i >= 2 && i <= 4 && Math.random() < 0.65) {
       const side = Math.random() < 0.5 ? -1 : 1;
       const bx1 = nx + side * length * (0.14 + Math.random() * 0.14);
@@ -152,9 +149,7 @@ export function generateLightningSegments(
   return segments;
 }
 
-/**
- * Realistic double-flicker return-stroke brightness curve over normalized age `u in [0, 1]`.
- */
+/** Double-flicker return-stroke brightness curve over normalized age `u in [0, 1]`. */
 export function lightningFlickerAlpha(u: number): number {
   if (u < 0 || u > 1) return 0;
   if (u < 0.16) return 1;
@@ -163,9 +158,6 @@ export function lightningFlickerAlpha(u: number): number {
   return Math.max(0, 1 - (u - 0.52) / 0.48);
 }
 
-/**
- * Draws a sculpted multi-lobe weather cloud silhouette with soft underbelly shading.
- */
 export function drawCloudCluster(
   ctx: CanvasRenderingContext2D,
   cx: number,
@@ -191,13 +183,11 @@ export function drawCloudCluster(
   }
 
   ctx.save();
-  // Soft base shadow belly
   ctx.fillStyle = belly;
   ctx.beginPath();
   ctx.ellipse(cx, cy + r * 0.42, width * 0.46, r * 0.48, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  // Fluffy multi-lobe cloud body
   ctx.fillStyle = fill;
   ctx.beginPath();
   ctx.arc(cx - width * 0.24, cy + r * 0.14, r * 0.82, 0, Math.PI * 2);
@@ -207,13 +197,11 @@ export function drawCloudCluster(
   ctx.ellipse(cx, cy + r * 0.28, width * 0.42, r * 0.45, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  // Upper highlight ridge
   ctx.fillStyle = palette.cloudHighlight;
   ctx.beginPath();
   ctx.arc(cx - width * 0.05, cy - r * 0.34, r * 0.62, Math.PI * 1.05, Math.PI * 1.92);
   ctx.fill();
 
-  // Internal cloud-base lightning glow during strikes
   if (flashGlow > 0.02) {
     ctx.fillStyle = `rgba(253, 224, 71, ${Math.min(0.65, flashGlow * 0.55)})`;
     ctx.beginPath();
@@ -279,7 +267,6 @@ export function drawLightningBolt(
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
 
-  // Outer luminous glow
   ctx.globalAlpha *= alpha * 0.65;
   ctx.strokeStyle = palette.lightningGlow;
   ctx.beginPath();
@@ -290,7 +277,6 @@ export function drawLightningBolt(
   ctx.lineWidth = 4.2 * scale;
   ctx.stroke();
 
-  // Sharp bright core
   ctx.globalAlpha = Math.min(1, alpha);
   ctx.strokeStyle = palette.lightningCore;
   ctx.beginPath();
@@ -302,7 +288,6 @@ export function drawLightningBolt(
   ctx.lineWidth = 1.65 * scale;
   ctx.stroke();
 
-  // Thinner branch cores
   ctx.beginPath();
   for (const s of segments) {
     if (!s.isBranch) continue;
@@ -332,7 +317,6 @@ export function drawHailStone(
   ctx.fill();
   ctx.stroke();
 
-  // Impact shard flash right as hail hits & rebounds
   if (bounceProgress > 0 && bounceProgress < 0.32) {
     const sparkAlpha = 1 - bounceProgress / 0.32;
     ctx.globalAlpha *= sparkAlpha;
@@ -472,7 +456,6 @@ export function drawCycloneVortex(
     ctx.stroke();
   }
 
-  // Pulsing inner eyewall ring
   const eyePulse = 0.85 + 0.15 * Math.sin(timeSec * 3.2);
   ctx.strokeStyle = palette.cycloneCore;
   ctx.lineWidth = Math.max(1.3, maxRadius * 0.08);

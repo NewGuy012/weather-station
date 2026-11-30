@@ -1,19 +1,19 @@
 import { setBoundedLru, touchLru } from '../shared/lru';
 
-export interface CacheHit<T> {
+interface CacheHit<T> {
   value: T;
   createdAt: number;
   expiresAt: number | null;
   stale?: boolean;
 }
 
-export interface BlobCacheHit {
+interface BlobCacheHit {
   data: Uint8Array;
   contentType: string;
   createdAt: number;
 }
 
-export interface CacheStats {
+interface CacheStats {
   jsonCount: number;
   blobCount: number;
   backend?: string;
