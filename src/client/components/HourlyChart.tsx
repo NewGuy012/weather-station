@@ -71,12 +71,12 @@ export function HourlyChart({
       : null;
 
   const width = 360;
-  const padX = 10;
-  const padTop = 10;
-  const tempPlotH = 52;
-  const bandGap = 14;
-  const precipPlotH = 38;
-  const padBottom = 16;
+  const padX = 8;
+  const padTop = 8;
+  const tempPlotH = 46;
+  const bandGap = 10;
+  const precipPlotH = 28;
+  const padBottom = 15;
   const plotW = width - padX * 2;
 
   const temps = points.map((p) => (unit === 'C' ? fToC(p.temperatureF) : p.temperatureF));
@@ -97,7 +97,8 @@ export function HourlyChart({
   const precipBaselineY = precipTopY + precipPlotH;
   const svgHeight = showPrecipBand ? precipBaselineY + padBottom : tempBaselineY + padBottom;
   const precipScaleMax = Math.max(2, maxPrecipMm);
-  const barWidth = Math.max(3, Math.min(7, (plotW / points.length) * 0.68));
+  const barWidth = Math.max(3, Math.min(6.5, (plotW / points.length) * 0.65));
+  const tickStep = Math.max(5, Math.ceil((points.length - 1) / 4));
 
   const coords = points.map((p, i) => {
     const x = padX + (i / (points.length - 1)) * plotW;
@@ -105,7 +106,7 @@ export function HourlyChart({
     const y = tempBaselineY - ((tVal - minT) / rangeT) * tempPlotH;
     const rawPrecipH =
       p.precipitationMm >= 0.05
-        ? Math.max(3, (p.precipitationMm / precipScaleMax) * (precipPlotH - 4))
+        ? Math.max(2.5, (p.precipitationMm / precipScaleMax) * (precipPlotH - 3))
         : 0;
     const probY =
       p.precipitationProb !== null
@@ -137,24 +138,24 @@ export function HourlyChart({
   const activeProbLabel = active ? formatPrecipProb(active.point.precipitationProb) : null;
 
   return (
-    <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 px-3 py-2 dark:border-slate-800 dark:bg-slate-800/40">
-      <div className="mb-1 flex flex-wrap items-center justify-between gap-1 text-[11px]">
-        <span className="font-medium text-slate-600 dark:text-slate-300">
-          Hourly Trend ({points.length}h)
+    <div className="rounded-xl border border-slate-200/60 bg-slate-50/50 px-3 py-2.5 dark:border-slate-800/70 dark:bg-slate-800/30">
+      <div className="mb-1.5 flex flex-wrap items-center justify-between gap-1 text-[11px]">
+        <span className="font-medium text-slate-500 dark:text-slate-400">
+          Hourly ({points.length}h)
         </span>
         {active ? (
           <span className="flex items-center gap-1.5 tabular-nums font-medium">
             <span className="text-sky-600 dark:text-sky-400">
-              {active.point.time.slice(5, 10)} {formatHourShort(active.point.time)} •{' '}
+              {active.point.time.slice(5, 10)} {formatHourShort(active.point.time)} ·{' '}
               {formatTemp(active.point.temperatureF, unit, true)}
             </span>
             {(active.point.precipitationMm >= 0.05 || activeProbLabel) && (
-              <span className="rounded bg-blue-500/12 px-1.5 py-0.5 text-[10px] font-semibold text-blue-600 dark:bg-blue-400/15 dark:text-blue-300">
+              <span className="text-blue-600 dark:text-sky-300">
                 {active.point.precipitationMm >= 0.05
                   ? formatPrecipRate(active.point.precipitationMm, unit)
                   : ''}
-                {active.point.precipitationMm >= 0.05 && activeProbLabel ? ' • ' : ''}
-                {activeProbLabel ? `${activeProbLabel}` : ''}
+                {active.point.precipitationMm >= 0.05 && activeProbLabel ? ' · ' : ''}
+                {activeProbLabel ?? ''}
               </span>
             )}
           </span>
@@ -164,11 +165,11 @@ export function HourlyChart({
               {Math.round(minT)}°–{Math.round(maxT)}°{unit}
             </span>
             {(totalPrecipMm >= 0.05 || maxProb >= 15) && (
-              <span className="flex items-center gap-1 rounded bg-blue-500/12 px-1.5 py-0.5 text-[10px] font-semibold text-blue-600 dark:bg-blue-400/15 dark:text-blue-300">
-                <CloudRain size={10} />
-                {totalPrecipMm >= 0.05 && <span>{formatPrecipCompact(totalPrecipMm, unit)}</span>}
-                {totalPrecipMm >= 0.05 && maxProb >= 15 && <span>•</span>}
-                {maxProb >= 15 && <span>Peak {Math.round(maxProb)}%</span>}
+              <span className="font-medium text-blue-600/90 dark:text-sky-400/90">
+                ·{' '}
+                {totalPrecipMm >= 0.05
+                  ? formatPrecipCompact(totalPrecipMm, unit)
+                  : `${Math.round(maxProb)}% peak`}
               </span>
             )}
           </span>
@@ -182,8 +183,8 @@ export function HourlyChart({
       >
         <defs>
           <linearGradient id="tempAreaGrad" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#0ea5e9" stopOpacity="0.28" />
-            <stop offset="100%" stopColor="#0ea5e9" stopOpacity="0.01" />
+            <stop offset="0%" stopColor="#0ea5e9" stopOpacity="0.22" />
+            <stop offset="100%" stopColor="#0ea5e9" stopOpacity="0.0" />
           </linearGradient>
         </defs>
 
@@ -192,7 +193,7 @@ export function HourlyChart({
           y1={tempBaselineY}
           x2={width - padX}
           y2={tempBaselineY}
-          className="stroke-slate-200 dark:stroke-slate-700"
+          className="stroke-slate-200/70 dark:stroke-slate-700/55"
           strokeWidth={1}
         />
 
@@ -202,48 +203,19 @@ export function HourlyChart({
           fill="none"
           stroke="#0284c7"
           className="dark:stroke-sky-400"
-          strokeWidth={2}
+          strokeWidth={1.85}
           strokeLinecap="round"
           strokeLinejoin="round"
         />
 
         {showPrecipBand && (
           <g>
-            <text
-              x={padX}
-              y={precipTopY - 3}
-              className="fill-blue-600/90 text-[8.5px] font-semibold dark:fill-sky-400/90"
-            >
-              Precip{probPath ? ' & Prob %' : ''}
-            </text>
-            <text
-              x={width - padX}
-              y={precipTopY - 3}
-              textAnchor="end"
-              className="fill-slate-400 text-[8.5px] tabular-nums"
-            >
-              {maxPrecipMm >= 0.05
-                ? `Peak ${formatPrecipRate(maxPrecipMm, unit)}`
-                : hasProbData
-                  ? '0–100%'
-                  : '0'}
-            </text>
-
-            <line
-              x1={padX}
-              y1={precipTopY + precipPlotH / 2}
-              x2={width - padX}
-              y2={precipTopY + precipPlotH / 2}
-              className="stroke-slate-200/70 dark:stroke-slate-700/60"
-              strokeDasharray="2 3"
-              strokeWidth={0.8}
-            />
             <line
               x1={padX}
               y1={precipBaselineY}
               x2={width - padX}
               y2={precipBaselineY}
-              className="stroke-slate-200 dark:stroke-slate-700"
+              className="stroke-slate-200/70 dark:stroke-slate-700/55"
               strokeWidth={1}
             />
 
@@ -266,8 +238,8 @@ export function HourlyChart({
                 d={probPath}
                 fill="none"
                 stroke="#38bdf8"
-                strokeWidth={1.4}
-                strokeDasharray="3 2"
+                strokeOpacity={0.45}
+                strokeWidth={1.2}
                 strokeLinecap="round"
                 strokeLinejoin="round"
               />
@@ -288,14 +260,16 @@ export function HourlyChart({
         )}
 
         {coords.map((c, idx) => {
-          if (idx % Math.max(4, Math.floor(coords.length / 5)) !== 0 && idx !== coords.length - 1) {
+          const isEdge = idx === coords.length - 1;
+          const isTick = idx % tickStep === 0 && coords.length - 1 - idx >= 3;
+          if (!isEdge && !isTick) {
             return null;
           }
           return (
             <text
               key={`lbl-${idx}`}
               x={c.x}
-              y={svgHeight - 3}
+              y={svgHeight - 2}
               textAnchor="middle"
               className="fill-slate-400 text-[9px] tabular-nums"
             >
@@ -327,7 +301,7 @@ export function HourlyChart({
               <circle
                 cx={active.x}
                 cy={active.probY}
-                r={2.8}
+                r={2.5}
                 fill="#38bdf8"
                 stroke="#ffffff"
                 strokeWidth={1.2}
@@ -353,9 +327,9 @@ export function HourlyChart({
       </svg>
 
       {!showPrecipBand && (
-        <div className="mt-1 flex items-center gap-1.5 border-t border-slate-200/70 pt-1 text-[10px] text-slate-400 dark:border-slate-700/60">
+        <div className="mt-1 flex items-center gap-1.5 text-[10px] text-slate-400">
           <CloudRain size={11} className="shrink-0" />
-          <span>No measurable precipitation across this {points.length}h window</span>
+          <span>No measurable precipitation</span>
         </div>
       )}
     </div>

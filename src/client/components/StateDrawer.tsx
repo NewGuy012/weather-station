@@ -10,12 +10,23 @@ import {
   MapPinned,
   Plus,
   Printer,
+  RotateCcw,
   Sunrise,
   Sunset,
   Wind,
   X,
 } from './Icons';
-import { Fragment, type ReactNode, type RefObject, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Fragment,
+  type MouseEvent as ReactMouseEvent,
+  type PointerEvent as ReactPointerEvent,
+  type ReactNode,
+  type RefObject,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { TOP_CITIES_BY_STATE } from '../../shared/topCities';
 import type {
   MetricLayer,
@@ -40,13 +51,21 @@ import {
   uvCategory,
 } from '../../shared/units';
 import { getWmoInfo } from '../../shared/wmoCodes';
-import { type WeatherPhenomenon, classifySnapshotPhenomenon } from '../../shared/weatherPhenomena';
+import { classifySnapshotPhenomenon } from '../../shared/weatherPhenomena';
+import {
+  DRAWER_DRAG_THRESHOLD_PX,
+  type DrawerOffset,
+  type DrawerRect,
+  clampDrawerOffset,
+  getBaseRectFromRendered,
+} from '../utils/drawerDrag';
+import { isInteractiveTarget } from '../utils/mapViewport';
 import {
   extractMetricValue,
   formatMetricMapValue,
   resolveStateSlice,
 } from '../utils/scales';
-import { formatHourShort } from '../utils/time';
+import { formatHourShort, getLocalTimeZoneAbbr } from '../utils/time';
 import { DrawerWeatherBackdrop } from './DrawerWeatherBackdrop';
 import { HourlyChart } from './HourlyChart';
 import { WeatherIcon } from './WeatherIcon';
@@ -85,18 +104,18 @@ function formatPopulation(pop: number): string {
   return `${(pop / 1_000).toFixed(1)}k`;
 }
 
-const PHASE_BY_PHENOMENON: Partial<Record<WeatherPhenomenon, string>> = {
-  thunderstorm: 'Storm',
-  hail: 'Storm',
-  cyclone: 'Storm',
-  'freezing-rain': 'Freezing Rain',
-  snow: 'Snow',
-  blizzard: 'Snow',
-  rain: 'Rain',
-  drizzle: 'Drizzle',
-};
+function isDrawerControlTarget(target: EventTarget | null): boolean {
+  if (isInteractiveTarget(target)) return true;
+  if (target && typeof target === 'object' && 'closest' in target) {
+    const el = target as { closest?: (selector: string) => unknown };
+    if (typeof el.closest === 'function') {
+      return Boolean(el.closest('select, input, textarea, [contenteditable="true"]'));
+    }
+  }
+  return false;
+}
 
-function StatTile({
+function ConditionCell({
   icon,
   label,
   value,
@@ -108,13 +127,15 @@ function StatTile({
   sub: ReactNode;
 }) {
   return (
-    <div className="rounded-xl border border-slate-200/80 px-2.5 py-1.5 dark:border-slate-800">
-      <div className="flex items-center gap-1.5 text-[11px] text-slate-400">
+    <div className="min-w-0">
+      <div className="flex items-center gap-1 text-[11px] text-slate-400">
         {icon}
         <span>{label}</span>
       </div>
-      <div className="mt-0.5 tabular-nums text-[13px] font-semibold">{value}</div>
-      <div className="text-[11px] text-slate-400 tabular-nums">{sub}</div>
+      <div className="mt-0.5 truncate tabular-nums text-[13px] font-semibold text-slate-900 dark:text-slate-100">
+        {value}
+      </div>
+      <div className="truncate text-[11px] text-slate-400 tabular-nums">{sub}</div>
     </div>
   );
 }
@@ -127,19 +148,9 @@ function renderDayPrecip(
   hasDayPrecip: boolean,
   hasDayProb: boolean,
 ): ReactNode {
-  if (mode !== 'live') return hasDayPrecip ? formatPrecipCompact(precipSumMm, unit) : '—';
-  if (hasDayProb && hasDayPrecip) {
-    return (
-      <span className="inline-flex items-baseline gap-1">
-        <span>{dayProb}</span>
-        <span className="text-[9px] font-medium text-blue-500/80 dark:text-sky-300/75">
-          {formatPrecipCompact(precipSumMm, unit)}
-        </span>
-      </span>
-    );
-  }
+  if (mode !== 'live') return hasDayPrecip ? formatPrecipCompact(precipSumMm, unit) : null;
   if (hasDayProb) return dayProb;
-  return hasDayPrecip ? formatPrecipCompact(precipSumMm, unit) : '—';
+  return hasDayPrecip ? formatPrecipCompact(precipSumMm, unit) : null;
 }
 
 type SectionAccent = 'emerald' | 'sky' | 'rose';
@@ -150,20 +161,20 @@ const SECTION_ACCENT_STYLES: Record<
 > = {
   emerald: {
     container:
-      'border-emerald-200/80 bg-emerald-50/40 dark:border-emerald-500/25 dark:bg-emerald-950/20',
-    hover: 'hover:bg-emerald-100/40 dark:hover:bg-emerald-950/40',
+      'border-emerald-200/70 bg-emerald-50/35 dark:border-emerald-500/25 dark:bg-emerald-950/20',
+    hover: 'hover:bg-emerald-100/35 dark:hover:bg-emerald-950/35',
     title: 'text-emerald-800 dark:text-emerald-300',
   },
   sky: {
-    container: 'border-sky-200/80 bg-sky-50/50 dark:border-sky-500/25 dark:bg-sky-950/30',
-    hover: 'hover:bg-sky-100/40 dark:hover:bg-sky-950/50',
+    container: 'border-sky-200/70 bg-sky-50/40 dark:border-sky-500/25 dark:bg-sky-950/25',
+    hover: 'hover:bg-sky-100/35 dark:hover:bg-sky-950/45',
     title: 'text-sky-700 dark:text-sky-300',
   },
   rose: {
     container:
-      'border-rose-200/80 bg-rose-50/50 dark:border-rose-500/30 dark:bg-rose-950/30',
-    hover: 'hover:bg-rose-100/50 dark:hover:bg-rose-950/50',
-    title: 'text-rose-800 dark:text-rose-200',
+      'border-rose-200/70 bg-rose-50/45 dark:border-rose-500/25 dark:bg-rose-950/25',
+    hover: 'hover:bg-rose-100/45 dark:hover:bg-rose-950/45',
+    title: 'text-rose-700 dark:text-rose-200',
   },
 };
 
@@ -176,7 +187,7 @@ interface CollapsibleSectionProps {
   buttonTitle: string;
   icon: ReactNode;
   label: string;
-  hint: string;
+  hint?: string;
   children: ReactNode;
 }
 
@@ -200,7 +211,7 @@ function CollapsibleSection({
       className={`rounded-xl border transition-colors ${
         highlighted
           ? styles.container
-          : 'border-slate-200/80 bg-slate-50/70 dark:border-slate-800 dark:bg-slate-800/40'
+          : 'border-slate-200/60 bg-slate-50/50 dark:border-slate-800/70 dark:bg-slate-800/30'
       }`}
     >
       <button
@@ -210,12 +221,12 @@ function CollapsibleSection({
         title={buttonTitle}
         className={`flex w-full items-center justify-between gap-2 px-3 py-2 text-left transition ${
           expanded ? 'rounded-t-xl' : 'rounded-xl'
-        } ${highlighted ? styles.hover : 'hover:bg-slate-100/70 dark:hover:bg-slate-800/60'}`}
+        } ${highlighted ? styles.hover : 'hover:bg-slate-100/60 dark:hover:bg-slate-800/50'}`}
       >
         <div className="flex items-center gap-1.5">
           {icon}
           <span
-            className={`text-[11px] font-semibold tracking-wider uppercase ${
+            className={`text-xs font-medium ${
               highlighted ? styles.title : 'text-slate-600 dark:text-slate-300'
             }`}
           >
@@ -223,7 +234,7 @@ function CollapsibleSection({
           </span>
         </div>
         <div className="flex items-center gap-1.5 text-slate-400">
-          <span className="text-[10px]">{hint}</span>
+          {hint && <span className="text-[11px]">{hint}</span>}
           {expanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
         </div>
       </button>
@@ -327,6 +338,124 @@ export function StateDrawer({
   citiesError = null,
 }: StateDrawerProps) {
   const [isCompareOpen, setIsCompareOpen] = useState(compareCodes.length > 0);
+  const asideRef = useRef<HTMLElement | null>(null);
+  const [dragOffset, setDragOffset] = useState<DrawerOffset>({ x: 0, y: 0 });
+  const [dragActive, setDragActive] = useState(false);
+  const [isDragging, setIsDragging] = useState(false);
+  const dragOffsetRef = useRef(dragOffset);
+  dragOffsetRef.current = dragOffset;
+  const dragSessionRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    origOffset: DrawerOffset;
+    baseRect: DrawerRect;
+    moved: boolean;
+  } | null>(null);
+  const isMoved = dragOffset.x !== 0 || dragOffset.y !== 0;
+
+  useEffect(() => {
+    if (!dragActive) return;
+
+    const handlePointerMove = (e: PointerEvent) => {
+      const session = dragSessionRef.current;
+      if (!session || e.pointerId !== session.pointerId) return;
+      const dx = e.clientX - session.startX;
+      const dy = e.clientY - session.startY;
+      if (!session.moved && Math.hypot(dx, dy) > DRAWER_DRAG_THRESHOLD_PX) {
+        session.moved = true;
+        setIsDragging(true);
+      }
+      if (session.moved) {
+        const next = clampDrawerOffset(
+          { x: session.origOffset.x + dx, y: session.origOffset.y + dy },
+          session.baseRect,
+          { width: window.innerWidth, height: window.innerHeight },
+        );
+        setDragOffset(next);
+      }
+    };
+
+    const endDrag = (e: PointerEvent) => {
+      const session = dragSessionRef.current;
+      if (!session || e.pointerId !== session.pointerId) return;
+      dragSessionRef.current = null;
+      setIsDragging(false);
+      setDragActive(false);
+    };
+
+    const cancelDrag = () => {
+      dragSessionRef.current = null;
+      setIsDragging(false);
+      setDragActive(false);
+    };
+
+    window.addEventListener('pointermove', handlePointerMove);
+    window.addEventListener('pointerup', endDrag);
+    window.addEventListener('pointercancel', endDrag);
+    window.addEventListener('blur', cancelDrag);
+    return () => {
+      window.removeEventListener('pointermove', handlePointerMove);
+      window.removeEventListener('pointerup', endDrag);
+      window.removeEventListener('pointercancel', endDrag);
+      window.removeEventListener('blur', cancelDrag);
+    };
+  }, [dragActive]);
+
+  useEffect(() => {
+    if (!isMoved) return;
+    const reclamp = () => {
+      const aside = asideRef.current;
+      if (!aside) return;
+      const rect = aside.getBoundingClientRect();
+      const current = dragOffsetRef.current;
+      const baseRect = getBaseRectFromRendered(
+        { left: rect.left, top: rect.top, width: rect.width, height: rect.height },
+        current,
+      );
+      const clamped = clampDrawerOffset(current, baseRect, {
+        width: window.innerWidth,
+        height: window.innerHeight,
+      });
+      if (clamped.x !== current.x || clamped.y !== current.y) {
+        setDragOffset(clamped);
+      }
+    };
+
+    window.addEventListener('resize', reclamp);
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(reclamp) : null;
+    if (ro && asideRef.current) ro.observe(asideRef.current);
+    return () => {
+      window.removeEventListener('resize', reclamp);
+      ro?.disconnect();
+    };
+  }, [isMoved]);
+
+  const handleHeaderPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0 || isDrawerControlTarget(e.target)) return;
+    const aside = asideRef.current;
+    if (!aside) return;
+    e.preventDefault();
+    const rect = aside.getBoundingClientRect();
+    const currentOffset = dragOffsetRef.current;
+    dragSessionRef.current = {
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      origOffset: currentOffset,
+      baseRect: getBaseRectFromRendered(
+        { left: rect.left, top: rect.top, width: rect.width, height: rect.height },
+        currentOffset,
+      ),
+      moved: false,
+    };
+    setDragActive(true);
+  };
+
+  const handleHeaderDoubleClick = (e: ReactMouseEvent<HTMLDivElement>) => {
+    if (isDrawerControlTarget(e.target)) return;
+    setDragOffset({ x: 0, y: 0 });
+  };
 
   const activeDetail = detail?.code === meta.code ? detail : null;
   const stateAlerts = activeDetail?.alerts.length ? activeDetail.alerts : alerts;
@@ -446,35 +575,23 @@ export function StateDrawer({
   }, [activeDetail?.hourly, mode, matchedHourlyIdx, unit, baseCurrent.precipitationProbMax]);
 
   const activeProbLabel = formatPrecipProb(current.precipitationProb);
-  const isWetHighlight =
-    current.precipitationMm >= 0.05 ||
-    (current.precipitationProb ?? 0) >= 25 ||
-    totalPrecipMm >= 0.05;
-
-  const precipPhaseLabel =
-    PHASE_BY_PHENOMENON[heroPhenomenon.phenomenon] ??
-    ((current.precipitationProb ?? 0) >= 30
-      ? 'Likely'
-      : totalPrecipMm >= 0.05
-        ? mode === 'historical'
-          ? 'Wet Window'
-          : 'Wet Today'
-        : 'Dry');
-
-  const heroPrecipCallout = (() => {
-    if (current.precipitationMm >= 0.05) {
-      return activeProbLabel
-        ? `${formatPrecipRate(current.precipitationMm, unit)} • ${activeProbLabel}`
-        : formatPrecipRate(current.precipitationMm, unit);
-    }
-    if ((current.precipitationProb ?? 0) >= 20 && activeProbLabel) {
-      return `${activeProbLabel} chance`;
-    }
-    if (totalPrecipMm >= 0.05) {
-      return `${mode === 'historical' ? 'Window' : 'Today'} ${formatPrecip(totalPrecipMm, unit)}`;
-    }
-    return null;
-  })();
+  const isActivelyWet = current.precipitationMm >= 0.05;
+  const tzAbbr = useMemo(
+    () => (activeDetail?.timezone ? getLocalTimeZoneAbbr(new Date(), activeDetail.timezone) : null),
+    [activeDetail?.timezone],
+  );
+  const precipSummaryParts = [
+    `${mode === 'historical' ? 'Window' : 'Today'} ${formatPrecip(totalPrecipMm, unit)}`,
+    mode === 'live' && precipOutlook.primary !== 'Dry 24h' ? precipOutlook.primary : null,
+  ].filter(Boolean);
+  const precipTooltip = [
+    activeProbLabel ? `${activeProbLabel} chance now` : null,
+    precipOutlook.primary !== 'Dry 24h' && precipOutlook.primary !== 'Dry'
+      ? `${precipOutlook.primary} ${precipOutlook.sub}`
+      : null,
+  ]
+    .filter(Boolean)
+    .join(' • ');
 
   const weekMin = daily.length > 0 ? Math.min(...daily.map((d) => d.tempMinF)) : current.tempLowF;
   const weekMax = daily.length > 0 ? Math.max(...daily.map((d) => d.tempMaxF)) : current.tempHighF;
@@ -518,45 +635,80 @@ export function StateDrawer({
   }, [cityOptions, selectedCity, activeDetail?.city, snapshot.city]);
 
   return (
-    <aside className="no-print fixed top-28 right-3 bottom-4 z-30 flex w-[calc(100vw-1.5rem)] flex-col overflow-hidden rounded-2xl border border-slate-200/80 bg-white/95 shadow-2xl backdrop-blur-lg sm:w-[min(26.25rem,calc(100vw-1.5rem))] md:top-20 dark:border-slate-700/70 dark:bg-slate-900/95">
-      <div className="border-b border-slate-100 px-4 py-2.5 dark:border-slate-800">
-        <div className="flex items-start justify-between gap-2">
-          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
-            <h2 className="text-base font-semibold text-slate-900 dark:text-white">{meta.name}</h2>
-            <span className="shrink-0 rounded-md bg-slate-100 px-1.5 py-0.5 text-[11px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
-              {meta.code}
+    <aside
+      ref={asideRef}
+      style={
+        isMoved
+          ? { transform: `translate3d(${dragOffset.x}px, ${dragOffset.y}px, 0)` }
+          : undefined
+      }
+      className={`no-print fixed top-28 right-3 z-30 flex max-h-[calc(100vh-8rem)] w-[calc(100vw-1.5rem)] flex-col overflow-hidden rounded-2xl border border-slate-200/80 bg-white/95 shadow-2xl backdrop-blur-lg sm:w-[min(26.25rem,calc(100vw-1.5rem))] md:top-20 md:max-h-[calc(100vh-6rem)] dark:border-slate-700/70 dark:bg-slate-900/95 ${
+        isDragging ? 'select-none ring-1 ring-sky-500/25' : ''
+      }`}
+    >
+      <div
+        onPointerDown={handleHeaderPointerDown}
+        onDoubleClick={handleHeaderDoubleClick}
+        title="Drag to move panel • Double-click to reset position"
+        className={`group touch-none select-none border-b border-slate-100/90 px-4 pt-2 pb-2.5 dark:border-slate-800/80 ${
+          isDragging ? 'cursor-grabbing' : 'cursor-grab'
+        }`}
+      >
+        <div
+          aria-hidden="true"
+          className="mx-auto mb-1.5 h-1 w-8 rounded-full bg-slate-300/75 transition-colors group-hover:bg-slate-400/80 dark:bg-slate-600/70 dark:group-hover:bg-slate-500/80"
+        />
+
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex min-w-0 flex-1 items-baseline gap-2">
+            <h2 className="truncate text-[15px] font-semibold text-slate-900 dark:text-white">
+              {meta.name}
+            </h2>
+            <span className="shrink-0 text-[11px] text-slate-400">
+              {meta.code} · {meta.region}
             </span>
-            <span className="shrink-0 text-[11px] text-slate-400">{meta.region}</span>
           </div>
 
-          <div className="-mt-0.5 -mr-1 flex shrink-0 items-center gap-1">
+          <div className="-mr-1 flex shrink-0 items-center gap-0.5">
+            {isMoved && (
+              <button
+                type="button"
+                onClick={() => setDragOffset({ x: 0, y: 0 })}
+                aria-label="Reset panel position"
+                title="Reset panel position"
+                className="shrink-0 cursor-pointer rounded-lg p-1.5 text-sky-600 hover:bg-sky-50 dark:text-sky-400 dark:hover:bg-sky-500/15"
+              >
+                <RotateCcw size={13} />
+              </button>
+            )}
             <button
               type="button"
               onClick={onPrintState}
+              aria-label="Print state weather report"
               title="Print state weather report"
-              className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-slate-200 px-2.5 py-1 text-[11px] font-medium text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+              className="shrink-0 cursor-pointer rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
             >
-              <Printer size={12} />
-              <span>Print</span>
+              <Printer size={14} />
             </button>
             <button
               type="button"
               onClick={onClose}
               aria-label="Close state details"
-              className="shrink-0 rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+              className="shrink-0 cursor-pointer rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
             >
               <X size={15} />
             </button>
           </div>
         </div>
 
-        <div className="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1">
+        <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2">
           <div className="relative inline-flex max-w-full shrink-0 items-center">
             <select
               aria-label="Select city"
               value={activeCityValue}
               onChange={(e) => onSelectCity(e.target.value)}
-              className="max-w-full appearance-none rounded-lg border border-slate-200 bg-slate-50 py-1 pr-6 pl-2 text-xs font-medium text-slate-800 transition hover:border-slate-300 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800/90 dark:text-slate-100 dark:hover:border-slate-600"
+              onPointerDown={(e) => e.stopPropagation()}
+              className="max-w-full appearance-none rounded-lg border border-slate-200/80 bg-slate-50/90 py-1 pr-6 pl-2 text-xs font-medium text-slate-800 transition hover:border-slate-300 focus:border-sky-500 focus:outline-none dark:border-slate-700/80 dark:bg-slate-800/80 dark:text-slate-100 dark:hover:border-slate-600"
             >
               {cityOptions.map((cityName) => (
                 <option
@@ -572,45 +724,33 @@ export function StateDrawer({
           </div>
 
           {activeDetail && (
-            <span className="text-[11px] leading-snug text-slate-500 dark:text-slate-400">
-              Elev {activeDetail.elevationM}m • {activeDetail.timezone}
+            <span
+              title={`Elevation ${activeDetail.elevationM}m • ${activeDetail.timezone}`}
+              className="text-[11px] tabular-nums text-slate-400"
+            >
+              {activeDetail.elevationM}m{tzAbbr ? ` · ${tzAbbr}` : ''}
             </span>
           )}
         </div>
       </div>
 
-      <div className="flex-1 space-y-2.5 overflow-y-auto px-4 py-2.5">
-        <div className="relative overflow-hidden rounded-xl border border-slate-200/75 px-3 py-2.5 dark:border-slate-800/80">
+      <div className="flex-1 space-y-2.5 overflow-y-auto px-4 py-3">
+        <div className="relative overflow-hidden rounded-xl border border-slate-200/70 px-3.5 py-2.5 dark:border-slate-800/80">
           <DrawerWeatherBackdrop phenomenon={heroPhenomenon.phenomenon} />
-          <div className="relative z-10 flex items-center justify-between">
-            <div className="flex items-center gap-2.5">
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-white/80 shadow-xs backdrop-blur-xs dark:bg-slate-900/75">
-                <WeatherIcon
-                  code={current.weatherCode}
-                  phenomenon={heroPhenomenon.phenomenon}
-                  size={25}
-                  animated
-                />
-              </div>
+          <div className="relative z-10 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-3">
+              <WeatherIcon
+                code={current.weatherCode}
+                phenomenon={heroPhenomenon.phenomenon}
+                size={28}
+                animated
+              />
               <div>
-                <div className="flex items-baseline gap-2">
-                  <span className="tabular-nums text-2xl font-bold tracking-tight text-slate-900 sm:text-[28px] dark:text-white">
-                    {formatTemp(current.temperatureF, unit, true)}
-                  </span>
-                  <span className="text-xs text-slate-500 dark:text-slate-400">
-                    Feels {formatTemp(current.apparentTemperatureF, unit)}
-                  </span>
+                <div className="tabular-nums text-[28px] leading-none font-bold tracking-tight text-slate-900 dark:text-white">
+                  {formatTemp(current.temperatureF, unit, true)}
                 </div>
-                <div className="flex items-center gap-1.5 text-xs font-medium text-slate-600 dark:text-slate-300">
-                  <span>{wmo.label}</span>
-                  {heroPhenomenon.phenomenon !== 'clear' &&
-                    heroPhenomenon.phenomenon !== 'partly-cloudy' &&
-                    heroPhenomenon.phenomenon !== 'cloudy' &&
-                    heroPhenomenon.label !== wmo.label && (
-                      <span className="rounded-md bg-white/75 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700 dark:bg-slate-800/80 dark:text-slate-200">
-                        {heroPhenomenon.label}
-                      </span>
-                    )}
+                <div className="mt-1 text-xs text-slate-600 dark:text-slate-300">
+                  {wmo.label} · Feels {formatTemp(current.apparentTemperatureF, unit)}
                 </div>
               </div>
             </div>
@@ -619,13 +759,13 @@ export function StateDrawer({
               <div className="font-semibold text-slate-800 dark:text-slate-200">
                 H {formatTemp(current.tempHighF, unit)} / L {formatTemp(current.tempLowF, unit)}
               </div>
-              <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                {mode === 'historical' ? 'Window Range' : 'Today'}
-              </div>
-              {heroPrecipCallout && (
-                <div className="mt-1 inline-flex items-center gap-1 rounded-md bg-blue-500/12 px-1.5 py-0.5 text-[10px] font-semibold text-blue-700 dark:bg-sky-400/15 dark:text-sky-300">
-                  <CloudRain size={10} className="shrink-0" />
-                  <span>{heroPrecipCallout}</span>
+              {mode === 'historical' && (
+                <div className="mt-0.5 text-[11px] text-slate-400">Window</div>
+              )}
+              {isActivelyWet && (
+                <div className="mt-0.5 flex items-center justify-end gap-1 text-[11px] font-medium text-blue-600 dark:text-sky-300">
+                  <CloudRain size={11} className="shrink-0" />
+                  <span>{formatPrecipRate(current.precipitationMm, unit)}</span>
                 </div>
               )}
             </div>
@@ -637,7 +777,7 @@ export function StateDrawer({
         )}
 
         {isLoading && !activeDetail ? (
-          <div className="h-28 animate-pulse rounded-xl bg-slate-100 dark:bg-slate-800/70" />
+          <div className="h-24 animate-pulse rounded-xl bg-slate-100 dark:bg-slate-800/70" />
         ) : activeDetail?.hourly?.length ? (
           <HourlyChart
             hourly={activeDetail.hourly}
@@ -648,30 +788,44 @@ export function StateDrawer({
         ) : null}
 
         {daily.length > 0 && (
-          <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 px-3 py-2 dark:border-slate-800 dark:bg-slate-800/40">
-            <div className="mb-1.5 flex items-center justify-between text-[11px] font-semibold tracking-wider text-slate-400 uppercase">
-              <span>{mode === 'historical' ? 'Daily Archive Summary' : '7-Day Forecast'}</span>
-              <span className="text-[10px] font-medium text-blue-600/80 normal-case dark:text-sky-400/80">
-                {mode === 'historical' ? 'Daily precip' : 'Chance / total'}
-              </span>
+          <div className="rounded-xl border border-slate-200/60 bg-slate-50/50 px-3 py-2.5 dark:border-slate-800/70 dark:bg-slate-800/30">
+            <div className="mb-2 text-[11px] font-medium text-slate-500 dark:text-slate-400">
+              {mode === 'historical' ? 'Daily Summary' : '7-Day Forecast'}
             </div>
-            <div className="grid grid-cols-[max-content_16px_minmax(44px,auto)_minmax(26px,auto)_1fr_minmax(26px,auto)] items-center gap-x-2 gap-y-1 text-xs">
-              {daily.map((d) => {
+            <div className="grid grid-cols-[minmax(2.75rem,max-content)_16px_minmax(1.875rem,auto)_minmax(24px,auto)_1fr_minmax(24px,auto)] items-center gap-x-2.5 gap-y-1.5 text-xs">
+              {daily.map((d, idx) => {
                 const leftPct = ((d.tempMinF - weekMin) / weekSpan) * 100;
                 const widthPct = Math.max(8, ((d.tempMaxF - d.tempMinF) / weekSpan) * 100);
-                const dayLabel = new Date(`${d.date}T12:00:00Z`).toLocaleDateString('en-US', {
+                const dateObj = new Date(`${d.date}T12:00:00Z`);
+                const fullDateLabel = dateObj.toLocaleDateString('en-US', {
                   weekday: 'short',
                   month: 'short',
                   day: 'numeric',
                   timeZone: 'UTC',
                 });
+                const dayLabel =
+                  mode === 'live'
+                    ? idx === 0
+                      ? 'Today'
+                      : dateObj.toLocaleDateString('en-US', {
+                          weekday: 'short',
+                          timeZone: 'UTC',
+                        })
+                    : dateObj.toLocaleDateString('en-US', {
+                        month: 'short',
+                        day: 'numeric',
+                        timeZone: 'UTC',
+                      });
                 const dayProb = formatPrecipProb(d.precipitationProbMax);
                 const hasDayPrecip = d.precipitationSumMm >= 0.05;
                 const hasDayProb = d.precipitationProbMax !== null && d.precipitationProbMax >= 10;
 
                 return (
                   <Fragment key={d.date}>
-                    <span className="whitespace-nowrap text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                    <span
+                      title={fullDateLabel}
+                      className="whitespace-nowrap text-[11px] font-medium text-slate-600 dark:text-slate-300"
+                    >
                       {dayLabel}
                     </span>
                     <WeatherIcon code={d.weatherCode} size={14} />
@@ -686,11 +840,7 @@ export function StateDrawer({
                               .join(' • ')
                           : 'Dry'
                       }
-                      className={`text-right tabular-nums text-[10px] leading-tight ${
-                        hasDayPrecip || hasDayProb
-                          ? 'font-semibold text-blue-600 dark:text-sky-400'
-                          : 'text-slate-300 dark:text-slate-600'
-                      }`}
+                      className="text-right tabular-nums text-[10px] font-medium text-blue-600/90 dark:text-sky-400/90"
                     >
                       {renderDayPrecip(
                         mode,
@@ -704,13 +854,13 @@ export function StateDrawer({
                     <span className="text-right tabular-nums text-[11px] text-slate-400">
                       {formatTemp(d.tempMinF, unit)}
                     </span>
-                    <div className="relative h-1.5 rounded-full bg-slate-200 dark:bg-slate-700">
+                    <div className="relative h-1 rounded-full bg-slate-200/80 dark:bg-slate-700/70">
                       <div
-                        className="absolute top-0 h-1.5 rounded-full bg-gradient-to-r from-sky-400 via-amber-400 to-orange-500"
+                        className="absolute top-0 h-1 rounded-full bg-gradient-to-r from-sky-400 via-amber-400 to-orange-500"
                         style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
                       />
                     </div>
-                    <span className="text-right tabular-nums text-[11px] font-semibold text-slate-800 dark:text-slate-100">
+                    <span className="text-right tabular-nums text-[11px] font-medium text-slate-800 dark:text-slate-100">
                       {formatTemp(d.tempMaxF, unit)}
                     </span>
                   </Fragment>
@@ -720,140 +870,109 @@ export function StateDrawer({
           </div>
         )}
 
-        <div className="grid grid-cols-2 gap-1.5">
+        <div className="divide-y divide-slate-200/60 rounded-xl border border-slate-200/60 bg-slate-50/50 dark:divide-slate-800/70 dark:border-slate-800/70 dark:bg-slate-800/30">
           <div
-            className={`col-span-2 rounded-xl border px-3 py-2 transition-colors ${
-              isWetHighlight
-                ? 'border-sky-200/90 bg-sky-50/55 dark:border-sky-500/30 dark:bg-sky-950/25'
-                : 'border-slate-200/80 dark:border-slate-800'
-            }`}
+            title={precipTooltip || undefined}
+            className="flex items-center justify-between gap-2 px-3 py-2 text-xs tabular-nums"
           >
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5 text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                <CloudRain
-                  size={12}
-                  className={isWetHighlight ? 'text-blue-500 dark:text-sky-400' : 'text-slate-400'}
-                />
-                <span>Precipitation</span>
-                <span
-                  className={`rounded-md px-1.5 py-0.5 text-[10px] font-semibold ${
-                    isWetHighlight
-                      ? 'bg-blue-500/12 text-blue-700 dark:bg-sky-400/15 dark:text-sky-300'
-                      : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400'
-                  }`}
-                >
-                  {precipPhaseLabel}
-                </span>
-              </div>
-              {activeProbLabel && (
-                <span className="tabular-nums text-[11px] font-semibold text-blue-600 dark:text-sky-400">
-                  {activeProbLabel} chance
-                </span>
-              )}
+            <div className="flex items-center gap-1.5">
+              <CloudRain
+                size={12}
+                className={isActivelyWet ? 'text-blue-500 dark:text-sky-400' : 'text-slate-400'}
+              />
+              <span className="text-[11px] text-slate-400">Precip</span>
+              <span className="font-semibold text-slate-900 dark:text-slate-100">
+                {formatPrecipRate(current.precipitationMm, unit)}
+              </span>
             </div>
-
-            <div className="mt-1.5 grid grid-cols-3 gap-2 tabular-nums">
-              <div>
-                <div className="text-[10px] text-slate-400">Current Rate</div>
-                <div className="text-[13px] font-semibold text-slate-900 dark:text-white">
-                  {formatPrecipRate(current.precipitationMm, unit)}
-                </div>
-              </div>
-              <div>
-                <div className="text-[10px] text-slate-400">
-                  {mode === 'historical' ? 'Window Total' : 'Today Total'}
-                </div>
-                <div className="text-[13px] font-semibold text-slate-900 dark:text-white">
-                  {formatPrecip(totalPrecipMm, unit)}
-                </div>
-              </div>
-              <div>
-                <div className="text-[10px] text-slate-400">
-                  {mode === 'historical' ? 'Peak Rate' : '24h Outlook'}
-                </div>
-                <div className="truncate text-[13px] font-semibold text-slate-900 dark:text-white">
-                  {precipOutlook.primary}
-                </div>
-                <div className="truncate text-[10px] text-slate-400">{precipOutlook.sub}</div>
-              </div>
-            </div>
+            <span className="truncate text-[11px] text-slate-500 dark:text-slate-400">
+              {precipSummaryParts.join(' · ')}
+            </span>
           </div>
 
-          <StatTile
-            icon={<Wind size={12} />}
-            label="Wind"
-            value={
-              <span className="flex items-center gap-1.5">
-                <ArrowUpRight
-                  size={13}
-                  style={{ transform: `rotate(${(current.windDirectionDeg + 180) % 360}deg)` }}
-                  className="text-sky-500"
-                />
-                <span>
-                  {formatWind(current.windSpeedMph, unit)} {degToCompass(current.windDirectionDeg)}
-                </span>
-              </span>
-            }
-            sub={
-              current.windGustMph !== null
-                ? `Gusts ${formatWind(current.windGustMph, unit)}`
-                : 'Steady flow'
-            }
-          />
-
-          <StatTile
-            icon={<Droplets size={12} />}
-            label="Humidity"
-            value={`${Math.round(current.humidity)}%`}
-            sub={`Dew pt ${formatTemp(current.dewPointF, unit, true)}`}
-          />
-
-          <StatTile
-            icon={<Gauge size={12} />}
-            label="Pressure & Clouds"
-            value={current.pressureHpa !== null ? `${Math.round(current.pressureHpa)} hPa` : '—'}
-            sub={
-              current.cloudCoverPct !== null
-                ? `Cloud cover ${Math.round(current.cloudCoverPct)}%`
-                : 'Surface pressure'
-            }
-          />
-
-          <StatTile
-            label="AQI & UV"
-            value={
-              <span className="flex items-center gap-1.5">
-                <span>{current.usAqi !== null ? `${Math.round(current.usAqi)} AQI` : 'N/A'}</span>
-                {current.usAqi !== null && (
-                  <span
-                    className="rounded px-1.5 py-0.5 text-[10px] font-semibold text-white"
-                    style={{ backgroundColor: aqiInfo.color }}
-                  >
-                    {aqiInfo.label}
+          <div className="grid grid-cols-2 gap-x-4 gap-y-2.5 px-3 py-2.5">
+            <ConditionCell
+              icon={<Wind size={11} />}
+              label="Wind"
+              value={
+                <span className="inline-flex items-center gap-1">
+                  <ArrowUpRight
+                    size={12}
+                    style={{ transform: `rotate(${(current.windDirectionDeg + 180) % 360}deg)` }}
+                    className="shrink-0 text-sky-500"
+                  />
+                  <span>
+                    {formatWind(current.windSpeedMph, unit)} {degToCompass(current.windDirectionDeg)}
                   </span>
-                )}
-              </span>
-            }
-            sub={`UV ${
-              current.uvIndex !== null ? `${current.uvIndex.toFixed(1)} (${uvCategory(current.uvIndex)})` : 'N/A'
-            }`}
-          />
-        </div>
+                </span>
+              }
+              sub={
+                current.windGustMph !== null
+                  ? `Gusts ${formatWind(current.windGustMph, unit)}`
+                  : 'Steady'
+              }
+            />
 
-        {(current.sunrise || current.sunset) && (
-          <div className="flex items-center justify-between rounded-xl border border-slate-200/80 px-3 py-1.5 text-xs dark:border-slate-800">
-            <div className="flex items-center gap-1.5 text-slate-600 dark:text-slate-300">
-              <Sunrise size={13} className="text-amber-500" />
-              <span>Sunrise</span>
-              <span className="tabular-nums font-semibold">{formatSunTime(current.sunrise)}</span>
-            </div>
-            <div className="flex items-center gap-1.5 text-slate-600 dark:text-slate-300">
-              <Sunset size={13} className="text-orange-500" />
-              <span>Sunset</span>
-              <span className="tabular-nums font-semibold">{formatSunTime(current.sunset)}</span>
-            </div>
+            <ConditionCell
+              icon={<Droplets size={11} />}
+              label="Humidity"
+              value={`${Math.round(current.humidity)}%`}
+              sub={`Dew pt ${formatTemp(current.dewPointF, unit, true)}`}
+            />
+
+            <ConditionCell
+              icon={<Gauge size={11} />}
+              label="Pressure"
+              value={current.pressureHpa !== null ? `${Math.round(current.pressureHpa)} hPa` : '—'}
+              sub={
+                current.cloudCoverPct !== null
+                  ? `Clouds ${Math.round(current.cloudCoverPct)}%`
+                  : 'Surface'
+              }
+            />
+
+            <ConditionCell
+              label="Air & UV"
+              value={
+                <span className="inline-flex items-center gap-1.5">
+                  <span>{current.usAqi !== null ? `${Math.round(current.usAqi)} AQI` : 'N/A'}</span>
+                  {current.usAqi !== null && (
+                    <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                      <span
+                        aria-hidden="true"
+                        className="h-2 w-2 rounded-full"
+                        style={{ backgroundColor: aqiInfo.color }}
+                      />
+                      <span>{aqiInfo.label}</span>
+                    </span>
+                  )}
+                </span>
+              }
+              sub={`UV ${
+                current.uvIndex !== null ? `${current.uvIndex.toFixed(1)} (${uvCategory(current.uvIndex)})` : 'N/A'
+              }`}
+            />
           </div>
-        )}
+
+          {(current.sunrise || current.sunset) && (
+            <div className="flex items-center justify-between px-3 py-1.5 text-[11px] text-slate-500 dark:text-slate-400">
+              <div className="flex items-center gap-1.5">
+                <Sunrise size={12} className="text-amber-500" />
+                <span>Sunrise</span>
+                <span className="tabular-nums font-medium text-slate-700 dark:text-slate-200">
+                  {formatSunTime(current.sunrise)}
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <Sunset size={12} className="text-orange-500" />
+                <span>Sunset</span>
+                <span className="tabular-nums font-medium text-slate-700 dark:text-slate-200">
+                  {formatSunTime(current.sunset)}
+                </span>
+              </div>
+            </div>
+          )}
+        </div>
 
         <CollapsibleSection
           sectionRef={top10Ref}
@@ -872,17 +991,17 @@ export function StateDrawer({
               className={
                 isTop10Open
                   ? 'text-emerald-600 dark:text-emerald-400'
-                  : 'text-slate-500 dark:text-slate-400'
+                  : 'text-slate-400'
               }
             />
           }
-          label="Top 10 Populated Cities"
+          label="Top 10 Cities"
           hint={
             isTop10Open
               ? citiesLoading
                 ? 'Fetching...'
-                : 'Click city for chart'
-              : 'Show cities (D)'
+                : 'Select city'
+              : 'D'
           }
         >
           <div className="px-3 pb-3">
@@ -991,19 +1110,17 @@ export function StateDrawer({
               className={
                 isCompareOpen || compareCodes.length > 0
                   ? 'text-sky-600 dark:text-sky-400'
-                  : 'text-slate-500 dark:text-slate-400'
+                  : 'text-slate-400'
               }
             />
           }
-          label={`Compare States (${compareCodes.length}/3)`}
+          label="Compare States"
           hint={
-            isCompareOpen
-              ? compareCodes.length > 0
-                ? 'Click state to jump'
-                : 'Pin up to 3 states'
-              : compareCodes.length > 0
-                ? `${compareCodes.length} pinned`
-                : 'Up to 3 states'
+            compareCodes.length > 0
+              ? `${compareCodes.length}/3`
+              : isCompareOpen
+                ? 'Pin up to 3'
+                : undefined
           }
         >
           <div className="space-y-1.5 px-3 pb-3">

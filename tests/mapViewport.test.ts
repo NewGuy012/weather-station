@@ -8,6 +8,7 @@ import { MetricToolbar } from '../src/client/components/MetricToolbar';
 import { StateDrawer } from '../src/client/components/StateDrawer';
 import { HoverTooltip } from '../src/client/components/StateTooltip';
 import { TopBar } from '../src/client/components/TopBar';
+import { clampDrawerOffset, getBaseRectFromRendered } from '../src/client/utils/drawerDrag';
 import { buildStateDetailCsv, buildStatesCsv } from '../src/client/utils/exporters';
 import {
   MAP_HEIGHT,
@@ -154,6 +155,21 @@ describe('Map Viewport & Shortcut Helpers', () => {
       { id: 'Long Beach', screenX: 204, screenY: 305, boxWidth: 100, boxHeight: 20 },
     ]);
     expect(offsets['Los Angeles']).not.toEqual(offsets['Long Beach']);
+
+    const baseRect = getBaseRectFromRendered(
+      { left: 648, top: 140, width: 420, height: 600 },
+      { x: -200, y: 60 },
+    );
+    expect(baseRect).toEqual({ left: 848, top: 80, width: 420, height: 600 });
+    expect(
+      clampDrawerOffset({ x: -1200, y: -300 }, baseRect, { width: 1280, height: 800 }),
+    ).toEqual({ x: -840, y: -72 });
+    expect(
+      clampDrawerOffset({ x: 300, y: 400 }, baseRect, { width: 1280, height: 800 }),
+    ).toEqual({ x: 4, y: 112 });
+    expect(
+      clampDrawerOffset({ x: -100, y: 500 }, { left: 12, top: 112, width: 351, height: 620 }, { width: 375, height: 600 }),
+    ).toEqual({ x: -4, y: -104 });
   });
 });
 
@@ -316,6 +332,7 @@ describe('Colormaps, Time, Exporters & UI Smoke Tests', () => {
     expect(topBarResetEnabledHtml).not.toMatch(/disabled=""[^>]*aria-label="Reset map view"/);
     expect(topBarResetEnabledHtml).toContain('aria-label="Refresh live weather data"');
     expect(topBarResetEnabledHtml).toContain('Refresh Live Data');
+    expect(topBarResetEnabledHtml).toContain('z-[45]');
     expect(renderToStaticMarkup(createElement(TopBar, { ...BASE_TOPBAR_PROPS, isLoading: true }))).toContain(
       'Syncing...',
     );
@@ -469,6 +486,11 @@ describe('Colormaps, Time, Exporters & UI Smoke Tests', () => {
     expect(drawerHtml).toContain('0.11 in/h');
     expect(drawerHtml).toContain('0.45 in');
     expect(drawerHtml).toContain('1 active');
+    expect(drawerHtml).toContain('Drag to move panel');
+    expect(drawerHtml).toContain('>87m');
+    expect(drawerHtml).not.toContain('Elev 87m • America/Los_Angeles');
+    expect(drawerHtml).not.toContain('Chance / total');
+    expect(drawerHtml).not.toContain('Precip &amp; Prob %');
     expect(drawerHtml).toMatch(/aria-expanded="false"[^>]*title="Expand active alerts"/);
     expect(drawerHtml).not.toContain('Bay Area');
 
