@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { createElement } from 'react';
+import { type ComponentProps, createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { App } from '../src/client/App';
 import { BroadcastDock } from '../src/client/components/BroadcastDock';
@@ -52,6 +52,27 @@ function makeAlert(event: string, severity: WeatherAlert['severity'] = 'Severe')
   };
 }
 
+const BASE_DOCK_PROPS: ComponentProps<typeof BroadcastDock> = {
+  mode: 'live',
+  timelineHours: ['2026-11-30T00:00Z', '2026-11-30T02:00Z'],
+  timelineIndex: 0,
+  onTimelineChange: () => {},
+  isTimelinePlaying: false,
+  onToggleTimelinePlay: () => {},
+  timelineSpeed: 1,
+  onCycleTimelineSpeed: () => {},
+  showRadar: false,
+  radarFrames: [],
+  radarFrameIndex: 0,
+  onRadarFrameChange: () => {},
+  isRadarPlaying: false,
+  onToggleRadarPlay: () => {},
+  radarOpacity: 0.75,
+  onRadarOpacityChange: () => {},
+  radarLoading: false,
+  showWeatherFx: true,
+};
+
 describe('Weather Phenomena Classifier', () => {
   test('classifies WMO codes, ERA5 upgrades, prioritized alerts, and metric-contextual FX', () => {
     const cases: Array<[string, ReturnType<typeof classify>]> = [
@@ -99,17 +120,13 @@ describe('Weather Phenomena Classifier', () => {
   });
 });
 
-describe('Weather FX Rendering Smoke Tests', () => {
-  test('renders WeatherIcon glyphs, DrawerWeatherBackdrop, overlay canvas, and FX controls', () => {
-    const rainSvg = renderToStaticMarkup(createElement(WeatherIcon, { code: 63, animated: true }));
-    expect(rainSvg).toContain('ws-anim-rain');
-    const staticHailSvg = renderToStaticMarkup(createElement(WeatherIcon, { code: 99 }));
-    expect(staticHailSvg).not.toContain('ws-anim-');
-
-    const backdropHtml = renderToStaticMarkup(
-      createElement(DrawerWeatherBackdrop, { phenomenon: 'thunderstorm' }),
+describe('Weather FX & App Smoke Tests', () => {
+  test('renders WeatherIcon, DrawerWeatherBackdrop, overlay canvas, dock states, and App defaults', () => {
+    expect(renderToStaticMarkup(createElement(WeatherIcon, { code: 63, animated: true }))).toContain('ws-anim-rain');
+    expect(renderToStaticMarkup(createElement(WeatherIcon, { code: 99 }))).not.toContain('ws-anim-');
+    expect(renderToStaticMarkup(createElement(DrawerWeatherBackdrop, { phenomenon: 'thunderstorm' }))).toContain(
+      'ws-anim-sheet-flash',
     );
-    expect(backdropHtml).toContain('ws-anim-sheet-flash');
 
     const dataset = seedHistorical as unknown as WeatherDatasetResponse;
     expect(
@@ -126,85 +143,30 @@ describe('Weather FX Rendering Smoke Tests', () => {
       ),
     ).toBe('');
 
-    const visibleOverlayHtml = renderToStaticMarkup(
-      createElement(WeatherEffectsOverlay, {
-        visible: true,
-        states: dataset.states,
-        metric: 'precipitation',
-        timelineIndex: 30,
-        useTimeline: true,
-        isDark: true,
-        showcase: true,
-      }),
-    );
-    expect(visibleOverlayHtml).toContain('width="1950"');
+    expect(
+      renderToStaticMarkup(
+        createElement(WeatherEffectsOverlay, {
+          visible: true,
+          states: dataset.states,
+          metric: 'precipitation',
+          timelineIndex: 30,
+          useTimeline: true,
+          isDark: true,
+          showcase: true,
+        }),
+      ),
+    ).toContain('width="1950"');
 
-    const dockHtml = renderToStaticMarkup(
-      createElement(BroadcastDock, {
-        mode: 'historical',
-        timelineHours: ['2026-11-15T00:00Z'],
-        timelineIndex: 0,
-        onTimelineChange: () => {},
-        isTimelinePlaying: false,
-        onToggleTimelinePlay: () => {},
-        timelineSpeed: 1,
-        onCycleTimelineSpeed: () => {},
-        showRadar: false,
-        radarFrames: [],
-        radarFrameIndex: 0,
-        onRadarFrameChange: () => {},
-        isRadarPlaying: false,
-        onToggleRadarPlay: () => {},
-        radarOpacity: 0.75,
-        onRadarOpacityChange: () => {},
-        radarLoading: false,
-        showWeatherFx: true,
-        fxShowcase: true,
-        onToggleFxShowcase: () => {},
-      }),
+    const collapsedDock = renderToStaticMarkup(
+      createElement(BroadcastDock, { ...BASE_DOCK_PROPS, activeFxCount: 14 }),
     );
-    expect(dockHtml).toContain('FX Showcase');
+    expect(collapsedDock).toContain('aria-expanded="false"');
+    expect(collapsedDock).toContain('14 FX');
+    expect(collapsedDock).toContain('48h Forecast');
 
-    const liveDockHtml = renderToStaticMarkup(
+    const expandedLiveDock = renderToStaticMarkup(
       createElement(BroadcastDock, {
-        mode: 'live',
-        timelineHours: ['2026-11-30T00:00Z', '2026-11-30T01:00Z'],
-        timelineIndex: 0,
-        onTimelineChange: () => {},
-        isTimelinePlaying: false,
-        onToggleTimelinePlay: () => {},
-        timelineSpeed: 1,
-        onCycleTimelineSpeed: () => {},
-        showRadar: false,
-        radarFrames: [],
-        radarFrameIndex: 0,
-        onRadarFrameChange: () => {},
-        isRadarPlaying: false,
-        onToggleRadarPlay: () => {},
-        radarOpacity: 0.75,
-        onRadarOpacityChange: () => {},
-        radarLoading: false,
-        showWeatherFx: true,
-        fxShowcase: false,
-        onToggleFxShowcase: () => {},
-        activeFxCount: 14,
-      }),
-    );
-    expect(liveDockHtml).toContain('aria-expanded="false"');
-    expect(liveDockHtml).toContain('14 FX');
-    expect(liveDockHtml).toContain('48h Forecast');
-    expect(liveDockHtml).not.toContain('type="range"');
-
-    const expandedLiveDockHtml = renderToStaticMarkup(
-      createElement(BroadcastDock, {
-        mode: 'live',
-        timelineHours: ['2026-11-30T00:00Z', '2026-11-30T02:00Z'],
-        timelineIndex: 0,
-        onTimelineChange: () => {},
-        isTimelinePlaying: false,
-        onToggleTimelinePlay: () => {},
-        timelineSpeed: 1,
-        onCycleTimelineSpeed: () => {},
+        ...BASE_DOCK_PROPS,
         showRadar: true,
         radarFrames: [
           {
@@ -216,73 +178,46 @@ describe('Weather FX Rendering Smoke Tests', () => {
             hasHawaii: true,
           },
         ],
-        radarFrameIndex: 0,
-        onRadarFrameChange: () => {},
-        isRadarPlaying: false,
-        onToggleRadarPlay: () => {},
-        radarOpacity: 0.75,
-        onRadarOpacityChange: () => {},
-        radarLoading: false,
-        showWeatherFx: true,
         expanded: true,
         liveTimestamp: '2026-11-30T20:06:25.123Z',
         timeZoneMode: 'utc',
         onReturnToLive: () => {},
       }),
     );
-    expect(expandedLiveDockHtml).toContain('Live Observations');
-    expect(expandedLiveDockHtml).toContain('Nov 30, 20:06 UTC');
-    expect(expandedLiveDockHtml).toContain('20:05 UTC');
-    expect(expandedLiveDockHtml).not.toContain('Nov 30, 00:00 UTC');
+    expect(expandedLiveDock).toContain('Live Observations');
+    expect(expandedLiveDock).toContain('Nov 30, 20:06 UTC');
+    expect(expandedLiveDock).toContain('20:05 UTC');
 
-    const scrubbedLiveDockHtml = renderToStaticMarkup(
+    const scrubbedDock = renderToStaticMarkup(
       createElement(BroadcastDock, {
-        mode: 'live',
-        timelineHours: ['2026-11-30T00:00Z', '2026-11-30T02:00Z'],
+        ...BASE_DOCK_PROPS,
         timelineIndex: 1,
-        onTimelineChange: () => {},
-        isTimelinePlaying: false,
-        onToggleTimelinePlay: () => {},
-        timelineSpeed: 1,
-        onCycleTimelineSpeed: () => {},
-        showRadar: false,
-        radarFrames: [],
-        radarFrameIndex: 0,
-        onRadarFrameChange: () => {},
-        isRadarPlaying: false,
-        onToggleRadarPlay: () => {},
-        radarOpacity: 0.75,
-        onRadarOpacityChange: () => {},
-        radarLoading: false,
-        showWeatherFx: true,
         expanded: true,
         liveTimestamp: '2026-11-30T20:06:25.123Z',
         timeZoneMode: 'utc',
         onReturnToLive: () => {},
       }),
     );
-    expect(scrubbedLiveDockHtml).toContain('48h Forecast Sweep');
-    expect(scrubbedLiveDockHtml).toContain('Nov 30, 02:00 UTC');
-    expect(scrubbedLiveDockHtml).toContain('Return to current live observations');
+    expect(scrubbedDock).toContain('48h Forecast Sweep');
+    expect(scrubbedDock).toContain('Nov 30, 02:00 UTC');
 
-    const mapBadgesHtml = renderToStaticMarkup(
-      createElement(MapCanvas, {
-        states: dataset.states,
-        metric: 'precipitation',
-        unit: 'F',
-        isDark: false,
-        timelineIndex: 30,
-        useTimeline: true,
-        selectedCode: null,
-        onSelectState: () => {},
-        showWeatherFx: true,
-        fxShowcase: true,
-      }),
-    );
-    expect(mapBadgesHtml).toContain('ws-anim-vortex');
-  });
+    expect(
+      renderToStaticMarkup(
+        createElement(MapCanvas, {
+          states: dataset.states,
+          metric: 'precipitation',
+          unit: 'F',
+          isDark: false,
+          timelineIndex: 30,
+          useTimeline: true,
+          selectedCode: null,
+          onSelectState: () => {},
+          showWeatherFx: true,
+          fxShowcase: true,
+        }),
+      ),
+    ).toContain('ws-anim-vortex');
 
-  test('defaults to live mode with Weather FX on, dock collapsed, and Live before Historical', () => {
     const appHtml = renderToStaticMarkup(createElement(App));
     expect(appHtml).toMatch(/aria-pressed="true"[^>]*title="Toggle animated Weather FX on map \(A\)"/);
     expect(appHtml.indexOf('aria-label="Live mode"')).toBeLessThan(

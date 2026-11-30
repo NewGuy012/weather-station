@@ -5,15 +5,26 @@ import { WorkerWeatherCache, clearWorkerMemoryCache } from '../src/worker/cache'
 import workerApp from '../src/worker/index';
 
 describe('API Router & Security', () => {
-  test('serves health, removes /api/meta, and returns 50-state baseline seed', async () => {
+  test('serves health, removes /api/meta, sets security headers, and serves baseline seed', async () => {
     clearWorkerMemoryCache();
     const cache = new WorkerWeatherCache();
 
     const healthRes = await handleApiRequest(new Request('http://localhost/api/health'), cache);
     expect(healthRes?.status).toBe(200);
     expect(healthRes?.headers.get('X-Content-Type-Options')).toBe('nosniff');
+    expect(healthRes?.headers.get('X-Frame-Options')).toBe('DENY');
     expect(healthRes?.headers.get('Referrer-Policy')).toBe('strict-origin-when-cross-origin');
+    expect(healthRes?.headers.get('Content-Security-Policy')).toBe(
+      "default-src 'none'; frame-ancestors 'none'",
+    );
     expect(healthRes?.headers.get('Cache-Control')).toBe('no-store');
+
+    const headRes = await handleApiRequest(
+      new Request('http://localhost/api/states', { method: 'HEAD' }),
+      cache,
+    );
+    expect(headRes?.status).toBe(200);
+    expect(await headRes?.text()).toBe('');
 
     const metaRes = await handleApiRequest(new Request('http://localhost/api/meta'), cache);
     expect(metaRes?.status).toBe(404);
@@ -27,7 +38,7 @@ describe('API Router & Security', () => {
     expect(data.timelineHours.length).toBeGreaterThanOrEqual(24);
   });
 
-  test('enforces HTTP methods, bounded inputs, no path reflection, and cache hits', async () => {
+  test('enforces HTTP methods, input validation, prototype safety, and stale-on-error fallback', async () => {
     clearWorkerMemoryCache();
     const cache = new WorkerWeatherCache();
 
@@ -48,7 +59,10 @@ describe('API Router & Security', () => {
       'http://localhost/api/radar/frames?mode=historical&anchor=invalid-ts',
       'http://localhost/api/radar/frames?mode=historical&anchor=2099-01-01T00:00:00Z',
       'http://localhost/api/radar/image?region=mars&ts=2026-11-18T18:00:00Z',
+      'http://localhost/api/radar/image?region=toString&ts=2026-11-18T18:00:00Z',
+      'http://localhost/api/radar/image?region=__proto__&ts=2026-11-18T18:00:00Z',
       'http://localhost/api/radar/image?region=conus&ts=not-a-timestamp',
+      'http://localhost/api/radar/image?region=conus&ts=2026-11-18T18:00:00.123Z',
       'http://localhost/api/radar/image?mode=live&region=conus&ts=2020-01-01T00:00:00Z',
     ];
     for (const url of badRequests) {
@@ -58,6 +72,7 @@ describe('API Router & Security', () => {
 
     for (const url of [
       'http://localhost/api/state/ZZ',
+      'http://localhost/api/state/toString',
       'http://localhost/api/state/CA/unknown-probe',
     ]) {
       const res = await handleApiRequest(new Request(url), cache);
@@ -85,22 +100,40 @@ describe('API Router & Security', () => {
     expect(hitRes?.status).toBe(200);
     expect(((await hitRes?.json()) as StateCitiesWeatherResponse).cached).toBe(true);
 
-    // Stale-on-error: if forced refresh fails upstream after cooldown, return stale cache
-    await cache.setJson('live:alerts', { fetchedAt: 't', cached: false, totalActive: 0, byState: {}, featuresGeoJson: { type: 'FeatureCollection', features: [] } }, 300_000, Date.now() - 120_000);
+    // Stale-on-error: serve expired live entry when upstream fails
+    await cache.setJson(
+      'live:alerts',
+      {
+        fetchedAt: 'stale-t',
+        cached: false,
+        totalActive: 0,
+        byState: {},
+        featuresGeoJson: { type: 'FeatureCollection', features: [] },
+      },
+      300_000,
+      Date.now() - 600_000,
+    );
     const origFetch = globalThis.fetch;
     globalThis.fetch = (() => Promise.reject(new Error('network down'))) as unknown as typeof fetch;
     try {
-      const staleRes = await handleApiRequest(
-        new Request('http://localhost/api/alerts?refresh=1'),
+      const staleRes = await handleApiRequest(new Request('http://localhost/api/alerts'), cache);
+      expect(staleRes?.status).toBe(200);
+      const staleBody = (await staleRes?.json()) as { fetchedAt: string; cached: boolean };
+      expect(staleBody.fetchedAt).toBe('stale-t');
+      expect(staleBody.cached).toBe(true);
+
+      // Failed NOAA capabilities fallback uses short 30s cache header
+      const fallbackFrames = await handleApiRequest(
+        new Request('http://localhost/api/radar/frames?mode=live'),
         cache,
       );
-      expect(staleRes?.status).toBe(200);
-      expect(((await staleRes?.json()) as { cached: boolean }).cached).toBe(true);
+      expect(fallbackFrames?.status).toBe(200);
+      expect(fallbackFrames?.headers.get('Cache-Control')).toBe('public, max-age=30');
     } finally {
       globalThis.fetch = origFetch;
     }
 
-    // Live NOAA MRMS timestamps include fractional seconds (.000Z) and must pass validation
+    // Live NOAA MRMS timestamps (.000Z) pass validation
     const liveTs = new Date(Math.floor(Date.now() / 60_000) * 60_000 - 120_000).toISOString();
     expect(liveTs).toMatch(/\.000Z$/);
     const samplePng = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00]);
@@ -112,6 +145,52 @@ describe('API Router & Security', () => {
     expect(liveImgRes?.status).toBe(200);
     expect(liveImgRes?.headers.get('Content-Type')).toBe('image/png');
     expect(liveImgRes?.headers.get('X-Radar-Cache')).toBe('hit');
+  });
+
+  test('rejects oversized or error upstream payloads without poisoning cache', async () => {
+    clearWorkerMemoryCache();
+    const cache = new WorkerWeatherCache();
+    const origFetch = globalThis.fetch;
+
+    globalThis.fetch = (() =>
+      Promise.resolve(
+        new Response(JSON.stringify({ error: true, reason: 'rate limit' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      )) as unknown as typeof fetch;
+
+    try {
+      const errRes = await handleApiRequest(
+        new Request('http://localhost/api/states?mode=live'),
+        cache,
+      );
+      expect(errRes?.status).toBe(502);
+      expect(await cache.getJson('live:states')).toBeNull();
+
+      // Oversized chunked radar stream without Content-Length is aborted and not cached
+      const liveTs = new Date(Math.floor(Date.now() / 60_000) * 60_000 - 180_000).toISOString();
+      const bigStream = new ReadableStream<Uint8Array>({
+        start(ctrl) {
+          ctrl.enqueue(new Uint8Array(1.5 * 1024 * 1024));
+          ctrl.enqueue(new Uint8Array(1.5 * 1024 * 1024));
+          ctrl.close();
+        },
+      });
+      globalThis.fetch = (() =>
+        Promise.resolve(
+          new Response(bigStream, { status: 200, headers: { 'Content-Type': 'image/png' } }),
+        )) as unknown as typeof fetch;
+
+      const overRes = await handleApiRequest(
+        new Request(`http://localhost/api/radar/image?mode=live&region=conus&ts=${encodeURIComponent(liveTs)}`),
+        cache,
+      );
+      expect(overRes?.status).toBe(404);
+      expect(await cache.getBlob(`radar:live:conus:${liveTs}`)).toBeNull();
+    } finally {
+      globalThis.fetch = origFetch;
+    }
   });
 });
 

@@ -235,14 +235,8 @@ function CollapsibleSection({
 }
 
 /** Collapsible NWS alerts section in StateDrawer, collapsed by default. */
-export function AlertsSection({
-  alerts,
-  defaultExpanded = false,
-}: {
-  alerts: WeatherAlert[];
-  defaultExpanded?: boolean;
-}) {
-  const [isOpen, setIsOpen] = useState(defaultExpanded);
+function AlertsSection({ alerts }: { alerts: WeatherAlert[] }) {
+  const [isOpen, setIsOpen] = useState(false);
   const [expandedAlertId, setExpandedAlertId] = useState<string | null>(null);
 
   return (
