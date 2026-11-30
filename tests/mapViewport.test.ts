@@ -5,7 +5,7 @@ import { ExtremesBar } from '../src/client/components/ExtremesBar';
 import { HourlyChart } from '../src/client/components/HourlyChart';
 import { MapCanvas } from '../src/client/components/MapCanvas';
 import { MetricToolbar } from '../src/client/components/MetricToolbar';
-import { StateDrawer } from '../src/client/components/StateDrawer';
+import { AlertsSection, StateDrawer } from '../src/client/components/StateDrawer';
 import { HoverTooltip } from '../src/client/components/StateTooltip';
 import { TopBar } from '../src/client/components/TopBar';
 import { buildStateDetailCsv, buildStatesCsv } from '../src/client/utils/exporters';
@@ -47,6 +47,7 @@ import { TOP_CITIES_BY_STATE } from '../src/shared/topCities';
 import type {
   StateCitiesWeatherResponse,
   StateDetailResponse,
+  WeatherAlert,
   WeatherDatasetResponse,
 } from '../src/shared/types';
 
@@ -85,6 +86,35 @@ describe('Map Viewport & Shortcut Helpers', () => {
       rightInsetPx: 436,
     });
     expect(txFocus.zoom).toBeGreaterThanOrEqual(1.6);
+
+    const caGeo = geometries.find((g) => g.meta.code === 'CA')!;
+    const caFocus = computeStateFocusView({
+      bounds: caGeo.bounds,
+      mapWidth: MAP_WIDTH,
+      mapHeight: MAP_HEIGHT,
+      stageSize: STAGE,
+      viewportSize: { width: 1280, height: 700 },
+      rightInsetPx: 436,
+      fillRatio: 0.56,
+      maxZoom: 3.6,
+    });
+    expect(caFocus.zoom).toBeGreaterThanOrEqual(1.6);
+    const caCx = ((caGeo.bounds[0][0] + caGeo.bounds[1][0]) / 2 / MAP_WIDTH - 0.5) * STAGE.width;
+    const caScreenX = 1280 / 2 + caFocus.pan.x + caFocus.zoom * caCx;
+    expect(Math.abs(caScreenX - (1280 - 436) / 2)).toBeLessThan(1);
+
+    const riGeo = geometries.find((g) => g.meta.code === 'RI')!;
+    const riFocus = computeStateFocusView({
+      bounds: riGeo.bounds,
+      mapWidth: MAP_WIDTH,
+      mapHeight: MAP_HEIGHT,
+      stageSize: STAGE,
+      viewportSize: { width: 1280, height: 700 },
+      rightInsetPx: 436,
+      fillRatio: 0.56,
+      maxZoom: 3.6,
+    });
+    expect(riFocus.zoom).toBe(3.6);
 
     expect(isEditableTarget({ tagName: 'INPUT' } as unknown as EventTarget)).toBe(true);
     expect(isInteractiveTarget({ tagName: 'BUTTON' } as unknown as EventTarget)).toBe(true);
@@ -212,7 +242,12 @@ describe('Colormaps, CSV Exporters & UI Smoke Tests', () => {
       }),
     );
     expect(extremesHtml).toContain('National weather extremes');
-    expect(extremesHtml).toContain('Wet:');
+    expect(extremesHtml).toContain('Wet');
+    expect(extremesHtml).toContain('flex-col');
+    expect(extremesHtml).toContain('top-28');
+    expect(extremesHtml).toContain('left-3');
+    expect(extremesHtml).toContain('md:top-20');
+    expect(extremesHtml).not.toContain('>•<');
 
     const topBarHtml = renderToStaticMarkup(
       createElement(TopBar, {
@@ -238,14 +273,6 @@ describe('Colormaps, CSV Exporters & UI Smoke Tests', () => {
         onOpenExport: () => {},
         isLoading: false,
         sourceLabel: 'Recent 5-Day US Archive',
-        extremesSlot: createElement(ExtremesBar, {
-          states: dataset.states,
-          unit: 'F',
-          timelineIndex: 38,
-          useTimeline: true,
-          onSelectState: () => {},
-          mode: 'historical',
-        }),
       }),
     );
     expect(topBarHtml).toContain('US Weather Station');
@@ -259,7 +286,7 @@ describe('Colormaps, CSV Exporters & UI Smoke Tests', () => {
       topBarHtml.indexOf('aria-label="Historical mode"'),
     );
     expect(topBarHtml).toContain('aria-label="Settings"');
-    expect(topBarHtml).toContain('National weather extremes');
+    expect(topBarHtml).not.toContain('National weather extremes');
 
     const toolbarHtml = renderToStaticMarkup(
       createElement(MetricToolbar, {
@@ -452,6 +479,79 @@ describe('Colormaps, CSV Exporters & UI Smoke Tests', () => {
     expect(drawerHtml).toContain('Precip &amp; Prob %');
     expect(drawerHtml).toContain('Compare States (1/3)');
     expect(drawerHtml).toMatch(/value="San Jose"[^>]*selected=""/);
+    expect(drawerHtml).not.toContain('>Alerts<');
+
+    const sampleAlerts: WeatherAlert[] = Array.from({ length: 6 }, (_, idx) => ({
+      id: `alert-${idx + 1}`,
+      event: idx === 5 ? 'High Wind Warning' : `Flood Watch ${idx + 1}`,
+      severity: 'Moderate',
+      urgency: 'Expected',
+      headline: `Alert headline ${idx + 1}`,
+      description: `Detailed description ${idx + 1}`,
+      instruction: idx === 0 ? 'Move to higher ground' : null,
+      effective: '2026-11-30T10:00:00Z',
+      expires: '2026-12-01T10:00:00Z',
+      areaDesc: `Zone Area ${idx + 1}`,
+      states: ['CA'],
+    }));
+
+    const drawerWithAlertsHtml = renderToStaticMarkup(
+      createElement(StateDrawer, {
+        meta: STATE_BY_CODE.CA!,
+        snapshot: dataset.states.CA!,
+        detail: null,
+        alerts: sampleAlerts,
+        isLoading: false,
+        mode: 'live',
+        unit: 'F',
+        selectedCity: 'San Jose',
+        onSelectCity: () => {},
+        compareCodes: [],
+        onToggleCompare: () => {},
+        allStates: dataset.states,
+        onSelectState: () => {},
+        onPrintState: () => {},
+        onClose: () => {},
+      }),
+    );
+    expect(drawerWithAlertsHtml).toContain('>Alerts<');
+    expect(drawerWithAlertsHtml).toContain('6 active');
+    expect(drawerWithAlertsHtml).toMatch(/aria-expanded="false"[^>]*title="Expand active alerts"/);
+    expect(drawerWithAlertsHtml).not.toContain('Flood Watch 1');
+    expect(drawerWithAlertsHtml).not.toContain('Zone Area 1');
+
+    const historicalAlertsHtml = renderToStaticMarkup(
+      createElement(StateDrawer, {
+        meta: STATE_BY_CODE.CA!,
+        snapshot: dataset.states.CA!,
+        detail: null,
+        alerts: sampleAlerts,
+        isLoading: false,
+        mode: 'historical',
+        unit: 'F',
+        selectedCity: 'San Jose',
+        onSelectCity: () => {},
+        compareCodes: [],
+        onToggleCompare: () => {},
+        allStates: dataset.states,
+        onSelectState: () => {},
+        onPrintState: () => {},
+        onClose: () => {},
+      }),
+    );
+    expect(historicalAlertsHtml).not.toContain('>Alerts<');
+
+    const expandedAlertsHtml = renderToStaticMarkup(
+      createElement(AlertsSection, {
+        alerts: sampleAlerts,
+        defaultExpanded: true,
+      }),
+    );
+    expect(expandedAlertsHtml).toMatch(/aria-expanded="true"[^>]*title="Collapse active alerts"/);
+    expect(expandedAlertsHtml).toContain('Flood Watch 1');
+    expect(expandedAlertsHtml).toContain('Zone Area 1');
+    expect(expandedAlertsHtml).toContain('High Wind Warning');
+    expect(expandedAlertsHtml).toContain('Zone Area 6');
 
     const dryChartHtml = renderToStaticMarkup(
       createElement(HourlyChart, {

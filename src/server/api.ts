@@ -82,7 +82,7 @@ function isValidIsoDate(value: string | null): value is string {
 
 function isValidUtcTimestamp(value: string | null, liveWindowOnly = false): value is string {
   if (typeof value !== 'string') return false;
-  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?Z$/.test(value)) return false;
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,6})?)?Z$/.test(value)) return false;
   const ms = Date.parse(value);
   if (Number.isNaN(ms)) return false;
   const now = Date.now();

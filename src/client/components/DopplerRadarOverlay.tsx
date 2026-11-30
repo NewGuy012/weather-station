@@ -132,6 +132,21 @@ export function DopplerRadarOverlay({
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const frameCacheRef = useRef<Map<string, ImageBitmap>>(new Map());
   const inFlightRef = useRef<Map<string, Promise<ImageBitmap | null>>>(new Map());
+  const fetchControllerRef = useRef<AbortController | null>(null);
+  const activeKeyRef = useRef<string | null>(null);
+  const loadingImageRef = useRef(false);
+  const framesRef = useRef(frames);
+  framesRef.current = frames;
+  const onLoadingChangeRef = useRef(onLoadingChange);
+  onLoadingChangeRef.current = onLoadingChange;
+
+  const framesKey = frames.map((f) => f.timestamp).join('|');
+
+  const setImageLoading = (loading: boolean) => {
+    if (loadingImageRef.current === loading) return;
+    loadingImageRef.current = loading;
+    onLoadingChangeRef.current?.(loading);
+  };
 
   useEffect(() => {
     const cache = frameCacheRef.current;
@@ -141,9 +156,40 @@ export function DopplerRadarOverlay({
     };
   }, []);
 
+  // Scope network abort lifecycle to visibility/mode/frameset changes rather than per-frame ticks
   useEffect(() => {
-    if (!visible || frames.length === 0) return;
+    const canvas = canvasRef.current;
+    const ctx = canvas?.getContext('2d');
+    if (canvas && ctx) {
+      ctx.clearRect(0, 0, MAP_WIDTH, MAP_HEIGHT);
+    }
+
+    if (!visible || framesRef.current.length === 0) {
+      fetchControllerRef.current = null;
+      activeKeyRef.current = null;
+      if (!visible) setImageLoading(false);
+      return;
+    }
+
     const controller = new AbortController();
+    fetchControllerRef.current = controller;
+
+    return () => {
+      controller.abort();
+      if (fetchControllerRef.current === controller) {
+        fetchControllerRef.current = null;
+      }
+      inFlightRef.current.clear();
+      activeKeyRef.current = null;
+      setImageLoading(false);
+    };
+  }, [visible, mode, framesKey]);
+
+  useEffect(() => {
+    const currentFrames = framesRef.current;
+    const controller = fetchControllerRef.current;
+    if (!visible || !controller || controller.signal.aborted || currentFrames.length === 0) return;
+
     const lut = getRadarLut();
 
     const cacheBitmap = (key: string, bmp: ImageBitmap) => {
@@ -178,65 +224,52 @@ export function DopplerRadarOverlay({
       const pending = inFlightRef.current.get(cacheKey);
       if (pending) return pending;
 
-      const task = (async () => {
-        try {
-          const [conusPx, akPx, hiPx] = await Promise.all([
-            loadRegion('conus', frame.timestamp),
-            frame.hasAlaska ? loadRegion('alaska', frame.timestamp) : Promise.resolve(null),
-            frame.hasHawaii ? loadRegion('hawaii', frame.timestamp) : Promise.resolve(null),
-          ]);
-          if (controller.signal.aborted || (!conusPx && !akPx && !hiPx)) return null;
+      const run = async (): Promise<ImageBitmap | null> => {
+        const [conusPx, akPx, hiPx] = await Promise.all([
+          loadRegion('conus', frame.timestamp),
+          frame.hasAlaska ? loadRegion('alaska', frame.timestamp) : Promise.resolve(null),
+          frame.hasHawaii ? loadRegion('hawaii', frame.timestamp) : Promise.resolve(null),
+        ]);
+        if (controller.signal.aborted || (!conusPx && !akPx && !hiPx)) return null;
 
-          const outImg = new ImageData(WORK_W, WORK_H);
-          const dst32 = new Uint32Array(outImg.data.buffer);
-          const total = WORK_W * WORK_H;
+        const outImg = new ImageData(WORK_W, WORK_H);
+        const dst32 = new Uint32Array(outImg.data.buffer);
+        const total = WORK_W * WORK_H;
 
-          for (let i = 0; i < total; i++) {
-            const rCode = lut.regions[i];
-            if (rCode === 0) continue;
-            const sIdx = lut.srcIndex[i]!;
-            let px = 0;
-            if (rCode === 1 && conusPx) px = conusPx[sIdx] ?? 0;
-            else if (rCode === 2 && akPx) px = akPx[sIdx] ?? 0;
-            else if (rCode === 3 && hiPx) px = hiPx[sIdx] ?? 0;
-            if (px !== 0) dst32[i] = px;
-          }
+        for (let i = 0; i < total; i++) {
+          const rCode = lut.regions[i];
+          if (rCode === 0) continue;
+          const sIdx = lut.srcIndex[i]!;
+          let px = 0;
+          if (rCode === 1 && conusPx) px = conusPx[sIdx] ?? 0;
+          else if (rCode === 2 && akPx) px = akPx[sIdx] ?? 0;
+          else if (rCode === 3 && hiPx) px = hiPx[sIdx] ?? 0;
+          if (px !== 0) dst32[i] = px;
+        }
 
-          const { canvas: off, ctx: octx } = createWorkCanvas(WORK_W, WORK_H);
-          if (!octx) return null;
-          octx.putImageData(outImg, 0, 0);
-          const bitmap = await createImageBitmap(off);
-          if (controller.signal.aborted) {
-            bitmap.close();
-            return null;
-          }
-          cacheBitmap(cacheKey, bitmap);
-          return bitmap;
-        } finally {
+        const { canvas: off, ctx: octx } = createWorkCanvas(WORK_W, WORK_H);
+        if (!octx) return null;
+        octx.putImageData(outImg, 0, 0);
+        const bitmap = await createImageBitmap(off);
+        if (controller.signal.aborted) {
+          bitmap.close();
+          return null;
+        }
+        cacheBitmap(cacheKey, bitmap);
+        return bitmap;
+      };
+
+      const task = run().finally(() => {
+        if (inFlightRef.current.get(cacheKey) === task) {
           inFlightRef.current.delete(cacheKey);
         }
-      })();
+      });
 
       inFlightRef.current.set(cacheKey, task);
       return task;
     };
 
-    const renderActive = async () => {
-      const frame = frames[activeFrameIndex] ?? frames[0];
-      if (!frame) return;
-
-      const cacheKey = `${mode}:${frame.timestamp}`;
-      let bmp = frameCacheRef.current.get(cacheKey) ?? null;
-      if (!bmp) {
-        onLoadingChange?.(true);
-        try {
-          bmp = await buildCompositeForFrame(frame);
-        } finally {
-          if (!controller.signal.aborted) onLoadingChange?.(false);
-        }
-      }
-      if (controller.signal.aborted || !bmp) return;
-
+    const drawBitmap = (bmp: ImageBitmap) => {
       const canvas = canvasRef.current;
       const ctx = canvas?.getContext('2d');
       if (!canvas || !ctx) return;
@@ -247,23 +280,41 @@ export function DopplerRadarOverlay({
       ctx.imageSmoothingEnabled = true;
       ctx.drawImage(bmp, 0, 0, MAP_WIDTH, MAP_HEIGHT);
       ctx.restore();
+    };
 
-      // Only look ahead 1 frame when playing; stay completely lazy while paused
-      if (isPlaying && frames.length > 1) {
-        const nextFrame = frames[(activeFrameIndex + 1) % frames.length];
-        if (nextFrame && !frameCacheRef.current.has(`${mode}:${nextFrame.timestamp}`)) {
-          void buildCompositeForFrame(nextFrame);
-        }
+    const frame = currentFrames[activeFrameIndex] ?? currentFrames[0];
+    if (!frame) return;
+
+    const cacheKey = `${mode}:${frame.timestamp}`;
+    activeKeyRef.current = cacheKey;
+
+    const cachedBmp = frameCacheRef.current.get(cacheKey);
+    if (cachedBmp) {
+      setImageLoading(false);
+      drawBitmap(cachedBmp);
+    } else {
+      setImageLoading(true);
+      void buildCompositeForFrame(frame)
+        .then((bmp) => {
+          if (controller.signal.aborted || activeKeyRef.current !== cacheKey) return;
+          setImageLoading(false);
+          if (bmp) drawBitmap(bmp);
+        })
+        .catch(() => {
+          if (!controller.signal.aborted && activeKeyRef.current === cacheKey) {
+            setImageLoading(false);
+          }
+        });
+    }
+
+    // Only look ahead 1 frame when playing; stay completely lazy while paused
+    if (isPlaying && currentFrames.length > 1) {
+      const nextFrame = currentFrames[(activeFrameIndex + 1) % currentFrames.length];
+      if (nextFrame && !frameCacheRef.current.has(`${mode}:${nextFrame.timestamp}`)) {
+        void buildCompositeForFrame(nextFrame);
       }
-    };
-
-    void renderActive();
-
-    return () => {
-      controller.abort();
-      onLoadingChange?.(false);
-    };
-  }, [visible, mode, frames, activeFrameIndex, isPlaying, onLoadingChange]);
+    }
+  }, [visible, mode, framesKey, activeFrameIndex, isPlaying]);
 
   if (!visible) return null;
 

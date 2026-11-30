@@ -60,6 +60,8 @@ export function computeStateFocusView(params: {
   stageSize: StageSize;
   viewportSize: StageSize;
   rightInsetPx?: number;
+  fillRatio?: number;
+  maxZoom?: number;
 }): MapViewState {
   const {
     bounds,
@@ -68,6 +70,8 @@ export function computeStateFocusView(params: {
     stageSize,
     viewportSize,
     rightInsetPx = 0,
+    fillRatio = 0.68,
+    maxZoom = MAX_ZOOM,
   } = params;
   const safeStageW = stageSize.width > 0 ? stageSize.width : 1000;
   const safeStageH = stageSize.height > 0 ? stageSize.height : 625;
@@ -80,11 +84,10 @@ export function computeStateFocusView(params: {
 
   const availW = Math.max(220, safeVpW - rightInsetPx);
   const availH = Math.max(180, safeVpH);
-  const fillRatio = 0.68;
 
   const zoomX = (availW * fillRatio) / boxW;
   const zoomY = (availH * fillRatio) / boxH;
-  const zoom = clampZoom(Math.max(1.6, Math.min(MAX_ZOOM, zoomX, zoomY)));
+  const zoom = clampZoom(Math.max(1.6, Math.min(maxZoom, zoomX, zoomY)));
 
   const centerSvgX = (x0 + x1) / 2;
   const centerSvgY = (y0 + y1) / 2;

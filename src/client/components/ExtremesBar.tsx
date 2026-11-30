@@ -1,5 +1,5 @@
 import { CloudRain, Flame, Snowflake, Wind } from './Icons';
-import { Fragment, useMemo } from 'react';
+import { useMemo } from 'react';
 import type {
   MetricLayer,
   PrecipView,
@@ -194,45 +194,46 @@ export function ExtremesBar({
   return (
     <div
       aria-label="National weather extremes"
-      className={`no-print hidden shrink-0 items-center gap-0.5 rounded-xl border border-slate-200/75 bg-slate-50/85 px-1.5 py-1 text-[11px] dark:border-slate-700/60 dark:bg-slate-800/70 ${
-        mode === 'historical' ? 'xl:flex' : 'lg:flex'
-      }`}
+      className="no-print pointer-events-auto fixed top-28 left-3 z-20 flex flex-col gap-0.5 rounded-2xl border border-slate-200/80 bg-white/85 p-1.5 text-[11px] shadow-sm backdrop-blur-md sm:min-w-44 md:top-20 dark:border-slate-700/60 dark:bg-slate-900/85"
     >
-      {items.map((item, idx) => (
-        <Fragment key={item.key}>
-          {idx > 0 && (
-            <span aria-hidden="true" className="text-slate-300 dark:text-slate-600">
-              •
+      {items.map((item) => {
+        const content = (
+          <>
+            <span className="flex items-center gap-1.5">
+              {item.icon}
+              <span className="hidden text-slate-500 sm:inline dark:text-slate-400">
+                {item.label}
+              </span>
             </span>
-          )}
-          {item.interactive ? (
-            <button
-              type="button"
-              onClick={() => onSelectState(item.code)}
-              title={item.title}
-              className="flex items-center gap-1 rounded-lg px-1.5 py-0.5 text-left whitespace-nowrap transition hover:bg-white dark:hover:bg-slate-700/80"
-            >
-              {item.icon}
-              <span className="hidden text-slate-500 2xl:inline dark:text-slate-400">
-                {item.label}:
-              </span>
-              <span className="font-semibold text-slate-900 dark:text-white">{item.code}</span>
-              <span className={`tabular-nums font-medium ${item.valueClass}`}>{item.value}</span>
-            </button>
-          ) : (
-            <span
-              title={item.title}
-              className="flex items-center gap-1 px-1.5 py-0.5 whitespace-nowrap"
-            >
-              {item.icon}
-              <span className="hidden text-slate-500 2xl:inline dark:text-slate-400">
-                {item.label}:
-              </span>
+            <span className="flex items-center gap-1.5 tabular-nums">
+              {item.code && (
+                <span className="font-semibold text-slate-900 dark:text-white">{item.code}</span>
+              )}
               <span className={`font-medium ${item.valueClass}`}>{item.value}</span>
             </span>
-          )}
-        </Fragment>
-      ))}
+          </>
+        );
+
+        return item.interactive ? (
+          <button
+            key={item.key}
+            type="button"
+            onClick={() => onSelectState(item.code)}
+            title={item.title}
+            className="flex w-full items-center justify-between gap-2.5 rounded-xl px-2 py-1 text-left whitespace-nowrap transition hover:bg-slate-100 dark:hover:bg-slate-800"
+          >
+            {content}
+          </button>
+        ) : (
+          <span
+            key={item.key}
+            title={item.title}
+            className="flex w-full items-center justify-between gap-2.5 px-2 py-1 whitespace-nowrap"
+          >
+            {content}
+          </span>
+        );
+      })}
     </div>
   );
 }

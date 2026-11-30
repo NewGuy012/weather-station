@@ -99,6 +99,19 @@ describe('API Router & Security', () => {
     } finally {
       globalThis.fetch = origFetch;
     }
+
+    // Live NOAA MRMS timestamps include fractional seconds (.000Z) and must pass validation
+    const liveTs = new Date(Date.now() - 120_000).toISOString();
+    expect(liveTs).toMatch(/\.\d{3}Z$/);
+    const samplePng = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00]);
+    await cache.setBlob(`radar:live:conus:${liveTs}`, samplePng, 'image/png', 60_000);
+    const liveImgRes = await handleApiRequest(
+      new Request(`http://localhost/api/radar/image?mode=live&region=conus&ts=${encodeURIComponent(liveTs)}`),
+      cache,
+    );
+    expect(liveImgRes?.status).toBe(200);
+    expect(liveImgRes?.headers.get('Content-Type')).toBe('image/png');
+    expect(liveImgRes?.headers.get('X-Radar-Cache')).toBe('hit');
   });
 });
 

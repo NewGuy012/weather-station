@@ -12,7 +12,7 @@ import {
   Settings,
   Sun,
 } from './Icons';
-import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { HISTORICAL_PRESETS } from '../../shared/presets';
 import type {
   ColormapId,
@@ -51,7 +51,6 @@ interface TopBarProps {
   onOpenExport: () => void;
   isLoading: boolean;
   sourceLabel: string;
-  extremesSlot?: ReactNode;
 }
 
 export function TopBar({
@@ -78,7 +77,6 @@ export function TopBar({
   onOpenExport,
   isLoading,
   sourceLabel,
-  extremesSlot,
 }: TopBarProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
@@ -321,8 +319,6 @@ export function TopBar({
         </div>
 
         <div className="order-2 flex shrink-0 flex-nowrap items-center gap-1.5 md:order-3">
-          {extremesSlot}
-
           {mode === 'live' && (
             <button
               type="button"

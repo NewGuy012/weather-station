@@ -92,7 +92,7 @@ function formatPopulation(pop: number): string {
   return `${(pop / 1_000).toFixed(1)}k`;
 }
 
-type SectionAccent = 'emerald' | 'sky';
+type SectionAccent = 'emerald' | 'sky' | 'rose';
 
 const SECTION_ACCENT_STYLES: Record<
   SectionAccent,
@@ -108,6 +108,12 @@ const SECTION_ACCENT_STYLES: Record<
     container: 'border-sky-200/80 bg-sky-50/50 dark:border-sky-500/25 dark:bg-sky-950/30',
     hover: 'hover:bg-sky-100/40 dark:hover:bg-sky-950/50',
     title: 'text-sky-700 dark:text-sky-300',
+  },
+  rose: {
+    container:
+      'border-rose-200/80 bg-rose-50/50 dark:border-rose-500/30 dark:bg-rose-950/30',
+    hover: 'hover:bg-rose-100/50 dark:hover:bg-rose-950/50',
+    title: 'text-rose-800 dark:text-rose-200',
   },
 };
 
@@ -177,6 +183,78 @@ function CollapsibleSection({
   );
 }
 
+/** Collapsible NWS alerts section in StateDrawer, collapsed by default. */
+export function AlertsSection({
+  alerts,
+  defaultExpanded = false,
+}: {
+  alerts: WeatherAlert[];
+  defaultExpanded?: boolean;
+}) {
+  const [isOpen, setIsOpen] = useState(defaultExpanded);
+  const [expandedAlertId, setExpandedAlertId] = useState<string | null>(null);
+
+  return (
+    <CollapsibleSection
+      accent="rose"
+      highlighted
+      expanded={isOpen}
+      onToggle={() => setIsOpen((v) => !v)}
+      buttonTitle={isOpen ? 'Collapse active alerts' : 'Expand active alerts'}
+      icon={<AlertTriangle size={13} className="shrink-0 text-rose-600 dark:text-rose-400" />}
+      label="Alerts"
+      hint={`${alerts.length} active`}
+    >
+      <div className="space-y-1.5 px-3 pb-3">
+        {alerts.map((al) => {
+          const expanded = expandedAlertId === al.id;
+          return (
+            <div
+              key={al.id}
+              className="rounded-lg border border-rose-200/80 bg-white/80 p-2.5 dark:border-rose-500/30 dark:bg-rose-950/45"
+            >
+              <button
+                type="button"
+                onClick={() => setExpandedAlertId(expanded ? null : al.id)}
+                aria-expanded={expanded}
+                className="flex w-full items-center justify-between gap-2 text-left"
+              >
+                <div className="flex min-w-0 items-center gap-1.5">
+                  <AlertTriangle
+                    size={13}
+                    className="shrink-0 text-rose-600 dark:text-rose-400"
+                  />
+                  <span className="text-xs font-semibold text-rose-800 dark:text-rose-200">
+                    {al.event}
+                  </span>
+                </div>
+                <span className="shrink-0 text-rose-500/80 dark:text-rose-300/80">
+                  {expanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+                </span>
+              </button>
+              {al.areaDesc && (
+                <p className="mt-1 text-[11px] text-rose-700/90 dark:text-rose-300/90">
+                  {al.areaDesc}
+                </p>
+              )}
+              {expanded && (
+                <div className="mt-2 space-y-1 border-t border-rose-200/70 pt-2 text-[11px] text-rose-900/90 dark:border-rose-800/50 dark:text-rose-100/90">
+                  <p className="whitespace-pre-line">{al.description.slice(0, 600)}</p>
+                  {al.instruction && (
+                    <p className="font-medium text-rose-950 dark:text-rose-200">
+                      Action: {al.instruction}
+                    </p>
+                  )}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </CollapsibleSection>
+  );
+}
+
 export function StateDrawer({
   meta,
   snapshot,
@@ -204,7 +282,6 @@ export function StateDrawer({
   citiesLoading = false,
   citiesError = null,
 }: StateDrawerProps) {
-  const [expandedAlertId, setExpandedAlertId] = useState<string | null>(null);
   const [isCompareOpen, setIsCompareOpen] = useState(compareCodes.length > 0);
 
   const activeDetail = detail?.code === meta.code ? detail : null;
@@ -557,44 +634,7 @@ export function StateDrawer({
         </div>
 
         {mode === 'live' && stateAlerts.length > 0 && (
-          <div className="space-y-1.5">
-            {stateAlerts.slice(0, 4).map((al) => {
-              const expanded = expandedAlertId === al.id;
-              return (
-                <div
-                  key={al.id}
-                  className="rounded-xl border border-rose-200 bg-rose-50/80 p-2.5 dark:border-rose-500/30 dark:bg-rose-950/40"
-                >
-                  <button
-                    type="button"
-                    onClick={() => setExpandedAlertId(expanded ? null : al.id)}
-                    className="flex w-full items-center justify-between text-left"
-                  >
-                    <div className="flex items-center gap-1.5">
-                      <AlertTriangle size={13} className="shrink-0 text-rose-600 dark:text-rose-400" />
-                      <span className="text-xs font-semibold text-rose-800 dark:text-rose-200">
-                        {al.event}
-                      </span>
-                    </div>
-                    {expanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-                  </button>
-                  <p className="mt-1 text-[11px] text-rose-700/90 dark:text-rose-300/90">
-                    {al.areaDesc}
-                  </p>
-                  {expanded && (
-                    <div className="mt-2 space-y-1 border-t border-rose-200/70 pt-2 text-[11px] text-rose-900/90 dark:border-rose-800/50 dark:text-rose-100/90">
-                      <p className="whitespace-pre-line">{al.description.slice(0, 600)}</p>
-                      {al.instruction && (
-                        <p className="font-medium text-rose-950 dark:text-rose-200">
-                          Action: {al.instruction}
-                        </p>
-                      )}
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
+          <AlertsSection key={meta.code} alerts={stateAlerts} />
         )}
 
         {isLoading && !activeDetail ? (
@@ -844,8 +884,8 @@ export function StateDrawer({
           onToggle={handleToggleTop10}
           buttonTitle={
             isTop10Open
-              ? 'Collapse top 10 populated cities & exit zoom (D)'
-              : 'Zoom in & load top 10 populated cities (D)'
+              ? 'Collapse top 10 populated cities (D)'
+              : 'Load top 10 populated cities (D)'
           }
           icon={
             <MapPinned
@@ -863,7 +903,7 @@ export function StateDrawer({
               ? citiesLoading
                 ? 'Fetching...'
                 : 'Click city for chart'
-              : 'Zoom & cities (D)'
+              : 'Show cities (D)'
           }
         >
           <div className="px-3 pb-3">

@@ -335,7 +335,10 @@ export function App() {
   }, [mode, dataset, timelineIndex, startDate]);
 
   useEffect(() => {
-    if (!showRadar) return;
+    if (!showRadar) {
+      setRadarLoading(false);
+      return;
+    }
     if (mode === 'historical') {
       setRadarLoading(false);
       const { frames } = buildHistoricalRadarFrames(radarAnchor, 12);
@@ -345,6 +348,7 @@ export function App() {
     }
 
     const controller = new AbortController();
+    setRadarFrames((prev) => (prev.some((f) => f.source !== 'noaa-mrms') ? [] : prev));
     setRadarLoading(true);
     fetchCachedApiJson<RadarFramesResponse>('/api/radar/frames?mode=live', {
       signal: controller.signal,
@@ -365,12 +369,12 @@ export function App() {
   }, [showRadar, mode, radarAnchor]);
 
   useEffect(() => {
-    if (!showRadar || !isRadarPlaying || radarFrames.length < 2) return;
+    if (!showRadar || !isRadarPlaying || radarLoading || radarFrames.length < 2) return;
     const id = window.setInterval(() => {
       setRadarFrameIndex((prev) => (prev + 1) % radarFrames.length);
     }, 700);
     return () => window.clearInterval(id);
-  }, [showRadar, isRadarPlaying, radarFrames.length]);
+  }, [showRadar, isRadarPlaying, radarLoading, radarFrames.length]);
 
   const handleSelectState = useCallback((code: string | null) => {
     setSelectedCode(code);
@@ -599,21 +603,20 @@ export function App() {
         }}
         isLoading={isLoading}
         sourceLabel={sourceLabel}
-        extremesSlot={
-          dataset ? (
-            <ExtremesBar
-              states={dataset.states}
-              unit={unit}
-              timelineIndex={timelineIndex}
-              useTimeline={useTimeline}
-              onSelectState={(c) => handleSelectState(c)}
-              mode={mode}
-              metric={metric}
-              precipView={precipView}
-            />
-          ) : null
-        }
       />
+
+      {dataset && (
+        <ExtremesBar
+          states={dataset.states}
+          unit={unit}
+          timelineIndex={timelineIndex}
+          useTimeline={useTimeline}
+          onSelectState={(c) => handleSelectState(c)}
+          mode={mode}
+          metric={metric}
+          precipView={precipView}
+        />
+      )}
 
       {errorMsg && (
         <div className="fixed top-20 left-1/2 z-40 flex -translate-x-1/2 items-center gap-2.5 rounded-xl border border-rose-300 bg-rose-50 px-4 py-2 text-xs font-medium text-rose-700 shadow-md dark:border-rose-500/40 dark:bg-rose-950/90 dark:text-rose-200">
@@ -748,11 +751,9 @@ export function App() {
         mode={mode}
         showRadar={showRadar}
         onToggleRadar={() => {
-          setShowRadar((v) => {
-            const next = !v;
-            if (next) dispatchModeFx({ type: 'setDockExpanded', expanded: true });
-            return next;
-          });
+          const next = !showRadar;
+          setShowRadar(next);
+          if (next) dispatchModeFx({ type: 'setDockExpanded', expanded: true });
         }}
         showWind={showWind}
         onToggleWind={() => setShowWind((v) => !v)}

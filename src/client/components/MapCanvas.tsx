@@ -481,7 +481,7 @@ export function MapCanvas({
 
   const wasFocusedRef = useRef(false);
   useEffect(() => {
-    if (detailedStateMode && selectedGeo) {
+    if (selectedGeo) {
       const stageSize = getStageSize();
       const vpEl = viewportRef.current;
       const viewportSize = {
@@ -498,6 +498,7 @@ export function MapCanvas({
           stageSize,
           viewportSize,
           rightInsetPx,
+          ...(detailedStateMode ? {} : { fillRatio: 0.56, maxZoom: 3.6 }),
         }),
       );
       return;
