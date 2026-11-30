@@ -1,6 +1,5 @@
 import { STATE_BY_CODE, US_STATES } from '../../shared/states';
 import type {
-  CityWeatherSnapshot,
   DailyPoint,
   HourlyPoint,
   StateCitiesWeatherResponse,
@@ -27,37 +26,43 @@ const CURRENT_WEATHER_FIELDS = [
   'temperature_2m',
   'relative_humidity_2m',
   'apparent_temperature',
-  'precipitation',
-  'weather_code',
-  'cloud_cover',
-  'surface_pressure',
-  'wind_speed_10m',
-  'wind_direction_10m',
-  'wind_gusts_10m',
-];
-
-const HOURLY_BASE_FIELDS = [
-  'temperature_2m',
-  'apparent_temperature',
-  'relative_humidity_2m',
   'dew_point_2m',
   'precipitation',
   'weather_code',
+  'cloud_cover',
+  'surface_pressure',
   'wind_speed_10m',
   'wind_direction_10m',
+  'wind_gusts_10m',
+];
+
+const HOURLY_TIMELINE_FIELDS = [
+  'temperature_2m',
+  'apparent_temperature',
+  'relative_humidity_2m',
+  'precipitation',
+  'weather_code',
+  'wind_speed_10m',
+  'wind_direction_10m',
+];
+
+const HOURLY_BASE_FIELDS = [
+  ...HOURLY_TIMELINE_FIELDS,
+  'dew_point_2m',
   'wind_gusts_10m',
   'surface_pressure',
   'cloud_cover',
 ];
 
-const DAILY_BASE_FIELDS = [
+const DAILY_BATCH_FIELDS = [
   'temperature_2m_max',
   'temperature_2m_min',
   'precipitation_sum',
-  'weather_code',
   'sunrise',
   'sunset',
 ];
+
+const DAILY_BASE_FIELDS = [...DAILY_BATCH_FIELDS, 'weather_code'];
 
 export interface OpenMeteoLocationPayload {
   latitude: number;
@@ -109,7 +114,7 @@ export interface OpenMeteoLocationPayload {
   };
 }
 
-export interface OpenMeteoAirQualityPayload {
+interface OpenMeteoAirQualityPayload {
   current?: {
     us_aqi?: number | null;
     pm2_5?: number | null;
@@ -386,6 +391,35 @@ function extractLocationSnapshot(
   return { timezone: loc.timezone ?? 'UTC', current, timeline };
 }
 
+function extractBatchSnapshots<M>(
+  items: M[],
+  locations: OpenMeteoLocationPayload[],
+  aqLocations: (OpenMeteoAirQualityPayload | null)[],
+  opts: { mode: WeatherMode; defaultFrameIndex?: number },
+): {
+  timelineHours: string[];
+  entries: Array<{
+    item: M;
+    extracted: { timezone: string; current: StateCurrentMetrics; timeline: TimelinePoint[] };
+  }>;
+} {
+  const { stride, timelineHours } = resolveTimelineGrid(locations);
+  const entries: Array<{
+    item: M;
+    extracted: { timezone: string; current: StateCurrentMetrics; timeline: TimelinePoint[] };
+  }> = [];
+  for (let idx = 0; idx < items.length; idx++) {
+    const item = items[idx];
+    const loc = locations[idx];
+    if (!item || !loc) continue;
+    entries.push({
+      item,
+      extracted: extractLocationSnapshot(loc, aqLocations[idx] ?? null, stride, opts),
+    });
+  }
+  return { timelineHours, entries };
+}
+
 export function buildBatchDataset(
   locations: OpenMeteoLocationPayload[],
   aqLocations: (OpenMeteoAirQualityPayload | null)[],
@@ -400,15 +434,9 @@ export function buildBatchDataset(
     defaultFrameIndex?: number;
   },
 ): WeatherDatasetResponse {
-  const { stride, timelineHours } = resolveTimelineGrid(locations);
+  const { timelineHours, entries } = extractBatchSnapshots(statesList, locations, aqLocations, opts);
   const states: Record<string, StateWeatherSnapshot> = {};
-
-  for (let idx = 0; idx < statesList.length; idx++) {
-    const meta = statesList[idx];
-    const loc = locations[idx];
-    if (!meta || !loc) continue;
-
-    const extracted = extractLocationSnapshot(loc, aqLocations[idx] ?? null, stride, opts);
+  for (const { item: meta, extracted } of entries) {
     states[meta.code] = {
       code: meta.code,
       name: meta.name,
@@ -445,24 +473,7 @@ export function buildCityBatchDataset(
     defaultFrameIndex?: number;
   },
 ): StateCitiesWeatherResponse {
-  const { stride, timelineHours } = resolveTimelineGrid(locations);
-  const cities: CityWeatherSnapshot[] = [];
-
-  for (let idx = 0; idx < citiesList.length; idx++) {
-    const city = citiesList[idx];
-    const loc = locations[idx];
-    if (!city || !loc) continue;
-
-    const extracted = extractLocationSnapshot(loc, aqLocations[idx] ?? null, stride, opts);
-    cities.push({
-      rank: city.rank,
-      name: city.name,
-      population: city.population,
-      lat: city.lat,
-      lon: city.lon,
-      ...extracted,
-    });
-  }
+  const { timelineHours, entries } = extractBatchSnapshots(citiesList, locations, aqLocations, opts);
 
   return {
     mode: opts.mode,
@@ -473,7 +484,14 @@ export function buildCityBatchDataset(
     startDate: opts.startDate,
     endDate: opts.endDate,
     timelineHours,
-    cities,
+    cities: entries.map(({ item: city, extracted }) => ({
+      rank: city.rank,
+      name: city.name,
+      population: city.population,
+      lat: city.lat,
+      lon: city.lon,
+      ...extracted,
+    })),
   };
 }
 
@@ -588,10 +606,10 @@ async function fetchBatchedWeatherAndAq(
     endDate: opts.endDate,
     hourlyFields: isHistorical
       ? HOURLY_BASE_FIELDS
-      : [...HOURLY_BASE_FIELDS, 'precipitation_probability'],
+      : [...HOURLY_TIMELINE_FIELDS, 'precipitation_probability'],
     dailyFields: isHistorical
-      ? [...DAILY_BASE_FIELDS, 'wind_speed_10m_max', 'wind_direction_10m_dominant']
-      : [...DAILY_BASE_FIELDS, 'precipitation_probability_max', 'uv_index_max'],
+      ? DAILY_BATCH_FIELDS
+      : [...DAILY_BATCH_FIELDS, 'precipitation_probability_max', 'uv_index_max'],
     forecastDays: 3,
     weatherTimeoutMs: isHistorical ? 25_000 : 18_000,
     aqTimeoutMs: isHistorical ? 15_000 : 8_000,
