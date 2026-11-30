@@ -13,7 +13,7 @@ import {
   Settings,
   Sun,
 } from './Icons';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { HISTORICAL_PRESETS } from '../../shared/presets';
 import type {
   ColormapId,
@@ -63,6 +63,47 @@ interface TopBarProps {
   isCached?: boolean;
   timeZoneMode?: TimeZoneMode;
   onTimeZoneModeChange?: (tz: TimeZoneMode) => void;
+}
+
+function SegmentedSetting({
+  label,
+  fontClass = 'font-medium',
+  options,
+}: {
+  label: string;
+  fontClass?: string;
+  options: Array<{
+    key: string;
+    active: boolean;
+    onClick: () => void;
+    content: ReactNode;
+    activeClass?: string;
+  }>;
+}) {
+  return (
+    <div>
+      <div className="mb-1.5 text-[10px] font-semibold tracking-wider text-slate-400 uppercase">
+        {label}
+      </div>
+      <div className={`grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-0.5 text-xs ${fontClass} dark:bg-slate-800`}>
+        {options.map((opt) => (
+          <button
+            key={opt.key}
+            type="button"
+            onClick={opt.onClick}
+            aria-pressed={opt.active}
+            className={`flex items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 transition ${
+              opt.active
+                ? opt.activeClass ?? 'bg-white text-slate-900 shadow-xs dark:bg-slate-700 dark:text-white'
+                : 'text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200'
+            }`}
+          >
+            {opt.content}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
 }
 
 export function TopBar({
@@ -117,19 +158,15 @@ export function TopBar({
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault();
-        setDateMenuOpen(false);
-        setSettingsOpen(false);
-        setSearchOpen(true);
-        requestAnimationFrame(() => searchInputRef.current?.focus());
-      } else if (e.key === '/' && !isEditableTarget(e.target)) {
-        e.preventDefault();
-        setDateMenuOpen(false);
-        setSettingsOpen(false);
-        setSearchOpen(true);
-        requestAnimationFrame(() => searchInputRef.current?.focus());
-      }
+      const openSearch =
+        ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') ||
+        (e.key === '/' && !isEditableTarget(e.target));
+      if (!openSearch) return;
+      e.preventDefault();
+      setDateMenuOpen(false);
+      setSettingsOpen(false);
+      setSearchOpen(true);
+      requestAnimationFrame(() => searchInputRef.current?.focus());
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -445,108 +482,67 @@ export function TopBar({
                 className="absolute top-11 right-0 z-50 w-72 max-h-[calc(100vh-5.5rem)] overflow-y-auto rounded-2xl border border-slate-200/90 bg-white/95 p-3 shadow-xl backdrop-blur-lg dark:border-slate-700/80 dark:bg-slate-900/95"
               >
                 <div className="space-y-2.5">
-                  <div>
-                    <div className="mb-1.5 text-[10px] font-semibold tracking-wider text-slate-400 uppercase">
-                      Units
-                    </div>
-                    <div className="grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-0.5 text-xs font-semibold dark:bg-slate-800">
-                      <button
-                        type="button"
-                        onClick={() => onUnitChange('F')}
-                        aria-pressed={unit === 'F'}
-                        className={`rounded-lg px-2 py-1.5 transition ${
-                          unit === 'F'
-                            ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-700 dark:text-white'
-                            : 'text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200'
-                        }`}
-                      >
-                        °F • Imperial
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onUnitChange('C')}
-                        aria-pressed={unit === 'C'}
-                        className={`rounded-lg px-2 py-1.5 transition ${
-                          unit === 'C'
-                            ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-700 dark:text-white'
-                            : 'text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200'
-                        }`}
-                      >
-                        °C • Metric
-                      </button>
-                    </div>
-                  </div>
+                  <SegmentedSetting
+                    label="Units"
+                    fontClass="font-semibold"
+                    options={[
+                      { key: 'F', active: unit === 'F', onClick: () => onUnitChange('F'), content: '°F • Imperial' },
+                      { key: 'C', active: unit === 'C', onClick: () => onUnitChange('C'), content: '°C • Metric' },
+                    ]}
+                  />
 
-                  <div>
-                    <div className="mb-1.5 text-[10px] font-semibold tracking-wider text-slate-400 uppercase">
-                      Appearance
-                    </div>
-                    <div className="grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-0.5 text-xs font-medium dark:bg-slate-800">
-                      <button
-                        type="button"
-                        onClick={() => {
+                  <SegmentedSetting
+                    label="Appearance"
+                    options={[
+                      {
+                        key: 'light',
+                        active: theme === 'light',
+                        onClick: () => {
                           if (theme !== 'light') onThemeToggle();
-                        }}
-                        aria-pressed={theme === 'light'}
-                        className={`flex items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 transition ${
-                          theme === 'light'
-                            ? 'bg-white text-slate-900 shadow-xs'
-                            : 'text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200'
-                        }`}
-                      >
-                        <Sun size={13} className={theme === 'light' ? 'text-amber-500' : ''} />
-                        <span>Light</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
+                        },
+                        activeClass: 'bg-white text-slate-900 shadow-xs',
+                        content: (
+                          <>
+                            <Sun size={13} className={theme === 'light' ? 'text-amber-500' : ''} />
+                            <span>Light</span>
+                          </>
+                        ),
+                      },
+                      {
+                        key: 'dark',
+                        active: theme === 'dark',
+                        onClick: () => {
                           if (theme !== 'dark') onThemeToggle();
-                        }}
-                        aria-pressed={theme === 'dark'}
-                        className={`flex items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 transition ${
-                          theme === 'dark'
-                            ? 'bg-slate-700 text-white shadow-xs'
-                            : 'text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200'
-                        }`}
-                      >
-                        <Moon size={13} />
-                        <span>Dark</span>
-                      </button>
-                    </div>
-                  </div>
+                        },
+                        activeClass: 'bg-slate-700 text-white shadow-xs',
+                        content: (
+                          <>
+                            <Moon size={13} />
+                            <span>Dark</span>
+                          </>
+                        ),
+                      },
+                    ]}
+                  />
 
                   {onTimeZoneModeChange && (
-                    <div>
-                      <div className="mb-1.5 text-[10px] font-semibold tracking-wider text-slate-400 uppercase">
-                        Time Zone
-                      </div>
-                      <div className="grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-0.5 text-xs font-medium dark:bg-slate-800">
-                        <button
-                          type="button"
-                          onClick={() => onTimeZoneModeChange('local')}
-                          aria-pressed={timeZoneMode === 'local'}
-                          className={`rounded-lg px-2 py-1.5 transition ${
-                            timeZoneMode === 'local'
-                              ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-700 dark:text-white'
-                              : 'text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200'
-                          }`}
-                        >
-                          {localTzAbbr ? `Local (${localTzAbbr})` : 'Local'}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => onTimeZoneModeChange('utc')}
-                          aria-pressed={timeZoneMode === 'utc'}
-                          className={`rounded-lg px-2 py-1.5 transition ${
-                            timeZoneMode === 'utc'
-                              ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-700 dark:text-white'
-                              : 'text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200'
-                          }`}
-                        >
-                          UTC
-                        </button>
-                      </div>
-                    </div>
+                    <SegmentedSetting
+                      label="Time Zone"
+                      options={[
+                        {
+                          key: 'local',
+                          active: timeZoneMode === 'local',
+                          onClick: () => onTimeZoneModeChange('local'),
+                          content: localTzAbbr ? `Local (${localTzAbbr})` : 'Local',
+                        },
+                        {
+                          key: 'utc',
+                          active: timeZoneMode === 'utc',
+                          onClick: () => onTimeZoneModeChange('utc'),
+                          content: 'UTC',
+                        },
+                      ]}
+                    />
                   )}
 
                   {onColormapChange && (

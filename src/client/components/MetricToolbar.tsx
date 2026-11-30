@@ -1,5 +1,5 @@
 import { AlertTriangle, Check, ChevronDown, CloudRain, Radar, Wind } from './Icons';
-import { useMemo, useRef, useState } from 'react';
+import { type ReactNode, useMemo, useRef, useState } from 'react';
 import type {
   ColormapId,
   MetricLayer,
@@ -78,89 +78,104 @@ export function MetricToolbar({
   const metricLabel = getMetricDisplayLabel(metric, precipView, mode);
   const unitLabel = getMetricUnitLabel(metric, unit, precipView);
   const visiblePrecipOptions = PRECIP_VIEW_OPTIONS.filter((opt) => !opt.liveOnly || mode === 'live');
+  const overlayButtons: Array<{
+    key: string;
+    label: string;
+    active: boolean;
+    onClick: () => void;
+    activeClass: string;
+    icon: ReactNode;
+    title?: string;
+    badge?: ReactNode;
+  }> = [
+    {
+      key: 'radar',
+      label: 'Doppler Radar',
+      active: showRadar,
+      onClick: onToggleRadar,
+      activeClass: 'bg-sky-600 text-white shadow-xs dark:bg-sky-500 dark:text-slate-950',
+      icon: (
+        <Radar
+          size={14}
+          className={showRadar ? 'shrink-0 animate-spin' : 'shrink-0'}
+          style={{ animationDuration: '4s' }}
+        />
+      ),
+    },
+    {
+      key: 'wind',
+      label: 'Wind Flow',
+      active: showWind,
+      onClick: onToggleWind,
+      activeClass: 'bg-teal-600 text-white shadow-xs dark:bg-teal-500 dark:text-slate-950',
+      icon: <Wind size={14} className="shrink-0" />,
+    },
+    ...(onToggleWeatherFx
+      ? [
+          {
+            key: 'fx',
+            label: 'Weather FX',
+            active: showWeatherFx,
+            onClick: onToggleWeatherFx,
+            title: 'Toggle animated Weather FX on map (A)',
+            activeClass: 'bg-indigo-600 text-white shadow-xs dark:bg-indigo-500 dark:text-slate-950',
+            icon: <CloudRain size={14} className="shrink-0" />,
+            badge:
+              showWeatherFx && fxShowcase ? (
+                <span
+                  aria-hidden="true"
+                  className="ml-auto h-1.5 w-1.5 rounded-full bg-amber-300 dark:bg-slate-950"
+                />
+              ) : undefined,
+          },
+        ]
+      : []),
+    ...(mode === 'live'
+      ? [
+          {
+            key: 'alerts',
+            label: 'Alerts',
+            active: showAlertPolygons,
+            onClick: onToggleAlertPolygons,
+            activeClass: 'bg-rose-600 text-white shadow-xs',
+            icon: <AlertTriangle size={14} className="shrink-0" />,
+            badge: (
+              <span
+                className={`ml-auto rounded-md px-1.5 py-0.5 tabular-nums text-[10px] font-semibold ${
+                  showAlertPolygons
+                    ? 'bg-white/20 text-white'
+                    : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400'
+                }`}
+              >
+                {alertsCount}
+              </span>
+            ),
+          },
+        ]
+      : []),
+  ];
 
   return (
     <div className="no-print pointer-events-none fixed bottom-24 left-3 z-20 flex w-[220px] flex-col items-start gap-1.5 xl:bottom-3">
       <div className="pointer-events-auto flex w-44 flex-col gap-1 rounded-2xl border border-slate-200/80 bg-white/85 p-1.5 shadow-sm backdrop-blur-md dark:border-slate-700/60 dark:bg-slate-900/85">
-        <button
-          type="button"
-          onClick={onToggleRadar}
-          aria-pressed={showRadar}
-          className={`flex w-full items-center gap-2 rounded-xl px-2.5 py-1.5 text-xs font-medium transition ${
-            showRadar
-              ? 'bg-sky-600 text-white shadow-xs dark:bg-sky-500 dark:text-slate-950'
-              : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'
-          }`}
-        >
-          <Radar
-            size={14}
-            className={showRadar ? 'shrink-0 animate-spin' : 'shrink-0'}
-            style={{ animationDuration: '4s' }}
-          />
-          <span>Doppler Radar</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={onToggleWind}
-          aria-pressed={showWind}
-          className={`flex w-full items-center gap-2 rounded-xl px-2.5 py-1.5 text-xs font-medium transition ${
-            showWind
-              ? 'bg-teal-600 text-white shadow-xs dark:bg-teal-500 dark:text-slate-950'
-              : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'
-          }`}
-        >
-          <Wind size={14} className="shrink-0" />
-          <span>Wind Flow</span>
-        </button>
-
-        {onToggleWeatherFx && (
+        {overlayButtons.map((btn) => (
           <button
+            key={btn.key}
             type="button"
-            onClick={onToggleWeatherFx}
-            aria-pressed={showWeatherFx}
-            title="Toggle animated Weather FX on map (A)"
+            onClick={btn.onClick}
+            aria-pressed={btn.active}
+            title={btn.title}
             className={`flex w-full items-center gap-2 rounded-xl px-2.5 py-1.5 text-xs font-medium transition ${
-              showWeatherFx
-                ? 'bg-indigo-600 text-white shadow-xs dark:bg-indigo-500 dark:text-slate-950'
+              btn.active
+                ? btn.activeClass
                 : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'
             }`}
           >
-            <CloudRain size={14} className="shrink-0" />
-            <span>Weather FX</span>
-            {showWeatherFx && fxShowcase && (
-              <span
-                aria-hidden="true"
-                className="ml-auto h-1.5 w-1.5 rounded-full bg-amber-300 dark:bg-slate-950"
-              />
-            )}
+            {btn.icon}
+            <span>{btn.label}</span>
+            {btn.badge}
           </button>
-        )}
-
-        {mode === 'live' && (
-          <button
-            type="button"
-            onClick={onToggleAlertPolygons}
-            aria-pressed={showAlertPolygons}
-            className={`flex w-full items-center gap-2 rounded-xl px-2.5 py-1.5 text-xs font-medium transition ${
-              showAlertPolygons
-                ? 'bg-rose-600 text-white shadow-xs'
-                : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'
-            }`}
-          >
-            <AlertTriangle size={14} className="shrink-0" />
-            <span>Alerts</span>
-            <span
-              className={`ml-auto rounded-md px-1.5 py-0.5 tabular-nums text-[10px] font-semibold ${
-                showAlertPolygons
-                  ? 'bg-white/20 text-white'
-                  : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400'
-              }`}
-            >
-              {alertsCount}
-            </span>
-          </button>
-        )}
+        ))}
       </div>
 
       <div

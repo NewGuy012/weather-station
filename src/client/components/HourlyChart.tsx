@@ -8,6 +8,7 @@ import {
   formatTemp,
 } from '../../shared/units';
 import { getWmoInfo } from '../../shared/wmoCodes';
+import { formatHourShort } from '../utils/time';
 import { CloudRain } from './Icons';
 
 interface HourlyChartProps {
@@ -16,15 +17,6 @@ interface HourlyChartProps {
   maxPoints?: number;
   activeIndex?: number | null;
   emphasizePrecip?: boolean;
-}
-
-function formatHourLabel(iso: string): string {
-  const hourPart = iso.slice(11, 13);
-  const h = Number(hourPart);
-  if (Number.isNaN(h)) return iso.slice(11, 16);
-  if (h === 0) return '12a';
-  if (h === 12) return '12p';
-  return h > 12 ? `${h - 12}p` : `${h}a`;
 }
 
 function precipBarClass(point: HourlyPoint, isHovered: boolean): string {
@@ -153,7 +145,7 @@ export function HourlyChart({
         {active ? (
           <span className="flex items-center gap-1.5 tabular-nums font-medium">
             <span className="text-sky-600 dark:text-sky-400">
-              {active.point.time.slice(5, 10)} {formatHourLabel(active.point.time)} •{' '}
+              {active.point.time.slice(5, 10)} {formatHourShort(active.point.time)} •{' '}
               {formatTemp(active.point.temperatureF, unit, true)}
             </span>
             {(active.point.precipitationMm >= 0.05 || activeProbLabel) && (
@@ -307,7 +299,7 @@ export function HourlyChart({
               textAnchor="middle"
               className="fill-slate-400 text-[9px] tabular-nums"
             >
-              {formatHourLabel(c.point.time)}
+              {formatHourShort(c.point.time)}
             </text>
           );
         })}

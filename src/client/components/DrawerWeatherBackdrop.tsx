@@ -54,9 +54,6 @@ const SNOW_FLAKES = [
   { x: 274, y: 19, delay: '1.4s', r: 1.9 },
 ];
 
-/**
- * Lightweight ambient sky backdrop inside the StateDrawer hero readout card.
- */
 export function DrawerWeatherBackdrop({ phenomenon }: DrawerWeatherBackdropProps) {
   const tintClass = BACKDROP_TINTS[phenomenon];
   const isStorm = phenomenon === 'thunderstorm' || phenomenon === 'hail';
@@ -70,7 +67,6 @@ export function DrawerWeatherBackdrop({ phenomenon }: DrawerWeatherBackdropProps
   return (
     <div
       aria-hidden="true"
-      data-phenomenon={phenomenon}
       className={`pointer-events-none absolute inset-0 overflow-hidden bg-gradient-to-br ${tintClass}`}
     >
       <svg

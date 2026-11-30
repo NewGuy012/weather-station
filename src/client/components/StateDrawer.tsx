@@ -40,12 +40,14 @@ import {
   uvCategory,
 } from '../../shared/units';
 import { getWmoInfo } from '../../shared/wmoCodes';
-import { classifySnapshotPhenomenon } from '../../shared/weatherPhenomena';
+import { type WeatherPhenomenon, classifySnapshotPhenomenon } from '../../shared/weatherPhenomena';
 import {
   extractMetricValue,
   formatMetricMapValue,
+  inferTimelineStrideHours,
   resolveStateSlice,
 } from '../utils/scales';
+import { formatHourShort } from '../utils/time';
 import { DrawerWeatherBackdrop } from './DrawerWeatherBackdrop';
 import { HourlyChart } from './HourlyChart';
 import { WeatherIcon } from './WeatherIcon';
@@ -78,18 +80,67 @@ interface StateDrawerProps {
   citiesError?: string | null;
 }
 
-function formatHourShort(iso: string): string {
-  const h = Number(iso.slice(11, 13));
-  if (Number.isNaN(h)) return iso.slice(11, 16);
-  if (h === 0) return '12a';
-  if (h === 12) return '12p';
-  return h > 12 ? `${h - 12}p` : `${h}a`;
-}
-
 function formatPopulation(pop: number): string {
   if (pop >= 1_000_000) return `${(pop / 1_000_000).toFixed(2)}M`;
   if (pop >= 10_000) return `${Math.round(pop / 1_000)}k`;
   return `${(pop / 1_000).toFixed(1)}k`;
+}
+
+const PHASE_BY_PHENOMENON: Partial<Record<WeatherPhenomenon, string>> = {
+  thunderstorm: 'Storm',
+  hail: 'Storm',
+  cyclone: 'Storm',
+  'freezing-rain': 'Freezing Rain',
+  snow: 'Snow',
+  blizzard: 'Snow',
+  rain: 'Rain',
+  drizzle: 'Drizzle',
+};
+
+function StatTile({
+  icon,
+  label,
+  value,
+  sub,
+}: {
+  icon?: ReactNode;
+  label: string;
+  value: ReactNode;
+  sub: ReactNode;
+}) {
+  return (
+    <div className="rounded-xl border border-slate-200/80 px-2.5 py-1.5 dark:border-slate-800">
+      <div className="flex items-center gap-1.5 text-[11px] text-slate-400">
+        {icon}
+        <span>{label}</span>
+      </div>
+      <div className="mt-0.5 tabular-nums text-[13px] font-semibold">{value}</div>
+      <div className="text-[11px] text-slate-400 tabular-nums">{sub}</div>
+    </div>
+  );
+}
+
+function renderDayPrecip(
+  mode: WeatherMode,
+  precipSumMm: number,
+  unit: TempUnit,
+  dayProb: string | null,
+  hasDayPrecip: boolean,
+  hasDayProb: boolean,
+): ReactNode {
+  if (mode !== 'live') return hasDayPrecip ? formatPrecipCompact(precipSumMm, unit) : '—';
+  if (hasDayProb && hasDayPrecip) {
+    return (
+      <span className="inline-flex items-baseline gap-1">
+        <span>{dayProb}</span>
+        <span className="text-[9px] font-medium text-blue-500/80 dark:text-sky-300/75">
+          {formatPrecipCompact(precipSumMm, unit)}
+        </span>
+      </span>
+    );
+  }
+  if (hasDayProb) return dayProb;
+  return hasDayPrecip ? formatPrecipCompact(precipSumMm, unit) : '—';
 }
 
 type SectionAccent = 'emerald' | 'sky' | 'rose';
@@ -292,19 +343,15 @@ export function StateDrawer({
 
   const matchedHourlyIdx = useMemo(() => {
     const hourly = activeDetail?.hourly;
-    if (!hourly?.length) return null;
-    if (!useTimeline) return null;
+    if (!hourly?.length || !useTimeline) return null;
     if (mode === 'historical') {
       const denom = Math.max(1, (timelineTotal || snapshot.timeline.length) - 1);
       return Math.min(hourly.length - 1, Math.max(0, Math.round((timelineIndex / denom) * (hourly.length - 1))));
     }
-    const tl = snapshot.timeline;
-    let stride = 1;
-    if (tl.length >= 2) {
-      const diffH = Math.round((Date.parse(tl[1]!.time) - Date.parse(tl[0]!.time)) / 3_600_000);
-      if (Number.isFinite(diffH) && diffH > 0) stride = Math.min(6, diffH);
-    }
-    return Math.min(hourly.length - 1, Math.max(0, timelineIndex * stride));
+    return Math.min(
+      hourly.length - 1,
+      Math.max(0, timelineIndex * inferTimelineStrideHours(snapshot.timeline)),
+    );
   }, [activeDetail?.hourly, useTimeline, mode, timelineIndex, timelineTotal, snapshot.timeline]);
 
   const matchedHour =
@@ -317,31 +364,18 @@ export function StateDrawer({
   const current = matchedHour
     ? {
         ...baseCurrent,
-        temperatureF: matchedHour.temperatureF,
-        apparentTemperatureF: matchedHour.apparentTemperatureF,
-        humidity: matchedHour.humidity,
-        dewPointF: matchedHour.dewPointF,
-        precipitationMm: matchedHour.precipitationMm,
+        ...matchedHour,
         precipitationProb: matchedHour.precipitationProb ?? baseCurrent.precipitationProb,
-        windSpeedMph: matchedHour.windSpeedMph,
         windGustMph: matchedHour.windGustMph ?? baseCurrent.windGustMph,
-        windDirectionDeg: matchedHour.windDirectionDeg,
         pressureHpa: matchedHour.pressureHpa ?? baseCurrent.pressureHpa,
         cloudCoverPct: matchedHour.cloudCoverPct ?? baseCurrent.cloudCoverPct,
-        weatherCode: matchedHour.weatherCode,
         uvIndex: matchedHour.uvIndex ?? baseCurrent.uvIndex,
       }
     : useStateSliceFallback
       ? {
           ...baseCurrent,
-          temperatureF: activeSlice.temperatureF,
-          apparentTemperatureF: activeSlice.apparentTemperatureF,
-          humidity: activeSlice.humidity,
-          precipitationMm: activeSlice.precipitationMm,
+          ...activeSlice,
           precipitationProb: activeSlice.precipitationProb ?? baseCurrent.precipitationProb,
-          windSpeedMph: activeSlice.windSpeedMph,
-          windDirectionDeg: activeSlice.windDirectionDeg,
-          weatherCode: activeSlice.weatherCode,
         }
       : baseCurrent;
 
@@ -364,15 +398,7 @@ export function StateDrawer({
     onToggleDetailedStateMode?.();
   };
 
-  const totalPrecipMm = useMemo(() => {
-    if (daily.length > 0) {
-      if (mode === 'live') return Math.max(0, daily[0]!.precipitationSumMm);
-      return Number(
-        daily.reduce((sum, d) => sum + Math.max(0, d.precipitationSumMm), 0).toFixed(2),
-      );
-    }
-    return Math.max(0, baseCurrent.precipitationTotalMm ?? activeSlice.precipitationTotalMm);
-  }, [daily, mode, baseCurrent.precipitationTotalMm, activeSlice.precipitationTotalMm]);
+  const totalPrecipMm = Math.max(0, baseCurrent.precipitationTotalMm ?? activeSlice.precipitationTotalMm);
 
   const precipOutlook = useMemo(() => {
     const hourly = activeDetail?.hourly ?? [];
@@ -437,27 +463,15 @@ export function StateDrawer({
     (current.precipitationProb ?? 0) >= 25 ||
     totalPrecipMm >= 0.05;
 
-  const precipPhaseLabel = (() => {
-    switch (heroPhenomenon.phenomenon) {
-      case 'thunderstorm':
-      case 'hail':
-      case 'cyclone':
-        return 'Storm';
-      case 'freezing-rain':
-        return 'Freezing Rain';
-      case 'snow':
-      case 'blizzard':
-        return 'Snow';
-      case 'rain':
-        return 'Rain';
-      case 'drizzle':
-        return 'Drizzle';
-      default:
-        if ((current.precipitationProb ?? 0) >= 30) return 'Likely';
-        if (totalPrecipMm >= 0.05) return mode === 'historical' ? 'Wet Window' : 'Wet Today';
-        return 'Dry';
-    }
-  })();
+  const precipPhaseLabel =
+    PHASE_BY_PHENOMENON[heroPhenomenon.phenomenon] ??
+    ((current.precipitationProb ?? 0) >= 30
+      ? 'Likely'
+      : totalPrecipMm >= 0.05
+        ? mode === 'historical'
+          ? 'Wet Window'
+          : 'Wet Today'
+        : 'Dry');
 
   const heroPrecipCallout = (() => {
     if (current.precipitationMm >= 0.05) {
@@ -566,10 +580,7 @@ export function StateDrawer({
                 </option>
               ))}
             </select>
-            <ChevronDown
-              size={12}
-              className="pointer-events-none absolute right-2 text-slate-400 dark:text-slate-400"
-            />
+            <ChevronDown size={12} className="pointer-events-none absolute right-2 text-slate-400" />
           </div>
 
           {activeDetail && (
@@ -693,25 +704,13 @@ export function StateDrawer({
                           : 'text-slate-300 dark:text-slate-600'
                       }`}
                     >
-                      {mode === 'live' ? (
-                        hasDayProb && hasDayPrecip ? (
-                          <span className="inline-flex items-baseline gap-1">
-                            <span>{dayProb}</span>
-                            <span className="text-[9px] font-medium text-blue-500/80 dark:text-sky-300/75">
-                              {formatPrecipCompact(d.precipitationSumMm, unit)}
-                            </span>
-                          </span>
-                        ) : hasDayProb ? (
-                          dayProb
-                        ) : hasDayPrecip ? (
-                          formatPrecipCompact(d.precipitationSumMm, unit)
-                        ) : (
-                          '—'
-                        )
-                      ) : hasDayPrecip ? (
-                        formatPrecipCompact(d.precipitationSumMm, unit)
-                      ) : (
-                        '—'
+                      {renderDayPrecip(
+                        mode,
+                        d.precipitationSumMm,
+                        unit,
+                        dayProb,
+                        hasDayPrecip,
+                        hasDayProb,
                       )}
                     </span>
                     <span className="text-right tabular-nums text-[11px] text-slate-400">
@@ -792,73 +791,65 @@ export function StateDrawer({
             </div>
           </div>
 
-          <div className="rounded-xl border border-slate-200/80 px-2.5 py-1.5 dark:border-slate-800">
-            <div className="flex items-center gap-1.5 text-[11px] text-slate-400">
-              <Wind size={12} />
-              <span>Wind</span>
-            </div>
-            <div className="mt-0.5 flex items-center gap-1.5 tabular-nums text-[13px] font-semibold">
-              <ArrowUpRight
-                size={13}
-                style={{ transform: `rotate(${(current.windDirectionDeg + 180) % 360}deg)` }}
-                className="text-sky-500"
-              />
-              <span>
-                {formatWind(current.windSpeedMph, unit)} {degToCompass(current.windDirectionDeg)}
-              </span>
-            </div>
-            <div className="text-[11px] text-slate-400 tabular-nums">
-              {current.windGustMph !== null
-                ? `Gusts ${formatWind(current.windGustMph, unit)}`
-                : 'Steady flow'}
-            </div>
-          </div>
-
-          <div className="rounded-xl border border-slate-200/80 px-2.5 py-1.5 dark:border-slate-800">
-            <div className="flex items-center gap-1.5 text-[11px] text-slate-400">
-              <Droplets size={12} />
-              <span>Humidity</span>
-            </div>
-            <div className="mt-0.5 tabular-nums text-[13px] font-semibold">
-              {Math.round(current.humidity)}%
-            </div>
-            <div className="text-[11px] text-slate-400 tabular-nums">
-              Dew pt {formatTemp(current.dewPointF, unit, true)}
-            </div>
-          </div>
-
-          <div className="rounded-xl border border-slate-200/80 px-2.5 py-1.5 dark:border-slate-800">
-            <div className="flex items-center gap-1.5 text-[11px] text-slate-400">
-              <Gauge size={12} />
-              <span>Pressure & Clouds</span>
-            </div>
-            <div className="mt-0.5 tabular-nums text-[13px] font-semibold">
-              {current.pressureHpa !== null ? `${Math.round(current.pressureHpa)} hPa` : '—'}
-            </div>
-            <div className="text-[11px] text-slate-400 tabular-nums">
-              {current.cloudCoverPct !== null
-                ? `Cloud cover ${Math.round(current.cloudCoverPct)}%`
-                : 'Surface pressure'}
-            </div>
-          </div>
-
-          <div className="rounded-xl border border-slate-200/80 px-2.5 py-1.5 dark:border-slate-800">
-            <div className="text-[11px] text-slate-400">AQI & UV</div>
-            <div className="mt-0.5 flex items-center gap-1.5 text-[13px] font-semibold tabular-nums">
-              <span>{current.usAqi !== null ? `${Math.round(current.usAqi)} AQI` : 'N/A'}</span>
-              {current.usAqi !== null && (
-                <span
-                  className="rounded px-1.5 py-0.5 text-[10px] font-semibold text-white"
-                  style={{ backgroundColor: aqiInfo.color }}
-                >
-                  {aqiInfo.label}
+          <StatTile
+            icon={<Wind size={12} />}
+            label="Wind"
+            value={
+              <span className="flex items-center gap-1.5">
+                <ArrowUpRight
+                  size={13}
+                  style={{ transform: `rotate(${(current.windDirectionDeg + 180) % 360}deg)` }}
+                  className="text-sky-500"
+                />
+                <span>
+                  {formatWind(current.windSpeedMph, unit)} {degToCompass(current.windDirectionDeg)}
                 </span>
-              )}
-            </div>
-            <div className="text-[11px] text-slate-400 tabular-nums">
-              UV {current.uvIndex !== null ? `${current.uvIndex.toFixed(1)} (${uvCategory(current.uvIndex)})` : 'N/A'}
-            </div>
-          </div>
+              </span>
+            }
+            sub={
+              current.windGustMph !== null
+                ? `Gusts ${formatWind(current.windGustMph, unit)}`
+                : 'Steady flow'
+            }
+          />
+
+          <StatTile
+            icon={<Droplets size={12} />}
+            label="Humidity"
+            value={`${Math.round(current.humidity)}%`}
+            sub={`Dew pt ${formatTemp(current.dewPointF, unit, true)}`}
+          />
+
+          <StatTile
+            icon={<Gauge size={12} />}
+            label="Pressure & Clouds"
+            value={current.pressureHpa !== null ? `${Math.round(current.pressureHpa)} hPa` : '—'}
+            sub={
+              current.cloudCoverPct !== null
+                ? `Cloud cover ${Math.round(current.cloudCoverPct)}%`
+                : 'Surface pressure'
+            }
+          />
+
+          <StatTile
+            label="AQI & UV"
+            value={
+              <span className="flex items-center gap-1.5">
+                <span>{current.usAqi !== null ? `${Math.round(current.usAqi)} AQI` : 'N/A'}</span>
+                {current.usAqi !== null && (
+                  <span
+                    className="rounded px-1.5 py-0.5 text-[10px] font-semibold text-white"
+                    style={{ backgroundColor: aqiInfo.color }}
+                  >
+                    {aqiInfo.label}
+                  </span>
+                )}
+              </span>
+            }
+            sub={`UV ${
+              current.uvIndex !== null ? `${current.uvIndex.toFixed(1)} (${uvCategory(current.uvIndex)})` : 'N/A'
+            }`}
+          />
         </div>
 
         {(current.sunrise || current.sunset) && (
@@ -921,11 +912,10 @@ export function StateDrawer({
                   const isCityWet = isPrecipMetric
                     ? rawMetric !== null && rawMetric >= (precipView === 'chance' ? 15 : 0.05)
                     : slice.precipitationMm >= 0.05;
-                  const metricDisplay = isPrecipMetric
-                    ? precipView === 'chance'
-                      ? formatMetricMapValue(metric, rawMetric, unit, precipView)
-                      : formatPrecipCompact(rawMetric ?? 0, unit)
-                    : formatMetricMapValue(metric, rawMetric, unit, precipView);
+                  const metricDisplay =
+                    isPrecipMetric && precipView !== 'chance'
+                      ? formatPrecipCompact(rawMetric ?? 0, unit)
+                      : formatMetricMapValue(metric, rawMetric, unit, precipView);
 
                   return (
                     <button

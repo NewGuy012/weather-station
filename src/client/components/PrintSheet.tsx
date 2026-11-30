@@ -47,13 +47,7 @@ export function PrintSheet({
   const sortedStates = getSortedStates(dataset.states);
   const stateAlerts = detail?.alerts.length ? detail.alerts : alerts;
   const isLive = dataset.mode === 'live';
-  const detailTotalPrecipMm = showState
-    ? detail.daily.length > 0
-      ? isLive
-        ? Math.max(0, detail.daily[0]!.precipitationSumMm)
-        : detail.daily.reduce((sum, d) => sum + Math.max(0, d.precipitationSumMm), 0)
-      : Math.max(0, detail.current.precipitationTotalMm ?? 0)
-    : 0;
+  const detailTotalPrecipMm = showState ? Math.max(0, detail.current.precipitationTotalMm ?? 0) : 0;
 
   return (
     <div className="print-only bg-white p-2 text-slate-900">

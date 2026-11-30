@@ -9,7 +9,6 @@ import {
   SkipForward,
   Sparkles,
 } from './Icons';
-import { useState } from 'react';
 import type { RadarFrame, TimeZoneMode, WeatherMode } from '../../shared/types';
 import { formatTimeOnlyLabel, formatTimestampLabel } from '../utils/time';
 
@@ -70,15 +69,8 @@ export function BroadcastDock({
   timeZoneMode = 'local',
   onReturnToLive,
 }: BroadcastDockProps) {
-  const [internalExpanded, setInternalExpanded] = useState(mode === 'historical');
-  const isExpanded = expanded ?? internalExpanded;
-  const handleToggleExpanded = () => {
-    if (onToggleExpanded) {
-      onToggleExpanded();
-    } else {
-      setInternalExpanded((v) => !v);
-    }
-  };
+  const isExpanded = expanded ?? mode === 'historical';
+  const handleToggleExpanded = () => onToggleExpanded?.();
 
   const hasTimeline = timelineHours.length > 1;
   const activeRadarFrame = radarFrames[radarFrameIndex];

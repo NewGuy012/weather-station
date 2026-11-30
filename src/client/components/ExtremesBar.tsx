@@ -88,7 +88,7 @@ export function ExtremesBar({
       };
     }
 
-    if (useTotal && summary.wettestTotal.slice.precipitationTotalMm >= 0.05) {
+    const makeTotalItem = (drySuffix?: string) => {
       const code = summary.wettestTotal.snap.code;
       const mm = summary.wettestTotal.slice.precipitationTotalMm;
       const period = mode === 'historical' ? 'Window total' : 'Today total';
@@ -96,10 +96,14 @@ export function ExtremesBar({
         label: 'Wet',
         code,
         value: formatPrecipCompact(mm, unit),
-        title: `Inspect ${code} (${period}: ${formatPrecip(mm, unit)})`,
+        title: `Inspect ${code} (${period}: ${formatPrecip(mm, unit)}${drySuffix ?? ''})`,
         valueClass: 'text-blue-600 dark:text-blue-400',
         interactive: true,
       };
+    };
+
+    if (useTotal && summary.wettestTotal.slice.precipitationTotalMm >= 0.05) {
+      return makeTotalItem();
     }
 
     if (summary.wettestRate.slice.precipitationMm >= 0.05) {
@@ -120,17 +124,7 @@ export function ExtremesBar({
     }
 
     if (summary.wettestTotal.slice.precipitationTotalMm >= 0.05) {
-      const code = summary.wettestTotal.snap.code;
-      const mm = summary.wettestTotal.slice.precipitationTotalMm;
-      const period = mode === 'historical' ? 'Window total' : 'Today total';
-      return {
-        label: 'Wet',
-        code,
-        value: formatPrecipCompact(mm, unit),
-        title: `Inspect ${code} (${period}: ${formatPrecip(mm, unit)} • Dry at current hour)`,
-        valueClass: 'text-blue-600 dark:text-blue-400',
-        interactive: true,
-      };
+      return makeTotalItem(' • Dry at current hour');
     }
 
     return {
