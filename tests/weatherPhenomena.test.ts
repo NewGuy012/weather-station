@@ -162,7 +162,14 @@ describe('Weather FX & App Smoke Tests', () => {
     );
     expect(collapsedDock).toContain('aria-expanded="false"');
     expect(collapsedDock).toContain('14 FX');
-    expect(collapsedDock).toContain('48h Forecast');
+    expect(collapsedDock).not.toContain('48h Forecast');
+    expect(collapsedDock).not.toContain('Archive Sweep');
+
+    expect(
+      renderToStaticMarkup(
+        createElement(BroadcastDock, { ...BASE_DOCK_PROPS, showWeatherFx: false, showRadar: false }),
+      ),
+    ).toBe('');
 
     const expandedLiveDock = renderToStaticMarkup(
       createElement(BroadcastDock, {
@@ -179,27 +186,29 @@ describe('Weather FX & App Smoke Tests', () => {
           },
         ],
         expanded: true,
-        liveTimestamp: '2026-11-30T20:06:25.123Z',
         timeZoneMode: 'utc',
-        onReturnToLive: () => {},
       }),
     );
-    expect(expandedLiveDock).toContain('Live Observations');
-    expect(expandedLiveDock).toContain('Nov 30, 20:06 UTC');
+    expect(expandedLiveDock).toContain('Weather FX');
+    expect(expandedLiveDock).toContain('NOAA MRMS Radar');
     expect(expandedLiveDock).toContain('20:05 UTC');
+    expect(expandedLiveDock).not.toContain('Live Observations');
+    expect(expandedLiveDock).not.toContain('48h Forecast Sweep');
+    expect(expandedLiveDock).not.toContain('Play weather animation');
 
-    const scrubbedDock = renderToStaticMarkup(
+    const historicalDock = renderToStaticMarkup(
       createElement(BroadcastDock, {
         ...BASE_DOCK_PROPS,
+        mode: 'historical',
+        showWeatherFx: false,
         timelineIndex: 1,
         expanded: true,
-        liveTimestamp: '2026-11-30T20:06:25.123Z',
         timeZoneMode: 'utc',
-        onReturnToLive: () => {},
       }),
     );
-    expect(scrubbedDock).toContain('48h Forecast Sweep');
-    expect(scrubbedDock).toContain('Nov 30, 02:00 UTC');
+    expect(historicalDock).toContain('Archive Sweep');
+    expect(historicalDock).toContain('Nov 30, 02:00 UTC');
+    expect(historicalDock).toContain('Play weather animation');
 
     expect(
       renderToStaticMarkup(

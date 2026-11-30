@@ -20,7 +20,6 @@ import type {
   WeatherMode,
 } from '../shared/types';
 import { classifyStatesPhenomena, hasActiveMapFx } from '../shared/weatherPhenomena';
-import { resolveActiveTimestamp } from './utils/exporters';
 import { isEditableTarget } from './utils/mapViewport';
 import { COLORMAP_BY_ID, getNextColormapId } from './utils/scales';
 import { formatRelativeAge } from './utils/time';
@@ -313,13 +312,13 @@ export function App() {
   }, [loadDataset]);
 
   useEffect(() => {
-    if (!isTimelinePlaying || !dataset?.timelineHours.length) return;
+    if (mode !== 'historical' || !isTimelinePlaying || !dataset?.timelineHours.length) return;
     const total = dataset.timelineHours.length;
     const id = window.setInterval(() => {
       setTimelineIndex((prev) => (prev + 1) % total);
     }, Math.round(520 / timelineSpeed));
     return () => window.clearInterval(id);
-  }, [isTimelinePlaying, dataset, timelineSpeed]);
+  }, [mode, isTimelinePlaying, dataset, timelineSpeed]);
 
   // Bucket historical radar anchor to 6h intervals to avoid refetching on every 1h frame step
   const radarAnchor = useMemo(() => {
@@ -468,7 +467,7 @@ export function App() {
     if (preset) enterHistorical(preset.startDate, preset.endDate, preset);
   };
 
-  const useTimeline = mode === 'historical' || isTimelinePlaying || timelineIndex > 0;
+  const useTimeline = mode === 'historical';
   const activeAlertsByState = mode === 'live' ? alertsData?.byState : undefined;
   const activeDetail = stateDetail?.code === selectedCode ? stateDetail : null;
   const selectedAlerts = selectedCode ? activeAlertsByState?.[selectedCode] ?? [] : [];
@@ -498,9 +497,7 @@ export function App() {
   }, [showWeatherFx, dataset, fxShowcase, statePhenomena, metric]);
 
   const liveDataset = dataset && dataset.mode === 'live' ? dataset : null;
-  const activeLiveTimestamp = liveDataset
-    ? resolveActiveTimestamp(liveDataset, timelineIndex, useTimeline)
-    : undefined;
+  const activeLiveTimestamp = liveDataset?.fetchedAt;
   const liveAge = liveDataset ? formatRelativeAge(liveDataset.fetchedAt, nowMs) : null;
 
   const sourceLabel =
@@ -768,12 +765,7 @@ export function App() {
           activeFxCount={activeFxCount}
           expanded={dockExpanded}
           onToggleExpanded={() => setDockExpanded((v) => !v)}
-          liveTimestamp={liveDataset?.fetchedAt}
           timeZoneMode={timeZoneMode}
-          onReturnToLive={() => {
-            setIsTimelinePlaying(false);
-            setTimelineIndex(0);
-          }}
         />
       )}
 

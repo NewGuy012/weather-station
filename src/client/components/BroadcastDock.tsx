@@ -36,9 +36,7 @@ interface BroadcastDockProps {
   activeFxCount?: number;
   expanded?: boolean;
   onToggleExpanded?: () => void;
-  liveTimestamp?: string;
   timeZoneMode?: TimeZoneMode;
-  onReturnToLive?: () => void;
 }
 
 export function BroadcastDock({
@@ -65,20 +63,13 @@ export function BroadcastDock({
   activeFxCount = 0,
   expanded,
   onToggleExpanded,
-  liveTimestamp,
   timeZoneMode = 'local',
-  onReturnToLive,
 }: BroadcastDockProps) {
   const isExpanded = expanded ?? mode === 'historical';
   const handleToggleExpanded = () => onToggleExpanded?.();
 
-  const hasTimeline = timelineHours.length > 1;
+  const hasTimeline = mode === 'historical' && timelineHours.length > 1;
   const activeRadarFrame = radarFrames[radarFrameIndex];
-  const isShowingLiveCurrent =
-    mode === 'live' && !isTimelinePlaying && timelineIndex === 0 && Boolean(liveTimestamp);
-  const displayedTimelineIso = isShowingLiveCurrent
-    ? liveTimestamp
-    : timelineHours[timelineIndex];
   const radarLabel = activeRadarFrame
     ? activeRadarFrame.timestamp
       ? formatTimeOnlyLabel(activeRadarFrame.timestamp, timeZoneMode)
@@ -95,8 +86,12 @@ export function BroadcastDock({
           type="button"
           onClick={handleToggleExpanded}
           aria-expanded={false}
-          aria-label="Expand forecast, radar, and Weather FX controls"
-          title="Expand playback & Weather FX dock"
+          aria-label={
+            hasTimeline
+              ? 'Expand archive playback, radar, and Weather FX controls'
+              : 'Expand radar and Weather FX controls'
+          }
+          title={hasTimeline ? 'Expand playback & Weather FX dock' : 'Expand radar & Weather FX dock'}
           className="pointer-events-auto flex items-center gap-2 rounded-full border border-slate-200/80 bg-white/90 px-3.5 py-1.5 text-xs font-medium text-slate-700 shadow-lg backdrop-blur-md transition hover:bg-white dark:border-slate-700/60 dark:bg-slate-900/90 dark:text-slate-200 dark:hover:bg-slate-800"
         >
           {showWeatherFx && (
@@ -138,9 +133,7 @@ export function BroadcastDock({
               <span className="tabular-nums text-[11px] text-slate-500 dark:text-slate-400">
                 {showScrubbedTime
                   ? formatTimestampLabel(timelineHours[timelineIndex], timeZoneMode)
-                  : mode === 'historical'
-                    ? 'Archive Sweep'
-                    : '48h Forecast'}
+                  : 'Archive Sweep'}
               </span>
             </>
           )}
@@ -317,27 +310,11 @@ export function BroadcastDock({
 
             <div className="flex flex-1 flex-col gap-0.5">
               <div className="flex items-center justify-between gap-2 text-[11px]">
-                <span className="flex items-center gap-1.5 font-medium text-slate-600 dark:text-slate-300">
-                  <span>
-                    {mode === 'historical'
-                      ? 'Archive Sweep'
-                      : isShowingLiveCurrent
-                        ? 'Live Observations'
-                        : '48h Forecast Sweep'}
-                  </span>
-                  {mode === 'live' && !isShowingLiveCurrent && onReturnToLive && (
-                    <button
-                      type="button"
-                      onClick={onReturnToLive}
-                      title="Return to current live observations"
-                      className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 transition hover:bg-emerald-500/25 dark:text-emerald-300"
-                    >
-                      Live
-                    </button>
-                  )}
+                <span className="font-medium text-slate-600 dark:text-slate-300">
+                  Archive Sweep
                 </span>
                 <span className="tabular-nums font-semibold text-slate-900 dark:text-white">
-                  {formatTimestampLabel(displayedTimelineIso, timeZoneMode)}
+                  {formatTimestampLabel(timelineHours[timelineIndex], timeZoneMode)}
                 </span>
               </div>
               <input
