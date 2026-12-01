@@ -332,7 +332,7 @@ export function StateDrawer({
   onSelectState,
   onPrintState,
   onClose,
-  detailedStateMode = false,
+  detailedStateMode = true,
   onToggleDetailedStateMode,
   citiesWeather = null,
   citiesLoading = false,

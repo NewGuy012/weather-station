@@ -210,25 +210,27 @@ describe('Weather FX & App Smoke Tests', () => {
     expect(historicalDock).toContain('Nov 30, 02:00 UTC');
     expect(historicalDock).toContain('Play weather animation');
 
-    expect(
-      renderToStaticMarkup(
-        createElement(MapCanvas, {
-          states: dataset.states,
-          metric: 'precipitation',
-          unit: 'F',
-          isDark: false,
-          timelineIndex: 30,
-          useTimeline: true,
-          selectedCode: null,
-          onSelectState: () => {},
-          showWeatherFx: true,
-          fxShowcase: true,
-        }),
-      ),
-    ).toContain('ws-anim-vortex');
+    const mapHtml = renderToStaticMarkup(
+      createElement(MapCanvas, {
+        states: dataset.states,
+        metric: 'precipitation',
+        unit: 'F',
+        isDark: false,
+        timelineIndex: 30,
+        useTimeline: true,
+        selectedCode: null,
+        detailedStateMode: true,
+        onSelectState: () => {},
+        showWeatherFx: true,
+        fxShowcase: true,
+      }),
+    );
+    expect(mapHtml).toContain('ws-anim-vortex');
+    expect(mapHtml).not.toContain('Detailed State Mode — Click any state');
 
     const appHtml = renderToStaticMarkup(createElement(App));
     expect(appHtml).toMatch(/aria-pressed="true"[^>]*title="Toggle animated Weather FX on map \(A\)"/);
+    expect(appHtml).not.toContain('Detailed State Mode — Click any state');
     expect(appHtml.indexOf('aria-label="Live mode"')).toBeLessThan(
       appHtml.indexOf('aria-label="Historical mode"'),
     );

@@ -485,7 +485,6 @@ describe('Colormaps, Time, Exporters & UI Smoke Tests', () => {
         onSelectState: () => {},
         onPrintState: () => {},
         onClose: () => {},
-        detailedStateMode: true,
         citiesWeather: caCitiesWeather,
       }),
     );
@@ -509,6 +508,7 @@ describe('Colormaps, Time, Exporters & UI Smoke Tests', () => {
     expect(drawerHtml).not.toContain('hPa');
     expect(drawerHtml).not.toContain('Clouds ');
     expect(drawerHtml).toMatch(/aria-expanded="false"[^>]*title="Expand active alerts"/);
+    expect(drawerHtml).toMatch(/aria-expanded="true"[^>]*title="Collapse top 10 populated cities \(D\)"/);
     expect(drawerHtml).not.toContain('Bay Area');
 
     const wetHourly36 = Array.from({ length: 36 }, (_, idx) => {
