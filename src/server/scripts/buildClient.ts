@@ -14,10 +14,10 @@ ${Object.entries({
   .join('\n')}
 
 /
-  Cache-Control: no-cache
+  Cache-Control: no-store, max-age=0
 
 /index.html
-  Cache-Control: no-cache
+  Cache-Control: no-store, max-age=0
 
 /chunk-*
   Cache-Control: public, max-age=31536000, immutable
