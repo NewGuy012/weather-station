@@ -190,6 +190,9 @@ export function ExtremesBar({
       aria-label="National weather extremes"
       className="no-print pointer-events-auto fixed top-28 left-3 z-20 flex flex-col gap-0.5 rounded-2xl border border-slate-200/80 bg-white/85 p-1.5 text-[11px] shadow-sm backdrop-blur-md sm:min-w-44 md:top-20 dark:border-slate-700/60 dark:bg-slate-900/85"
     >
+      <div className="mb-0.5 border-b border-slate-200/70 px-2 pt-0.5 pb-1 text-[10px] font-semibold tracking-wider text-slate-500 uppercase dark:border-slate-700/60 dark:text-slate-400">
+        State Extremes
+      </div>
       {items.map((item) => {
         const content = (
           <>

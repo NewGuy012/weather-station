@@ -5,7 +5,6 @@ import {
   ChevronUp,
   CloudRain,
   Droplets,
-  Gauge,
   GitCompare,
   MapPinned,
   Plus,
@@ -120,14 +119,16 @@ function ConditionCell({
   label,
   value,
   sub,
+  title,
 }: {
   icon?: ReactNode;
   label: string;
   value: ReactNode;
   sub: ReactNode;
+  title?: string;
 }) {
   return (
-    <div className="min-w-0">
+    <div title={title} className="min-w-0">
       <div className="flex items-center gap-1 text-[11px] text-slate-400">
         {icon}
         <span>{label}</span>
@@ -871,25 +872,6 @@ export function StateDrawer({
         )}
 
         <div className="divide-y divide-slate-200/60 rounded-xl border border-slate-200/60 bg-slate-50/50 dark:divide-slate-800/70 dark:border-slate-800/70 dark:bg-slate-800/30">
-          <div
-            title={precipTooltip || undefined}
-            className="flex items-center justify-between gap-2 px-3 py-2 text-xs tabular-nums"
-          >
-            <div className="flex items-center gap-1.5">
-              <CloudRain
-                size={12}
-                className={isActivelyWet ? 'text-blue-500 dark:text-sky-400' : 'text-slate-400'}
-              />
-              <span className="text-[11px] text-slate-400">Precip</span>
-              <span className="font-semibold text-slate-900 dark:text-slate-100">
-                {formatPrecipRate(current.precipitationMm, unit)}
-              </span>
-            </div>
-            <span className="truncate text-[11px] text-slate-500 dark:text-slate-400">
-              {precipSummaryParts.join(' · ')}
-            </span>
-          </div>
-
           <div className="grid grid-cols-2 gap-x-4 gap-y-2.5 px-3 py-2.5">
             <ConditionCell
               icon={<Wind size={11} />}
@@ -921,14 +903,16 @@ export function StateDrawer({
             />
 
             <ConditionCell
-              icon={<Gauge size={11} />}
-              label="Pressure"
-              value={current.pressureHpa !== null ? `${Math.round(current.pressureHpa)} hPa` : '—'}
-              sub={
-                current.cloudCoverPct !== null
-                  ? `Clouds ${Math.round(current.cloudCoverPct)}%`
-                  : 'Surface'
+              icon={
+                <CloudRain
+                  size={11}
+                  className={isActivelyWet ? 'text-blue-500 dark:text-sky-400' : undefined}
+                />
               }
+              label="Precipitation"
+              value={formatPrecipRate(current.precipitationMm, unit)}
+              sub={precipSummaryParts.join(' · ')}
+              title={precipTooltip || undefined}
             />
 
             <ConditionCell

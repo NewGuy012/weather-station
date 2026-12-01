@@ -1,8 +1,8 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import type { HourlyPoint, TempUnit } from '../../shared/types';
 import {
   fToC,
-  formatPrecipCompact,
+  formatPrecip,
   formatPrecipProb,
   formatPrecipRate,
   formatTemp,
@@ -19,12 +19,173 @@ interface HourlyChartProps {
   emphasizePrecip?: boolean;
 }
 
+interface TempScale {
+  min: number;
+  max: number;
+  gridTicks: number[];
+  labelTicks: number[];
+}
+
+interface PrecipScale {
+  maxMm: number;
+  ticks: { valueMm: number; label: string }[];
+}
+
+interface CoordPoint {
+  x: number;
+  tempY: number;
+  precipH: number;
+  point: HourlyPoint;
+}
+
+const CHART_WIDTH = 360;
+const PLOT_LEFT = 36;
+const PLOT_RIGHT = 350;
+const DATA_LEFT = 42;
+const DATA_RIGHT = 344;
+const DATA_W = DATA_RIGHT - DATA_LEFT;
+const PAD_TOP = 8;
+const PAD_BOTTOM = 20;
+const TEMP_PLOT_H = 60;
+const PRECIP_PLOT_H = 50;
+
+const TEMP_STEPS = [1, 2, 5, 10, 20, 25, 50];
+const PRECIP_IN_TOPS = [0.04, 0.1, 0.2, 0.3, 0.4, 0.5, 0.8, 1.0, 1.5, 2.0, 3.0, 4.0, 5.0];
+const PRECIP_MM_TOPS = [1, 2, 4, 6, 8, 10, 12, 16, 20, 30, 40, 50, 80, 100];
+
+function computeNiceTempScale(values: number[]): TempScale {
+  const rawMin = Math.min(...values);
+  const rawMax = Math.max(...values);
+
+  for (const step of TEMP_STEPS) {
+    let low = Math.floor(rawMin / step) * step;
+    let high = Math.ceil(rawMax / step) * step;
+    let intervals = Math.round((high - low) / step);
+
+    if (intervals === 0) {
+      low -= step;
+      high += step;
+      intervals = 2;
+    } else if (intervals === 1) {
+      if (rawMin - low <= high - rawMax) {
+        low -= step;
+      } else {
+        high += step;
+      }
+      intervals = 2;
+    }
+
+    if (intervals >= 2 && intervals <= 4) {
+      const gridTicks: number[] = [];
+      for (let i = 0; i <= intervals; i++) {
+        gridTicks.push(low + i * step);
+      }
+      const labelTicks =
+        intervals === 4 ? [low, low + step * 2, high] : gridTicks;
+      return { min: low, max: high, gridTicks, labelTicks };
+    }
+  }
+
+  const fallbackStep = Math.max(10, Math.ceil((rawMax - rawMin) / 3));
+  const low = Math.floor(rawMin);
+  const high = low + fallbackStep * 3;
+  const ticks = [low, low + fallbackStep, low + fallbackStep * 2, high];
+  return { min: low, max: high, gridTicks: ticks, labelTicks: ticks };
+}
+
+function formatPrecipTick(val: number, unit: TempUnit): string {
+  if (val === 0) return '0';
+  if (unit === 'C') {
+    return Number.isInteger(val) ? `${val}` : val.toFixed(1);
+  }
+  if (val >= 1) {
+    return Number.isInteger(val) ? `${val}.0` : val.toFixed(2).replace(/0$/, '');
+  }
+  return val.toFixed(2);
+}
+
+function computeNicePrecipScale(maxMm: number, unit: TempUnit): PrecipScale {
+  if (unit === 'C') {
+    const top =
+      PRECIP_MM_TOPS.find((candidate) => candidate >= maxMm) ??
+      Math.ceil(maxMm / 20) * 20;
+    const mid = top / 2;
+    return {
+      maxMm: top,
+      ticks: [
+        { valueMm: 0, label: '0' },
+        { valueMm: mid, label: formatPrecipTick(mid, unit) },
+        { valueMm: top, label: formatPrecipTick(top, unit) },
+      ],
+    };
+  }
+
+  const maxIn = maxMm / 25.4;
+  const topIn =
+    PRECIP_IN_TOPS.find((candidate) => candidate >= maxIn) ??
+    Math.ceil(maxIn / 2) * 2;
+  const midIn = topIn / 2;
+  const topMm = topIn * 25.4;
+  return {
+    maxMm: topMm,
+    ticks: [
+      { valueMm: 0, label: '0' },
+      { valueMm: midIn * 25.4, label: formatPrecipTick(midIn, unit) },
+      { valueMm: topMm, label: formatPrecipTick(topIn, unit) },
+    ],
+  };
+}
+
+function computeTimeTickIndices(points: HourlyPoint[]): number[] {
+  const n = points.length;
+  if (n <= 1) return [0];
+  if (n <= 4) return [0, n - 1];
+
+  const minGapPx = 36;
+  const xFor = (i: number) => DATA_LEFT + (i / (n - 1)) * DATA_W;
+
+  let candidates: number[] = [];
+  if (n >= 12) {
+    for (let i = 0; i < n; i++) {
+      const hour = Number(points[i]!.time.slice(11, 13));
+      if (!Number.isNaN(hour) && hour % 6 === 0) {
+        candidates.push(i);
+      }
+    }
+  }
+
+  if (candidates.length < 3) {
+    const step = Math.max(2, Math.ceil((n - 1) / 5));
+    candidates = [];
+    for (let i = 0; i < n; i += step) {
+      candidates.push(i);
+    }
+  }
+
+  const picked: number[] = [];
+  for (const idx of candidates) {
+    if (picked.length === 0 || xFor(idx) - xFor(picked[picked.length - 1]!) >= minGapPx) {
+      picked.push(idx);
+    }
+  }
+
+  if (picked.length === 0) {
+    picked.push(0);
+  }
+  const last = n - 1;
+  if (picked[picked.length - 1] !== last && xFor(last) - xFor(picked[picked.length - 1]!) >= minGapPx) {
+    picked.push(last);
+  }
+
+  return picked;
+}
+
 function precipBarClass(point: HourlyPoint, isHovered: boolean): string {
   const cat = getWmoInfo(point.weatherCode).category;
   if (cat === 'snow' || cat === 'freezing-rain') {
     return isHovered
       ? 'fill-cyan-500 dark:fill-cyan-300'
-      : 'fill-cyan-400/80 dark:fill-cyan-300/75';
+      : 'fill-cyan-400/85 dark:fill-cyan-300/80';
   }
   if (cat === 'thunderstorm' || point.precipitationMm >= 4) {
     return isHovered
@@ -34,9 +195,120 @@ function precipBarClass(point: HourlyPoint, isHovered: boolean): string {
   if (point.precipitationMm >= 1.5) {
     return isHovered
       ? 'fill-blue-600 dark:fill-blue-300'
-      : 'fill-blue-500/85 dark:fill-blue-400/80';
+      : 'fill-blue-500/85 dark:fill-blue-400/85';
   }
-  return isHovered ? 'fill-sky-500 dark:fill-sky-300' : 'fill-sky-400/80 dark:fill-sky-400/70';
+  return isHovered ? 'fill-sky-500 dark:fill-sky-300' : 'fill-sky-400/85 dark:fill-sky-400/75';
+}
+
+function PlotGuides({
+  coords,
+  tickIndices,
+  plotBottom,
+  timelineX,
+  hoverX,
+}: {
+  coords: CoordPoint[];
+  tickIndices: number[];
+  plotBottom: number;
+  timelineX: number | null;
+  hoverX: number | null;
+}) {
+  return (
+    <>
+      {tickIndices.map((idx) => {
+        const c = coords[idx];
+        if (!c) return null;
+        return (
+          <line
+            key={`vg-${idx}`}
+            x1={c.x}
+            y1={PAD_TOP}
+            x2={c.x}
+            y2={plotBottom}
+            className="stroke-slate-200/60 dark:stroke-slate-700/35"
+            strokeWidth={0.75}
+          />
+        );
+      })}
+
+      {timelineX !== null && (
+        <line
+          x1={timelineX}
+          y1={PAD_TOP - 2}
+          x2={timelineX}
+          y2={plotBottom}
+          className="stroke-amber-500/80 dark:stroke-amber-400/80"
+          strokeDasharray="2 2"
+          strokeWidth={1.2}
+        />
+      )}
+
+      {hoverX !== null && (
+        <line
+          x1={hoverX}
+          y1={PAD_TOP - 2}
+          x2={hoverX}
+          y2={plotBottom}
+          className="stroke-slate-400/75 dark:stroke-slate-400/60"
+          strokeDasharray="2 2"
+          strokeWidth={1}
+        />
+      )}
+    </>
+  );
+}
+
+function PlotTimeLabelsAndHits({
+  coords,
+  tickIndices,
+  svgHeight,
+  onHover,
+}: {
+  coords: CoordPoint[];
+  tickIndices: number[];
+  svgHeight: number;
+  onHover: (idx: number) => void;
+}) {
+  return (
+    <>
+      {tickIndices.map((idx) => {
+        const c = coords[idx];
+        if (!c) return null;
+        const isMidnight = Number(c.point.time.slice(11, 13)) === 0;
+        return (
+          <text
+            key={`lbl-${idx}`}
+            x={c.x}
+            y={svgHeight - 4}
+            textAnchor="middle"
+            className={
+              isMidnight
+                ? 'fill-slate-600 text-[9.5px] font-medium tabular-nums dark:fill-slate-300'
+                : 'fill-slate-400 text-[9.5px] tabular-nums'
+            }
+          >
+            {formatHourShort(c.point.time)}
+          </text>
+        );
+      })}
+
+      {coords.map((c, idx) => {
+        const leftEdge = idx === 0 ? PLOT_LEFT : (coords[idx - 1]!.x + c.x) / 2;
+        const rightEdge = idx === coords.length - 1 ? PLOT_RIGHT : (c.x + coords[idx + 1]!.x) / 2;
+        return (
+          <rect
+            key={`hit-${idx}`}
+            x={leftEdge}
+            y={0}
+            width={Math.max(1, rightEdge - leftEdge)}
+            height={svgHeight}
+            fill="transparent"
+            onMouseEnter={() => onHover(idx)}
+          />
+        );
+      })}
+    </>
+  );
 }
 
 export function HourlyChart({
@@ -47,6 +319,7 @@ export function HourlyChart({
   emphasizePrecip = false,
 }: HourlyChartProps) {
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
+  const gradId = useId();
 
   if (hourly.length < 2) {
     return (
@@ -70,153 +343,252 @@ export function HourlyChart({
       ? activeIndex - startIdx
       : null;
 
-  const width = 360;
-  const padX = 8;
-  const padTop = 8;
-  const tempPlotH = 46;
-  const bandGap = 10;
-  const precipPlotH = 28;
-  const padBottom = 15;
-  const plotW = width - padX * 2;
-
   const temps = points.map((p) => (unit === 'C' ? fToC(p.temperatureF) : p.temperatureF));
   const minT = Math.min(...temps);
   const maxT = Math.max(...temps);
-  const rangeT = Math.max(4, maxT - minT);
+  const tempScale = computeNiceTempScale(temps);
+  const tempSpan = Math.max(1, tempScale.max - tempScale.min);
 
   const totalPrecipMm = points.reduce((sum, p) => sum + Math.max(0, p.precipitationMm), 0);
   const maxPrecipMm = Math.max(0, ...points.map((p) => Math.max(0, p.precipitationMm)));
-  const hasProbData = points.some((p) => p.precipitationProb !== null);
-  const maxProb = hasProbData
-    ? Math.max(0, ...points.map((p) => Math.max(0, p.precipitationProb ?? 0)))
-    : 0;
-  const showPrecipBand = maxPrecipMm >= 0.05 || maxProb >= 15 || emphasizePrecip;
+  const maxProb = Math.max(0, ...points.map((p) => Math.max(0, p.precipitationProb ?? 0)));
+  const hasMeasurablePrecip = maxPrecipMm >= 0.05;
+  const precipScale = computeNicePrecipScale(maxPrecipMm, unit);
 
-  const tempBaselineY = padTop + tempPlotH;
-  const precipTopY = tempBaselineY + bandGap;
-  const precipBaselineY = precipTopY + precipPlotH;
-  const svgHeight = showPrecipBand ? precipBaselineY + padBottom : tempBaselineY + padBottom;
-  const precipScaleMax = Math.max(2, maxPrecipMm);
-  const barWidth = Math.max(3, Math.min(6.5, (plotW / points.length) * 0.65));
-  const tickStep = Math.max(5, Math.ceil((points.length - 1) / 4));
+  const tempPlotBottom = PAD_TOP + TEMP_PLOT_H;
+  const tempSvgHeight = tempPlotBottom + PAD_BOTTOM;
+  const precipPlotBottom = PAD_TOP + PRECIP_PLOT_H;
+  const precipSvgHeight = precipPlotBottom + PAD_BOTTOM;
 
-  const coords = points.map((p, i) => {
-    const x = padX + (i / (points.length - 1)) * plotW;
-    const tVal = temps[i] ?? 0;
-    const y = tempBaselineY - ((tVal - minT) / rangeT) * tempPlotH;
-    const rawPrecipH =
+  const slotW = points.length > 1 ? DATA_W / (points.length - 1) : DATA_W;
+  const barWidth = Math.max(3, Math.min(8, slotW * 0.68));
+  const tickIndices = computeTimeTickIndices(points);
+
+  const coords: CoordPoint[] = points.map((p, i) => {
+    const x = DATA_LEFT + (i / (points.length - 1)) * DATA_W;
+    const tVal = temps[i] ?? tempScale.min;
+    const tempY = tempPlotBottom - ((tVal - tempScale.min) / tempSpan) * TEMP_PLOT_H;
+    const precipH =
       p.precipitationMm >= 0.05
-        ? Math.max(2.5, (p.precipitationMm / precipScaleMax) * (precipPlotH - 3))
+        ? Math.min(
+            PRECIP_PLOT_H,
+            Math.max(2.5, (p.precipitationMm / precipScale.maxMm) * PRECIP_PLOT_H),
+          )
         : 0;
-    const probY =
-      p.precipitationProb !== null
-        ? precipBaselineY - (Math.max(0, Math.min(100, p.precipitationProb)) / 100) * (precipPlotH - 3)
-        : null;
-    return { x, y, precipH: rawPrecipH, probY, point: p };
+    return { x, tempY, precipH, point: p };
   });
 
   const linePath = coords
-    .map((c, idx) => `${idx === 0 ? 'M' : 'L'} ${c.x.toFixed(1)} ${c.y.toFixed(1)}`)
+    .map((c, idx) => `${idx === 0 ? 'M' : 'L'} ${c.x.toFixed(1)} ${c.tempY.toFixed(1)}`)
     .join(' ');
-  const areaPath = `${linePath} L ${coords[coords.length - 1]!.x.toFixed(1)} ${tempBaselineY.toFixed(
+  const areaPath = `${linePath} L ${coords[coords.length - 1]!.x.toFixed(1)} ${tempPlotBottom.toFixed(
     1,
-  )} L ${coords[0]!.x.toFixed(1)} ${tempBaselineY.toFixed(1)} Z`;
+  )} L ${coords[0]!.x.toFixed(1)} ${tempPlotBottom.toFixed(1)} Z`;
 
-  const probPath =
-    showPrecipBand && hasProbData && maxProb > 0
-      ? coords
-          .reduce<string[]>((acc, c) => {
-            if (c.probY === null) return acc;
-            acc.push(`${acc.length === 0 ? 'M' : 'L'} ${c.x.toFixed(1)} ${c.probY.toFixed(1)}`);
-            return acc;
-          }, [])
-          .join(' ')
-      : '';
-
-  const active = hoverIdx !== null ? coords[hoverIdx] : null;
-  const timelineCoord = localActiveIdx !== null ? coords[localActiveIdx] : null;
+  const active = hoverIdx !== null ? coords[hoverIdx] ?? null : null;
+  const timelineCoord = localActiveIdx !== null ? coords[localActiveIdx] ?? null : null;
   const activeProbLabel = active ? formatPrecipProb(active.point.precipitationProb) : null;
 
+  const roundedMinT = Math.round(minT);
+  const roundedMaxT = Math.round(maxT);
+  const tempRangeLabel =
+    roundedMinT === roundedMaxT
+      ? `${roundedMinT}°${unit}`
+      : `${roundedMinT}°–${roundedMaxT}°${unit}`;
+
+  const precipCardClass = emphasizePrecip
+    ? 'rounded-xl border border-sky-300/75 bg-sky-50/40 px-3 py-2.5 dark:border-sky-700/60 dark:bg-sky-950/20'
+    : 'rounded-xl border border-slate-200/60 bg-slate-50/50 px-3 py-2.5 dark:border-slate-800/70 dark:bg-slate-800/30';
+
   return (
-    <div className="rounded-xl border border-slate-200/60 bg-slate-50/50 px-3 py-2.5 dark:border-slate-800/70 dark:bg-slate-800/30">
-      <div className="mb-1.5 flex flex-wrap items-center justify-between gap-1 text-[11px]">
-        <span className="font-medium text-slate-500 dark:text-slate-400">
-          Hourly ({points.length}h)
-        </span>
-        {active ? (
-          <span className="flex items-center gap-1.5 tabular-nums font-medium">
-            <span className="text-sky-600 dark:text-sky-400">
+    <div className="space-y-2.5">
+      <div className="rounded-xl border border-slate-200/60 bg-slate-50/50 px-3 py-2.5 dark:border-slate-800/70 dark:bg-slate-800/30">
+        <div className="mb-1 flex flex-wrap items-center justify-between gap-1 text-[11px]">
+          <span className="font-medium text-slate-600 dark:text-slate-300">
+            Hourly Temp <span className="font-normal text-slate-400">({points.length}h)</span>
+          </span>
+          {active ? (
+            <span className="tabular-nums font-medium text-sky-600 dark:text-sky-400">
               {active.point.time.slice(5, 10)} {formatHourShort(active.point.time)} ·{' '}
               {formatTemp(active.point.temperatureF, unit, true)}
             </span>
-            {(active.point.precipitationMm >= 0.05 || activeProbLabel) && (
-              <span className="text-blue-600 dark:text-sky-300">
-                {active.point.precipitationMm >= 0.05
-                  ? formatPrecipRate(active.point.precipitationMm, unit)
-                  : ''}
-                {active.point.precipitationMm >= 0.05 && activeProbLabel ? ' · ' : ''}
-                {activeProbLabel ?? ''}
-              </span>
-            )}
-          </span>
-        ) : (
-          <span className="flex items-center gap-1.5 tabular-nums text-slate-400">
-            <span>
-              {Math.round(minT)}°–{Math.round(maxT)}°{unit}
+          ) : (
+            <span className="tabular-nums font-medium text-slate-500 dark:text-slate-300">
+              {tempRangeLabel}
             </span>
-            {(totalPrecipMm >= 0.05 || maxProb >= 15) && (
-              <span className="font-medium text-blue-600/90 dark:text-sky-400/90">
-                ·{' '}
-                {totalPrecipMm >= 0.05
-                  ? formatPrecipCompact(totalPrecipMm, unit)
-                  : `${Math.round(maxProb)}% peak`}
-              </span>
-            )}
-          </span>
-        )}
+          )}
+        </div>
+
+        <svg
+          role="img"
+          aria-label="Hourly temperature chart"
+          viewBox={`0 0 ${CHART_WIDTH} ${tempSvgHeight}`}
+          className="w-full overflow-visible select-none"
+          onMouseLeave={() => setHoverIdx(null)}
+        >
+          <defs>
+            <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#0ea5e9" stopOpacity="0.24" />
+              <stop offset="100%" stopColor="#0ea5e9" stopOpacity="0.0" />
+            </linearGradient>
+          </defs>
+
+          {tempScale.gridTicks.map((tick) => {
+            const y = tempPlotBottom - ((tick - tempScale.min) / tempSpan) * TEMP_PLOT_H;
+            const isBase = tick === tempScale.min;
+            const showLabel = tempScale.labelTicks.includes(tick);
+            return (
+              <g key={`tg-${tick}`}>
+                <line
+                  x1={PLOT_LEFT}
+                  y1={y}
+                  x2={PLOT_RIGHT}
+                  y2={y}
+                  className={
+                    isBase
+                      ? 'stroke-slate-300/85 dark:stroke-slate-700/75'
+                      : 'stroke-slate-200/80 dark:stroke-slate-700/45'
+                  }
+                  strokeDasharray={isBase ? undefined : '2 3'}
+                  strokeWidth={isBase ? 1 : 0.8}
+                />
+                {showLabel && (
+                  <text
+                    x={PLOT_LEFT - 6}
+                    y={y + 3}
+                    textAnchor="end"
+                    className="fill-slate-400 text-[9.5px] tabular-nums"
+                  >
+                    {Math.round(tick)}°
+                  </text>
+                )}
+              </g>
+            );
+          })}
+
+          <PlotGuides
+            coords={coords}
+            tickIndices={tickIndices}
+            plotBottom={tempPlotBottom}
+            timelineX={timelineCoord?.x ?? null}
+            hoverX={active?.x ?? null}
+          />
+
+          <path d={areaPath} fill={`url(#${gradId})`} />
+          <path
+            d={linePath}
+            fill="none"
+            stroke="#0284c7"
+            className="dark:stroke-sky-400"
+            strokeWidth={2}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+
+          {timelineCoord && !active && (
+            <circle
+              cx={timelineCoord.x}
+              cy={timelineCoord.tempY}
+              r={2.8}
+              fill="#f59e0b"
+              stroke="#ffffff"
+              strokeWidth={1.2}
+            />
+          )}
+
+          {active && (
+            <circle
+              cx={active.x}
+              cy={active.tempY}
+              r={3.5}
+              fill="#0284c7"
+              stroke="#ffffff"
+              strokeWidth={1.5}
+            />
+          )}
+
+          <PlotTimeLabelsAndHits
+            coords={coords}
+            tickIndices={tickIndices}
+            svgHeight={tempSvgHeight}
+            onHover={setHoverIdx}
+          />
+        </svg>
       </div>
 
-      <svg
-        viewBox={`0 0 ${width} ${svgHeight}`}
-        className="w-full overflow-visible select-none"
-        onMouseLeave={() => setHoverIdx(null)}
-      >
-        <defs>
-          <linearGradient id="tempAreaGrad" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#0ea5e9" stopOpacity="0.22" />
-            <stop offset="100%" stopColor="#0ea5e9" stopOpacity="0.0" />
-          </linearGradient>
-        </defs>
+      <div className={precipCardClass}>
+        <div className="mb-1 flex flex-wrap items-center justify-between gap-1 text-[11px]">
+          <span className="font-medium text-slate-600 dark:text-slate-300">
+            Hourly Precipitation{' '}
+            <span className="font-normal text-slate-400">
+              ({points.length}h{hasMeasurablePrecip ? ` · ${unit === 'C' ? 'mm/h' : 'in/h'}` : ''})
+            </span>
+          </span>
+          {hasMeasurablePrecip ? (
+            active ? (
+              <span className="tabular-nums font-medium text-blue-600 dark:text-sky-300">
+                {active.point.time.slice(5, 10)} {formatHourShort(active.point.time)} ·{' '}
+                {active.point.precipitationMm >= 0.05
+                  ? formatPrecipRate(active.point.precipitationMm, unit)
+                  : unit === 'C'
+                    ? '0 mm/h'
+                    : '0 in/h'}
+                {activeProbLabel ? ` · ${activeProbLabel}` : ''}
+              </span>
+            ) : (
+              <span className="tabular-nums font-medium text-blue-600/90 dark:text-sky-400/90">
+                {formatPrecip(totalPrecipMm, unit)} total
+              </span>
+            )
+          ) : (
+            <span className="tabular-nums text-slate-400">{unit === 'C' ? '0 mm' : '0 in'}</span>
+          )}
+        </div>
 
-        <line
-          x1={padX}
-          y1={tempBaselineY}
-          x2={width - padX}
-          y2={tempBaselineY}
-          className="stroke-slate-200/70 dark:stroke-slate-700/55"
-          strokeWidth={1}
-        />
+        {hasMeasurablePrecip ? (
+          <svg
+            role="img"
+            aria-label="Hourly precipitation chart"
+            viewBox={`0 0 ${CHART_WIDTH} ${precipSvgHeight}`}
+            className="w-full overflow-visible select-none"
+            onMouseLeave={() => setHoverIdx(null)}
+          >
+            {precipScale.ticks.map((tick) => {
+              const y = precipPlotBottom - (tick.valueMm / precipScale.maxMm) * PRECIP_PLOT_H;
+              const isBase = tick.valueMm === 0;
+              return (
+                <g key={`pg-${tick.label}`}>
+                  <line
+                    x1={PLOT_LEFT}
+                    y1={y}
+                    x2={PLOT_RIGHT}
+                    y2={y}
+                    className={
+                      isBase
+                        ? 'stroke-slate-300/85 dark:stroke-slate-700/75'
+                        : 'stroke-slate-200/80 dark:stroke-slate-700/45'
+                    }
+                    strokeDasharray={isBase ? undefined : '2 3'}
+                    strokeWidth={isBase ? 1 : 0.8}
+                  />
+                  <text
+                    x={PLOT_LEFT - 6}
+                    y={y + 3}
+                    textAnchor="end"
+                    className="fill-slate-400 text-[9.5px] tabular-nums"
+                  >
+                    {tick.label}
+                  </text>
+                </g>
+              );
+            })}
 
-        <path d={areaPath} fill="url(#tempAreaGrad)" />
-        <path
-          d={linePath}
-          fill="none"
-          stroke="#0284c7"
-          className="dark:stroke-sky-400"
-          strokeWidth={1.85}
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-
-        {showPrecipBand && (
-          <g>
-            <line
-              x1={padX}
-              y1={precipBaselineY}
-              x2={width - padX}
-              y2={precipBaselineY}
-              className="stroke-slate-200/70 dark:stroke-slate-700/55"
-              strokeWidth={1}
+            <PlotGuides
+              coords={coords}
+              tickIndices={tickIndices}
+              plotBottom={precipPlotBottom}
+              timelineX={timelineCoord?.x ?? null}
+              hoverX={active?.x ?? null}
             />
 
             {coords.map((c, idx) =>
@@ -224,7 +596,7 @@ export function HourlyChart({
                 <rect
                   key={`pr-${idx}`}
                   x={c.x - barWidth / 2}
-                  y={precipBaselineY - c.precipH}
+                  y={precipPlotBottom - c.precipH}
                   width={barWidth}
                   height={c.precipH}
                   rx={1.5}
@@ -233,105 +605,27 @@ export function HourlyChart({
               ) : null,
             )}
 
-            {probPath && (
-              <path
-                d={probPath}
-                fill="none"
-                stroke="#38bdf8"
-                strokeOpacity={0.45}
-                strokeWidth={1.2}
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
+            <PlotTimeLabelsAndHits
+              coords={coords}
+              tickIndices={tickIndices}
+              svgHeight={precipSvgHeight}
+              onHover={setHoverIdx}
+            />
+          </svg>
+        ) : (
+          <div className="mt-1 flex items-center justify-between gap-2 text-[11px] text-slate-400">
+            <span className="flex items-center gap-1.5">
+              <CloudRain size={12} className="shrink-0" />
+              <span>No measurable precipitation</span>
+            </span>
+            {maxProb >= 15 && (
+              <span className="tabular-nums text-blue-600/80 dark:text-sky-400/80">
+                Peak {Math.round(maxProb)}% chance
+              </span>
             )}
-          </g>
+          </div>
         )}
-
-        {timelineCoord && (
-          <line
-            x1={timelineCoord.x}
-            y1={padTop - 2}
-            x2={timelineCoord.x}
-            y2={showPrecipBand ? precipBaselineY : tempBaselineY}
-            className="stroke-amber-500/75 dark:stroke-amber-400/75"
-            strokeDasharray="2 2"
-            strokeWidth={1.2}
-          />
-        )}
-
-        {coords.map((c, idx) => {
-          const isEdge = idx === coords.length - 1;
-          const isTick = idx % tickStep === 0 && coords.length - 1 - idx >= 3;
-          if (!isEdge && !isTick) {
-            return null;
-          }
-          return (
-            <text
-              key={`lbl-${idx}`}
-              x={c.x}
-              y={svgHeight - 2}
-              textAnchor="middle"
-              className="fill-slate-400 text-[9px] tabular-nums"
-            >
-              {formatHourShort(c.point.time)}
-            </text>
-          );
-        })}
-
-        {active && (
-          <g>
-            <line
-              x1={active.x}
-              y1={padTop - 4}
-              x2={active.x}
-              y2={showPrecipBand ? precipBaselineY : tempBaselineY}
-              className="stroke-slate-400/70"
-              strokeDasharray="2 2"
-              strokeWidth={1}
-            />
-            <circle
-              cx={active.x}
-              cy={active.y}
-              r={3.5}
-              fill="#0284c7"
-              stroke="#ffffff"
-              strokeWidth={1.5}
-            />
-            {showPrecipBand && active.probY !== null && probPath && (
-              <circle
-                cx={active.x}
-                cy={active.probY}
-                r={2.5}
-                fill="#38bdf8"
-                stroke="#ffffff"
-                strokeWidth={1.2}
-              />
-            )}
-          </g>
-        )}
-
-        {coords.map((c, idx) => {
-          const stepW = plotW / coords.length;
-          return (
-            <rect
-              key={`hit-${idx}`}
-              x={c.x - stepW / 2}
-              y={0}
-              width={stepW}
-              height={svgHeight}
-              fill="transparent"
-              onMouseEnter={() => setHoverIdx(idx)}
-            />
-          );
-        })}
-      </svg>
-
-      {!showPrecipBand && (
-        <div className="mt-1 flex items-center gap-1.5 text-[10px] text-slate-400">
-          <CloudRain size={11} className="shrink-0" />
-          <span>No measurable precipitation</span>
-        </div>
-      )}
+      </div>
     </div>
   );
 }

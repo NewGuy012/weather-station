@@ -253,7 +253,7 @@ describe('Colormaps, Time, Exporters & UI Smoke Tests', () => {
     expect(detailCsv[1]).toContain("CA,' =CMD(),'|calc,-21,");
   });
 
-  test('renders core UI views and positions the active city marker accurately', () => {
+  test('renders core UI views and positions the active city marker accurately', async () => {
     const dataset = seedHistorical as unknown as WeatherDatasetResponse;
     const caCitiesWeather: StateCitiesWeatherResponse = {
       mode: 'historical',
@@ -285,6 +285,7 @@ describe('Colormaps, Time, Exporters & UI Smoke Tests', () => {
       }),
     );
     expect(extremesHtml).toContain('National weather extremes');
+    expect(extremesHtml).toContain('State Extremes');
     expect(extremesHtml).toContain('Wet');
 
     const liveIso = '2026-11-30T20:06:25.123Z';
@@ -362,6 +363,9 @@ describe('Colormaps, Time, Exporters & UI Smoke Tests', () => {
     expect(toolbarHtml).toContain(
       stopsToCssGradient(resolveMetricStops('precipitation', 'viridis', false, 'F', 'rate')),
     );
+    expect(toolbarHtml).toContain('Map Layers');
+    expect(toolbarHtml).toContain('aria-label="Map layers"');
+    expect(toolbarHtml).toContain('Doppler Radar');
     expect(toolbarHtml).toContain('Chance');
 
     const hoverHtml = renderToStaticMarkup(
@@ -485,14 +489,64 @@ describe('Colormaps, Time, Exporters & UI Smoke Tests', () => {
     expect(drawerHtml).toContain('California');
     expect(drawerHtml).toContain('0.11 in/h');
     expect(drawerHtml).toContain('0.45 in');
+    expect(drawerHtml).toContain('Today 0.45 in · Peak 75%');
+    expect(drawerHtml).toContain('Hourly Temp');
+    expect(drawerHtml).toContain('Hourly Precipitation');
     expect(drawerHtml).toContain('1 active');
     expect(drawerHtml).toContain('Drag to move panel');
     expect(drawerHtml).toContain('>87m');
     expect(drawerHtml).not.toContain('Elev 87m • America/Los_Angeles');
     expect(drawerHtml).not.toContain('Chance / total');
     expect(drawerHtml).not.toContain('Precip &amp; Prob %');
+    expect(drawerHtml).not.toContain('Pressure');
+    expect(drawerHtml).not.toContain('hPa');
+    expect(drawerHtml).not.toContain('Clouds ');
     expect(drawerHtml).toMatch(/aria-expanded="false"[^>]*title="Expand active alerts"/);
     expect(drawerHtml).not.toContain('Bay Area');
+
+    const wetHourly36 = Array.from({ length: 36 }, (_, idx) => {
+      const day = idx < 24 ? '19' : '20';
+      const hour = String(idx % 24).padStart(2, '0');
+      return {
+        time: `2026-11-${day}T${hour}:00`,
+        temperatureF: 61 + (idx % 7),
+        apparentTemperatureF: 60 + (idx % 7),
+        dewPointF: 55,
+        humidity: 80,
+        precipitationMm: idx === 26 || idx === 35 ? 6.1 : idx >= 29 ? 1.8 : 0,
+        precipitationProb: idx >= 20 ? 75 : 20,
+        windSpeedMph: 8,
+        windGustMph: 14,
+        windDirectionDeg: 180,
+        pressureHpa: 1012,
+        cloudCoverPct: 85,
+        uvIndex: 2,
+        weatherCode: idx >= 26 ? 63 : 3,
+      };
+    });
+    const wetChartHtml = renderToStaticMarkup(
+      createElement(HourlyChart, {
+        hourly: wetHourly36,
+        unit: 'F',
+      }),
+    );
+    expect(wetChartHtml).toContain('Hourly Temp');
+    expect(wetChartHtml).toContain('Hourly Precipitation');
+    expect(wetChartHtml).toContain('61°–67°F');
+    expect(wetChartHtml).toContain('0.30');
+    expect(wetChartHtml).toContain('0.15');
+    expect(wetChartHtml).toContain('12a');
+    expect(wetChartHtml).toContain('6a');
+    expect(wetChartHtml).toContain('12p');
+    expect(wetChartHtml).toContain('6p');
+    expect(wetChartHtml).toContain('11a');
+    const [tempSvgBlock = '', precipSvgBlock = ''] = wetChartHtml.split(
+      'aria-label="Hourly precipitation chart"',
+    );
+    expect(tempSvgBlock).toContain('aria-label="Hourly temperature chart"');
+    expect(tempSvgBlock).not.toContain('rx="1.5"');
+    expect(precipSvgBlock).toContain('rx="1.5"');
+    expect(precipSvgBlock).not.toContain('<path');
 
     const dryChartHtml = renderToStaticMarkup(
       createElement(HourlyChart, {
@@ -533,7 +587,52 @@ describe('Colormaps, Time, Exporters & UI Smoke Tests', () => {
         unit: 'F',
       }),
     );
+    expect(dryChartHtml).toContain('Hourly Temp');
+    expect(dryChartHtml).toContain('Hourly Precipitation');
     expect(dryChartHtml).toContain('No measurable precipitation');
+
+    const dryWithChanceHtml = renderToStaticMarkup(
+      createElement(HourlyChart, {
+        hourly: [
+          {
+            time: '2026-11-19T12:00',
+            temperatureF: 64,
+            apparentTemperatureF: 64,
+            dewPointF: 52,
+            humidity: 65,
+            precipitationMm: 0,
+            precipitationProb: 45,
+            windSpeedMph: 6,
+            windGustMph: 11,
+            windDirectionDeg: 250,
+            pressureHpa: 1015,
+            cloudCoverPct: 60,
+            uvIndex: 3,
+            weatherCode: 3,
+          },
+          {
+            time: '2026-11-19T13:00',
+            temperatureF: 66,
+            apparentTemperatureF: 66,
+            dewPointF: 53,
+            humidity: 62,
+            precipitationMm: 0,
+            precipitationProb: 20,
+            windSpeedMph: 7,
+            windGustMph: 12,
+            windDirectionDeg: 255,
+            pressureHpa: 1015,
+            cloudCoverPct: 50,
+            uvIndex: 4,
+            weatherCode: 2,
+          },
+        ],
+        unit: 'F',
+      }),
+    );
+    expect(dryWithChanceHtml).toContain('No measurable precipitation');
+    expect(dryWithChanceHtml).toContain('Peak 45% chance');
+    expect(dryWithChanceHtml).not.toContain('aria-label="Hourly precipitation chart"');
 
     const laPoint = projectStateCity('CA', 'Los Angeles')!;
     const sfPoint = projectStateCity('CA', 'San Francisco')!;
@@ -594,5 +693,14 @@ describe('Colormaps, Time, Exporters & UI Smoke Tests', () => {
     );
     expect(caDetailedHtml).toContain('3. San Jose');
     expect(caDetailedHtml.match(/r="5" fill="#0284c7"/g)).toHaveLength(1);
+
+    const indexHtml = await Bun.file(new URL('../index.html', import.meta.url)).text();
+    const faviconSvg = await Bun.file(
+      new URL('../src/client/favicon.svg', import.meta.url),
+    ).text();
+    expect(indexHtml).toContain('<title>US Weather Station</title>');
+    expect(indexHtml).toContain('href="/src/client/favicon.svg"');
+    expect(faviconSvg).toContain('<svg');
+    expect(faviconSvg).toContain('<circle');
   });
 });
