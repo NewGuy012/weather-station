@@ -6,7 +6,7 @@ import type {
   TimelinePoint,
   WeatherAlert,
 } from './types';
-import { clamp } from './units';
+import { TRACE_PRECIP_MM, clamp } from './units';
 import { getWmoInfo } from './wmoCodes';
 
 export type WeatherPhenomenon =
@@ -203,7 +203,7 @@ export function classifyWeatherPhenomenon(
   if (wmo.category === 'rain' || precip >= 0.4) {
     return emit('rain', 0.35 + Math.min(1, precip / 8) * 0.65, Math.max(precip, 0.5), precip >= 6);
   }
-  if (wmo.category === 'drizzle' || precip >= 0.05) {
+  if (wmo.category === 'drizzle' || precip >= TRACE_PRECIP_MM) {
     return emit('drizzle', 0.28 + Math.min(0.6, precip * 0.9), Math.max(precip, 0.1));
   }
   if (wmo.category === 'fog') {

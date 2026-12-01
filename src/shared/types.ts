@@ -40,12 +40,9 @@ export interface CityLocation {
   lon: number;
 }
 
-export interface TopCityMeta {
+export interface TopCityMeta extends CityLocation {
   rank: number;
-  name: string;
   population: number;
-  lat: number;
-  lon: number;
 }
 
 export interface StateMeta {
@@ -140,15 +137,18 @@ export type DataWarning =
   | 'alerts-unavailable'
   | 'radar-fallback';
 
-export interface WeatherDatasetResponse {
+interface WeatherResponseBase {
   mode: WeatherMode;
-  source: 'seed-archive' | 'open-meteo-archive' | 'open-meteo-forecast';
   cached: boolean;
   stale?: boolean;
   warnings?: DataWarning[];
   fetchedAt: string;
   startDate: string;
   endDate: string;
+}
+
+export interface WeatherDatasetResponse extends WeatherResponseBase {
+  source: 'seed-archive' | 'open-meteo-archive' | 'open-meteo-forecast';
   presetId?: string;
   presetLabel?: string;
   timelineHours: string[];
@@ -191,8 +191,7 @@ export interface AlertsResponse {
   featuresGeoJson: GeoJsonFeatureCollection;
 }
 
-export interface StateDetailResponse {
-  mode: WeatherMode;
+export interface StateDetailResponse extends WeatherResponseBase {
   code: string;
   name: string;
   city: string;
@@ -200,39 +199,21 @@ export interface StateDetailResponse {
   lon: number;
   elevationM: number;
   timezone: string;
-  fetchedAt: string;
-  cached: boolean;
-  stale?: boolean;
-  warnings?: DataWarning[];
-  startDate: string;
-  endDate: string;
   current: StateCurrentMetrics;
   hourly: HourlyPoint[];
   daily: DailyPoint[];
   alerts: WeatherAlert[];
 }
 
-export interface CityWeatherSnapshot {
-  rank: number;
-  name: string;
-  population: number;
-  lat: number;
-  lon: number;
+export interface CityWeatherSnapshot extends TopCityMeta {
   timezone: string;
   current: StateCurrentMetrics;
   timeline: TimelinePoint[];
 }
 
-export interface StateCitiesWeatherResponse {
-  mode: WeatherMode;
+export interface StateCitiesWeatherResponse extends WeatherResponseBase {
   code: string;
   name: string;
-  cached: boolean;
-  stale?: boolean;
-  warnings?: DataWarning[];
-  fetchedAt: string;
-  startDate: string;
-  endDate: string;
   timelineHours: string[];
   cities: CityWeatherSnapshot[];
 }
