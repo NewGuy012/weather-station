@@ -463,7 +463,10 @@ export function StateDrawer({
   const baseCurrent = activeDetail?.current ?? snapshot.current;
   const timelineActive = mode === 'historical' && useTimeline;
   const activeSlice = resolveStateSlice(snapshot, timelineIndex, timelineActive);
-  const daily = activeDetail?.daily ?? [];
+  const daily = useMemo(
+    () => (mode === 'live' ? (activeDetail?.daily ?? []).slice(0, 5) : (activeDetail?.daily ?? [])),
+    [activeDetail?.daily, mode],
+  );
 
   const matchedHourlyIdx = useMemo(() => {
     const hourly = activeDetail?.hourly;
@@ -791,7 +794,7 @@ export function StateDrawer({
         {daily.length > 0 && (
           <div className="rounded-xl border border-slate-200/60 bg-slate-50/50 px-3 py-2.5 dark:border-slate-800/70 dark:bg-slate-800/30">
             <div className="mb-2 text-[11px] font-medium text-slate-500 dark:text-slate-400">
-              {mode === 'historical' ? 'Daily Summary' : '7-Day Forecast'}
+              {mode === 'historical' ? 'Daily Summary' : '5-Day Forecast'}
             </div>
             <div className="grid grid-cols-[minmax(2.75rem,max-content)_16px_minmax(1.875rem,auto)_minmax(24px,auto)_1fr_minmax(24px,auto)] items-center gap-x-2.5 gap-y-1.5 text-xs">
               {daily.map((d, idx) => {

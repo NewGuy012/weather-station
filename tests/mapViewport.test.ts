@@ -454,19 +454,17 @@ describe('Colormaps, Time, Exporters & UI Smoke Tests', () => {
               weatherCode: 61,
             },
           ],
-          daily: [
-            {
-              date: '2026-11-19',
-              tempMaxF: 64,
-              tempMinF: 53,
-              precipitationSumMm: 11.4,
-              precipitationProbMax: 85,
-              windSpeedMaxMph: 16,
-              windDirectionDomDeg: 195,
-              uvIndexMax: 3,
-              weatherCode: 63,
-            },
-          ],
+          daily: Array.from({ length: 7 }, (_, idx) => ({
+            date: `2026-11-${19 + idx}`,
+            tempMaxF: 64 + idx,
+            tempMinF: 53,
+            precipitationSumMm: idx === 0 ? 11.4 : 0,
+            precipitationProbMax: idx === 0 ? 85 : 10,
+            windSpeedMaxMph: 16,
+            windDirectionDomDeg: 195,
+            uvIndexMax: 3,
+            weatherCode: idx === 0 ? 63 : 0,
+          })),
           alerts: [],
         },
         alerts: sampleAlerts,
@@ -492,6 +490,10 @@ describe('Colormaps, Time, Exporters & UI Smoke Tests', () => {
     expect(drawerHtml).toContain('Today 0.45 in · Peak 75%');
     expect(drawerHtml).toContain('Hourly Temp');
     expect(drawerHtml).toContain('Hourly Precipitation');
+    expect(drawerHtml).toContain('5-Day Forecast');
+    expect(drawerHtml).not.toContain('7-Day Forecast');
+    expect(drawerHtml).toContain('title="Mon, Nov 23"');
+    expect(drawerHtml).not.toContain('title="Tue, Nov 24"');
     expect(drawerHtml).toContain('1 active');
     expect(drawerHtml).toContain('Drag to move panel');
     expect(drawerHtml).toContain('>87m');

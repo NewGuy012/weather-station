@@ -735,7 +735,7 @@ export async function fetchStateDetail(opts: {
       'wind_speed_10m_max',
       'wind_direction_10m_dominant',
     ],
-    forecastDays: 7,
+    forecastDays: 5,
   });
 
   if (!weatherData || isOpenMeteoError(weatherData) || !weatherData.hourly?.time?.length) {
