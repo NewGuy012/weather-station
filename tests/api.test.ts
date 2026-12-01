@@ -113,10 +113,10 @@ describe('API Router & Security', () => {
     expect(hitRes?.status).toBe(200);
     expect(((await hitRes?.json()) as StateCitiesWeatherResponse).cached).toBe(true);
 
-    // Weather SWR (6h grace + waitUntil) vs NWS alerts strict zero-stale policy
+    // Weather Stale-If-Error (6h grace fallback on upstream error, sync refresh on success) vs NWS alerts zero-stale policy
     const seedDataset = seedHistorical as unknown as WeatherDatasetResponse;
     const waitUntilOps: Promise<unknown>[] = [];
-    const swrCache = new WorkerWeatherCache({
+    const fallbackCache = new WorkerWeatherCache({
       waitUntil(promise) {
         waitUntilOps.push(promise);
       },
@@ -128,7 +128,7 @@ describe('API Router & Security', () => {
       cached: false,
       fetchedAt: 'stale-states-t',
     };
-    await swrCache.setJson(
+    await fallbackCache.setJson(
       'live:states',
       staleStatesSnapshot,
       900_000,
@@ -136,7 +136,7 @@ describe('API Router & Security', () => {
       6 * 60 * 60_000,
     );
 
-    await swrCache.setJson(
+    await fallbackCache.setJson(
       'live:alerts',
       {
         fetchedAt: 'stale-t',
@@ -154,13 +154,13 @@ describe('API Router & Security', () => {
     setRetryBaseDelayMs(0);
     globalThis.fetch = (() => Promise.reject(new Error('network down'))) as unknown as typeof fetch;
     try {
-      // Weather returns 200 stale within 6h grace and schedules background SWR
+      // Weather returns 200 stale within 6h grace with no-store ONLY when upstream fails
       const staleWeatherRes = await handleApiRequest(
         new Request('http://localhost/api/states?mode=live'),
-        swrCache,
+        fallbackCache,
       );
       expect(staleWeatherRes?.status).toBe(200);
-      expect(staleWeatherRes?.headers.get('Cache-Control')).toBe('public, max-age=60');
+      expect(staleWeatherRes?.headers.get('Cache-Control')).toBe('no-store');
       const staleWeatherBody = (await staleWeatherRes?.json()) as WeatherDatasetResponse;
       expect(staleWeatherBody.fetchedAt).toBe('stale-states-t');
       expect(staleWeatherBody.cached).toBe(true);
@@ -168,8 +168,52 @@ describe('API Router & Security', () => {
       expect(staleWeatherBody.warnings).toContain('stale-cache');
       await Promise.allSettled(waitUntilOps);
 
+      // Expired weather within 6h grace refreshes synchronously when Open-Meteo succeeds
+      globalThis.fetch = ((input: RequestInfo | URL) => {
+        const reqUrl = new URL(typeof input === 'string' ? input : input.toString());
+        if (reqUrl.hostname === 'air-quality-api.open-meteo.com') {
+          return Promise.resolve(Response.json({ error: true, reason: 'skip aq' }, { status: 400 }));
+        }
+        const count = (reqUrl.searchParams.get('latitude') ?? '').split(',').filter(Boolean).length;
+        const locations = Array.from({ length: count }, () => ({
+          latitude: 34.05,
+          longitude: -118.24,
+          current: { time: '2026-12-01T18:00', temperature_2m: 67 },
+          hourly: { time: ['2026-12-01T18:00'], temperature_2m: [67] },
+          daily: { time: ['2026-12-01'], temperature_2m_max: [70], temperature_2m_min: [55] },
+        }));
+        return Promise.resolve(Response.json(locations));
+      }) as unknown as typeof fetch;
+
+      const syncRefreshedRes = await handleApiRequest(
+        new Request('http://localhost/api/states?mode=live'),
+        fallbackCache,
+      );
+      expect(syncRefreshedRes?.status).toBe(200);
+      expect(syncRefreshedRes?.headers.get('Cache-Control')).toBe('public, max-age=60');
+      const syncRefreshedBody = (await syncRefreshedRes?.json()) as WeatherDatasetResponse;
+      expect(syncRefreshedBody.fetchedAt).not.toBe('stale-states-t');
+      expect(syncRefreshedBody.cached).toBe(false);
+      expect(syncRefreshedBody.stale).toBeUndefined();
+      expect(syncRefreshedBody.warnings).toContain('aq-unavailable');
+
+      // Fresh live weather caps browser max-age to remaining server TTL (<= 180s)
+      await fallbackCache.setJson('live:states', staleStatesSnapshot, 45_000, Date.now(), 6 * 60 * 60_000);
+      const shortRemainingRes = await handleApiRequest(
+        new Request('http://localhost/api/states?mode=live'),
+        fallbackCache,
+      );
+      expect(shortRemainingRes?.status).toBe(200);
+      const shortMaxAge = Number(
+        shortRemainingRes?.headers.get('Cache-Control')?.match(/max-age=(\d+)/)?.[1] ?? NaN,
+      );
+      expect(shortMaxAge).toBeGreaterThan(0);
+      expect(shortMaxAge).toBeLessThanOrEqual(45);
+
+      globalThis.fetch = (() => Promise.reject(new Error('network down'))) as unknown as typeof fetch;
+
       // Expired weather beyond 6h grace returns 502 on upstream failure
-      await swrCache.setJson(
+      await fallbackCache.setJson(
         'live:states',
         staleStatesSnapshot,
         900_000,
@@ -178,19 +222,78 @@ describe('API Router & Security', () => {
       );
       const expiredWeatherRes = await handleApiRequest(
         new Request('http://localhost/api/states?mode=live'),
-        swrCache,
+        fallbackCache,
       );
       expect(expiredWeatherRes?.status).toBe(502);
 
-      // NWS alerts NEVER serve stale when expired
+      // NWS alerts NEVER serve stale when expired, and cap fresh browser max-age at <= 120s
       const expiredAlertsRes = await handleApiRequest(
         new Request('http://localhost/api/alerts'),
-        swrCache,
+        fallbackCache,
       );
       expect(expiredAlertsRes?.status).toBe(502);
 
+      await fallbackCache.setJson(
+        'live:alerts',
+        {
+          fetchedAt: 'fresh-t',
+          cached: false,
+          totalActive: 0,
+          byState: {},
+          featuresGeoJson: { type: 'FeatureCollection', features: [] },
+        } satisfies AlertsResponse,
+        300_000,
+        Date.now(),
+        0,
+      );
+      const freshAlertsRes = await handleApiRequest(
+        new Request('http://localhost/api/alerts'),
+        fallbackCache,
+      );
+      expect(freshAlertsRes?.status).toBe(200);
+      expect(freshAlertsRes?.headers.get('Cache-Control')).toBe('public, max-age=120');
+
+      await fallbackCache.setJson(
+        'live:alerts',
+        {
+          fetchedAt: 'expiring-t',
+          cached: false,
+          totalActive: 0,
+          byState: {},
+          featuresGeoJson: { type: 'FeatureCollection', features: [] },
+        } satisfies AlertsResponse,
+        35_000,
+        Date.now(),
+        0,
+      );
+      const expiringAlertsRes = await handleApiRequest(
+        new Request('http://localhost/api/alerts'),
+        fallbackCache,
+      );
+      expect(expiringAlertsRes?.status).toBe(200);
+      const alertsMaxAge = Number(
+        expiringAlertsRes?.headers.get('Cache-Control')?.match(/max-age=(\d+)/)?.[1] ?? NaN,
+      );
+      expect(alertsMaxAge).toBeGreaterThan(0);
+      expect(alertsMaxAge).toBeLessThanOrEqual(35);
+
+      // Reset live:alerts to expired so state detail tests alerts-unavailable fallback
+      await fallbackCache.setJson(
+        'live:alerts',
+        {
+          fetchedAt: 'stale-t',
+          cached: false,
+          totalActive: 0,
+          byState: {},
+          featuresGeoJson: { type: 'FeatureCollection', features: [] },
+        } satisfies AlertsResponse,
+        300_000,
+        Date.now() - 600_000,
+        0,
+      );
+
       // Live state detail keeps 200 response with alerts-unavailable warning when NWS fails
-      await swrCache.setJson(
+      await fallbackCache.setJson(
         'live:detail:CA:Los Angeles',
         {
           mode: 'live',
@@ -214,7 +317,7 @@ describe('API Router & Security', () => {
       );
       const detailRes = await handleApiRequest(
         new Request('http://localhost/api/state/CA?mode=live'),
-        swrCache,
+        fallbackCache,
       );
       expect(detailRes?.status).toBe(200);
       expect(detailRes?.headers.get('Cache-Control')).toBe('public, max-age=60');
@@ -240,7 +343,7 @@ describe('API Router & Security', () => {
       expect(cachedFallbackFrames?.status).toBe(200);
       expect(cachedFallbackFrames?.headers.get('Cache-Control')).toBe('public, max-age=30');
 
-      // ?refresh=1 immediately bypasses radar frames cooldown
+      // ?refresh=1 immediately bypasses radar frames cooldown and caps browser cache at 120s
       globalThis.fetch = (() =>
         Promise.resolve(
           new Response('<Dimension name="time">2026-11-30T20:05:00Z</Dimension>', { status: 200 }),
@@ -250,14 +353,14 @@ describe('API Router & Security', () => {
         cache,
       );
       expect(refreshedFrames?.status).toBe(200);
-      expect(refreshedFrames?.headers.get('Cache-Control')).toBe('public, max-age=180');
+      expect(refreshedFrames?.headers.get('Cache-Control')).toBe('public, max-age=120');
       expect(((await refreshedFrames?.json()) as RadarFramesResponse).fallback).toBeUndefined();
     } finally {
       globalThis.fetch = origFetch;
       setRetryBaseDelayMs(250);
     }
 
-    // Live NOAA MRMS timestamps (.000Z) canonicalize cleanly to ...Z cache keys
+    // Live NOAA MRMS timestamps (.000Z) canonicalize cleanly to ...Z cache keys and cache 15m in browser
     const liveTs = new Date(Math.floor(Date.now() / 60_000) * 60_000 - 120_000).toISOString();
     expect(liveTs).toMatch(/\.000Z$/);
     const samplePng = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00]);
@@ -268,6 +371,7 @@ describe('API Router & Security', () => {
     );
     expect(liveImgRes?.status).toBe(200);
     expect(liveImgRes?.headers.get('Content-Type')).toBe('image/png');
+    expect(liveImgRes?.headers.get('Cache-Control')).toBe('public, max-age=900');
     expect(liveImgRes?.headers.get('X-Radar-Cache')).toBe('hit');
   });
 
@@ -376,5 +480,75 @@ describe('Cloudflare Worker Entrypoint & Cache', () => {
     const unknownRes = await workerApp.fetch(new Request('http://localhost/api/does-not-exist'));
     expect(unknownRes.status).toBe(404);
     expect(unknownRes.headers.get('X-Content-Type-Options')).toBe('nosniff');
+
+    // Expired isolate memory entries check edge cache before returning stale
+    clearWorkerMemoryCache();
+    const edgeStore = new Map<string, Response>();
+    const origCaches = (globalThis as unknown as { caches?: unknown }).caches;
+    (globalThis as unknown as { caches?: unknown }).caches = {
+      default: {
+        async match(req: Request) {
+          return edgeStore.get(req.url)?.clone() ?? undefined;
+        },
+        async put(req: Request, res: Response) {
+          edgeStore.set(req.url, res.clone());
+        },
+      },
+    };
+    try {
+      const edgeCache = new WorkerWeatherCache();
+      await edgeCache.setJson('live:edge-sync', { version: 'old' }, 5_000, 1_000, 60_000);
+      // Simulate another isolate writing a fresh value directly to Cloudflare's edge cache
+      edgeStore.set(
+        'https://weather-station-cache.internal/json/live%3Aedge-sync',
+        new Response(JSON.stringify({ version: 'new-from-edge' }), {
+          headers: {
+            'Content-Type': 'application/json; charset=utf-8',
+            'X-Cache-Created-At': '8000',
+            'X-Cache-Expires-At': '13000',
+            'X-Cache-Stale-Until': '73000',
+          },
+        }),
+      );
+      const hitFromEdge = await edgeCache.getJson<{ version: string }>('live:edge-sync', 9_000, true);
+      expect(hitFromEdge?.stale).toBe(false);
+      expect(hitFromEdge?.value.version).toBe('new-from-edge');
+
+      // When edge cache is also expired, prefer whichever stale copy is newer
+      edgeStore.set(
+        'https://weather-station-cache.internal/json/live%3Aedge-sync2',
+        new Response(JSON.stringify({ version: 'stale-edge-older' }), {
+          headers: {
+            'Content-Type': 'application/json; charset=utf-8',
+            'X-Cache-Created-At': '1000',
+            'X-Cache-Expires-At': '4000',
+            'X-Cache-Stale-Until': '64000',
+          },
+        }),
+      );
+      await edgeCache.setJson('live:edge-sync2', { version: 'stale-mem-newer' }, 5_000, 3_000, 60_000);
+      // Overwrite edge back to older stale to ensure newer memory entry wins
+      edgeStore.set(
+        'https://weather-station-cache.internal/json/live%3Aedge-sync2',
+        new Response(JSON.stringify({ version: 'stale-edge-older' }), {
+          headers: {
+            'Content-Type': 'application/json; charset=utf-8',
+            'X-Cache-Created-At': '1000',
+            'X-Cache-Expires-At': '4000',
+            'X-Cache-Stale-Until': '64000',
+          },
+        }),
+      );
+      const newerMemHit = await edgeCache.getJson<{ version: string }>('live:edge-sync2', 9_000, true);
+      expect(newerMemHit?.stale).toBe(true);
+      expect(newerMemHit?.value.version).toBe('stale-mem-newer');
+    } finally {
+      clearWorkerMemoryCache();
+      if (origCaches === undefined) {
+        delete (globalThis as unknown as { caches?: unknown }).caches;
+      } else {
+        (globalThis as unknown as { caches?: unknown }).caches = origCaches;
+      }
+    }
   });
 });

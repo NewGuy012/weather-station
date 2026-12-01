@@ -37,7 +37,6 @@ export interface WeatherCacheStore {
     ttlMs: number | null,
     now?: number,
   ): Promise<void>;
-  scheduleBackground?(promise: Promise<unknown>): void;
   stats(): CacheStats;
 }
 
@@ -115,6 +114,7 @@ export class WorkerWeatherCache implements WeatherCacheStore {
     includeStale = false,
   ): Promise<{ entry: MemoryEntry<T>; stale: boolean } | null> {
     const memHit = map.get(key);
+    let staleMemHit: MemoryEntry<T> | null = null;
     if (memHit) {
       const expired = memHit.expiresAt !== null && memHit.expiresAt <= now;
       if (!expired) {
@@ -126,16 +126,20 @@ export class WorkerWeatherCache implements WeatherCacheStore {
         map.delete(key);
         onDeleteMemory?.(memHit);
       } else if (includeStale) {
-        return { entry: memHit, stale: true };
+        staleMemHit = memHit;
       }
     }
 
     const edgeCache = getDefaultEdgeCache();
-    if (!edgeCache) return null;
+    if (!edgeCache) {
+      return staleMemHit ? { entry: staleMemHit, stale: true } : null;
+    }
 
     try {
       const res = await edgeCache.match(makeCacheRequest(kind, key));
-      if (!res) return null;
+      if (!res) {
+        return staleMemHit ? { entry: staleMemHit, stale: true } : null;
+      }
 
       const createdAt = parseNumHeader(res, 'X-Cache-Created-At') ?? now;
       const expiresAt = parseNumHeader(res, 'X-Cache-Expires-At');
@@ -144,7 +148,13 @@ export class WorkerWeatherCache implements WeatherCacheStore {
       const expired = expiresAt !== null && expiresAt <= now;
       const beyondStale = staleUntil !== null && staleUntil <= now;
 
-      if (expired && (!includeStale || beyondStale)) return null;
+      if (expired && (!includeStale || beyondStale)) {
+        return staleMemHit ? { entry: staleMemHit, stale: true } : null;
+      }
+
+      if (expired && staleMemHit && staleMemHit.createdAt >= createdAt) {
+        return { entry: staleMemHit, stale: true };
+      }
 
       const entry: MemoryEntry<T> = {
         value: await decode(res),
@@ -156,7 +166,7 @@ export class WorkerWeatherCache implements WeatherCacheStore {
       storeMemory(key, entry);
       return { entry, stale: expired };
     } catch {
-      return null;
+      return staleMemHit ? { entry: staleMemHit, stale: true } : null;
     }
   }
 
@@ -214,13 +224,6 @@ export class WorkerWeatherCache implements WeatherCacheStore {
       this.ctx.waitUntil(putOp);
     } else {
       await putOp;
-    }
-  }
-
-  scheduleBackground(promise: Promise<unknown>): void {
-    const safe = promise.catch(() => {});
-    if (this.ctx) {
-      this.ctx.waitUntil(safe);
     }
   }
 
