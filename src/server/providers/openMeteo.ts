@@ -1043,7 +1043,7 @@ export async function fetchStateDetail(opts: {
       'wind_speed_10m_max',
       'wind_direction_10m_dominant',
     ],
-    forecastDays: 5,
+    forecastDays: 3,
   });
 
   return buildStateDetailFromPayloads(weatherData, aqData, {

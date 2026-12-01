@@ -6,9 +6,7 @@ import {
   ChevronUp,
   CloudRain,
   Droplets,
-  GitCompare,
   MapPinned,
-  Plus,
   Printer,
   RotateCcw,
   Sunrise,
@@ -90,10 +88,6 @@ interface StateDrawerProps {
   useTimeline?: boolean;
   selectedCity: string;
   onSelectCity: (city: string) => void;
-  compareCodes: string[];
-  onToggleCompare: (code: string) => void;
-  allStates: Record<string, StateWeatherSnapshot>;
-  onSelectState: (code: string) => void;
   onPrintState: () => void;
   onClose: () => void;
   detailedStateMode?: boolean;
@@ -141,23 +135,12 @@ function formatSunTime(iso: string | undefined): string {
   return iso.slice(11, 16) || iso;
 }
 
-type SectionAccent = 'emerald' | 'sky' | 'rose';
+type SectionAccent = 'rose';
 
 const SECTION_ACCENT_STYLES: Record<
   SectionAccent,
   { container: string; hover: string; title: string }
 > = {
-  emerald: {
-    container:
-      'border-emerald-200/70 bg-emerald-50/35 dark:border-emerald-500/25 dark:bg-emerald-950/20',
-    hover: 'hover:bg-emerald-100/35 dark:hover:bg-emerald-950/35',
-    title: 'text-emerald-800 dark:text-emerald-300',
-  },
-  sky: {
-    container: 'border-sky-200/70 bg-sky-50/40 dark:border-sky-500/25 dark:bg-sky-950/25',
-    hover: 'hover:bg-sky-100/35 dark:hover:bg-sky-950/45',
-    title: 'text-sky-700 dark:text-sky-300',
-  },
   rose: {
     container:
       'border-rose-200/70 bg-rose-50/35 dark:border-rose-500/25 dark:bg-rose-950/20',
@@ -213,8 +196,8 @@ const ALERT_SEVERITY_STYLES: Record<WeatherAlert['severity'], AlertSeverityStyle
 
 interface CollapsibleSectionProps {
   sectionRef?: RefObject<HTMLDivElement | null>;
-  accent: SectionAccent;
-  highlighted: boolean;
+  accent?: SectionAccent;
+  highlighted?: boolean;
   expanded: boolean;
   onToggle: () => void;
   buttonTitle: string;
@@ -227,7 +210,7 @@ interface CollapsibleSectionProps {
 function CollapsibleSection({
   sectionRef,
   accent,
-  highlighted,
+  highlighted = false,
   expanded,
   onToggle,
   buttonTitle,
@@ -236,12 +219,12 @@ function CollapsibleSection({
   hint,
   children,
 }: CollapsibleSectionProps) {
-  const styles = SECTION_ACCENT_STYLES[accent];
+  const styles = highlighted && accent ? SECTION_ACCENT_STYLES[accent] : null;
   return (
     <div
       ref={sectionRef}
       className={`rounded-xl border transition-colors ${
-        highlighted
+        styles
           ? styles.container
           : 'border-slate-200/60 bg-slate-50/50 dark:border-slate-800/70 dark:bg-slate-800/30'
       }`}
@@ -253,13 +236,13 @@ function CollapsibleSection({
         title={buttonTitle}
         className={`flex w-full items-center justify-between gap-2 px-3 py-2 text-left transition ${
           expanded ? 'rounded-t-xl' : 'rounded-xl'
-        } ${highlighted ? styles.hover : 'hover:bg-slate-100/60 dark:hover:bg-slate-800/50'}`}
+        } ${styles ? styles.hover : 'hover:bg-slate-100/60 dark:hover:bg-slate-800/50'}`}
       >
         <div className="flex items-center gap-1.5">
           {icon}
           <span
             className={`text-xs font-medium ${
-              highlighted ? styles.title : 'text-slate-600 dark:text-slate-300'
+              styles ? styles.title : 'text-slate-600 dark:text-slate-300'
             }`}
           >
             {label}
@@ -379,10 +362,6 @@ export function StateDrawer({
   useTimeline = false,
   selectedCity,
   onSelectCity,
-  compareCodes,
-  onToggleCompare,
-  allStates,
-  onSelectState,
   onPrintState,
   onClose,
   detailedStateMode = false,
@@ -392,7 +371,6 @@ export function StateDrawer({
   citiesError = null,
 }: StateDrawerProps) {
   const [isDetailedViewOpen, setIsDetailedViewOpen] = useState(true);
-  const [isCompareOpen, setIsCompareOpen] = useState(compareCodes.length > 0);
   const asideRef = useRef<HTMLElement | null>(null);
   const [dragOffset, setDragOffset] = useState<DrawerOffset>({ x: 0, y: 0 });
   const [isDragging, setIsDragging] = useState(false);
@@ -483,7 +461,7 @@ export function StateDrawer({
   const timelineActive = mode === 'historical' && useTimeline;
   const activeSlice = resolveStateSlice(snapshot, timelineIndex, timelineActive);
   const daily = useMemo(
-    () => (mode === 'live' ? (activeDetail?.daily ?? []).slice(0, 5) : (activeDetail?.daily ?? [])),
+    () => (mode === 'live' ? (activeDetail?.daily ?? []).slice(0, 3) : (activeDetail?.daily ?? [])),
     [activeDetail?.daily, mode],
   );
 
@@ -522,7 +500,6 @@ export function StateDrawer({
   const wmo = getWmoInfo(current.weatherCode);
   const heroPhenomenon = classifySnapshotPhenomenon(current, current, stateAlerts, metric);
   const aqiInfo = aqiCategory(current.usAqi);
-  const isComparing = compareCodes.includes(meta.code);
   const isTop10Open = detailedStateMode;
   const top10Ref = useRef<HTMLDivElement | null>(null);
   const prevTop10OpenRef = useRef(isTop10Open);
@@ -763,14 +740,14 @@ export function StateDrawer({
               title={top10ToggleTitle}
               className={`inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-lg border px-2 py-1 text-xs font-medium transition ${
                 isTop10Open
-                  ? 'border-emerald-200/80 bg-emerald-50/70 text-emerald-800 hover:bg-emerald-100/70 dark:border-emerald-500/35 dark:bg-emerald-950/40 dark:text-emerald-300 dark:hover:bg-emerald-950/60'
+                  ? 'border-sky-200/80 bg-sky-50/70 text-sky-800 hover:bg-sky-100/70 dark:border-sky-500/35 dark:bg-sky-950/40 dark:text-sky-300 dark:hover:bg-sky-950/60'
                   : 'border-slate-200/80 bg-slate-50/90 text-slate-600 hover:border-slate-300 hover:bg-slate-100/80 dark:border-slate-700/80 dark:bg-slate-800/80 dark:text-slate-300 dark:hover:border-slate-600 dark:hover:bg-slate-800'
               }`}
             >
               <MapPinned
                 size={12}
                 className={`shrink-0 ${
-                  isTop10Open ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-400'
+                  isTop10Open ? 'text-sky-600 dark:text-sky-400' : 'text-slate-400'
                 }`}
               />
               <span>Top 10</span>
@@ -849,8 +826,6 @@ export function StateDrawer({
 
         <CollapsibleSection
           sectionRef={top10Ref}
-          accent="emerald"
-          highlighted={isTop10Open}
           expanded={isTop10Open}
           onToggle={() => handleToggleTop10(true)}
           buttonTitle={top10ToggleTitle}
@@ -859,7 +834,7 @@ export function StateDrawer({
               size={13}
               className={
                 isTop10Open
-                  ? 'text-emerald-600 dark:text-emerald-400'
+                  ? 'text-sky-600 dark:text-sky-400'
                   : 'text-slate-400'
               }
             />
@@ -968,8 +943,6 @@ export function StateDrawer({
         </CollapsibleSection>
 
         <CollapsibleSection
-          accent="sky"
-          highlighted={false}
           expanded={isDetailedViewOpen}
           onToggle={() => setIsDetailedViewOpen((v) => !v)}
           buttonTitle={isDetailedViewOpen ? 'Collapse detailed view' : 'Expand detailed view'}
@@ -999,7 +972,7 @@ export function StateDrawer({
             {daily.length > 0 && (
               <div className="rounded-xl border border-slate-200/60 bg-slate-50/50 px-3 py-2.5 dark:border-slate-800/70 dark:bg-slate-800/30">
                 <div className="mb-2 text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                  {mode === 'historical' ? 'Daily Summary' : '5-Day Forecast'}
+                  {mode === 'historical' ? 'Daily Summary' : '3-Day Forecast'}
                 </div>
                 <div className="grid grid-cols-[minmax(2.75rem,max-content)_16px_minmax(1.875rem,auto)_minmax(24px,auto)_1fr_minmax(24px,auto)] items-center gap-x-2.5 gap-y-1.5 text-xs">
                   {daily.map((d, idx) => {
@@ -1170,108 +1143,6 @@ export function StateDrawer({
                 </div>
               )}
             </div>
-          </div>
-        </CollapsibleSection>
-
-        <CollapsibleSection
-          accent="sky"
-          highlighted={isCompareOpen || compareCodes.length > 0}
-          expanded={isCompareOpen}
-          onToggle={() => setIsCompareOpen((v) => !v)}
-          buttonTitle={isCompareOpen ? 'Collapse state comparison' : 'Compare up to 3 states'}
-          icon={
-            <GitCompare
-              size={13}
-              className={
-                isCompareOpen || compareCodes.length > 0
-                  ? 'text-sky-600 dark:text-sky-400'
-                  : 'text-slate-400'
-              }
-            />
-          }
-          label="Compare States"
-          hint={
-            compareCodes.length > 0
-              ? `${compareCodes.length}/3`
-              : isCompareOpen
-                ? 'Pin up to 3'
-                : undefined
-          }
-        >
-          <div className="space-y-1.5 px-3 pb-3">
-            {compareCodes.map((c) => {
-              const s = allStates[c];
-              if (!s) return null;
-              const slice = resolveStateSlice(s, timelineIndex, timelineActive);
-              const isCurrent = c === meta.code;
-              return (
-                <div
-                  key={c}
-                  className={`flex items-center justify-between rounded-lg bg-white/80 px-2.5 py-1.5 text-xs dark:bg-slate-900/80 ${
-                    isCurrent ? 'ring-1 ring-sky-400/60 dark:ring-sky-500/40' : ''
-                  }`}
-                >
-                  <button
-                    type="button"
-                    onClick={() => onSelectState(c)}
-                    className="flex items-center gap-1.5 font-medium hover:text-sky-600"
-                  >
-                    <span className="font-semibold">{s.code}</span>
-                    <span className="text-slate-500 dark:text-slate-400">{s.city}</span>
-                  </button>
-                  <div className="flex items-center gap-2 tabular-nums">
-                    <span className="font-semibold">{formatTemp(slice.temperatureF, unit)}</span>
-                    {(metric === 'precipitation' || slice.precipitationMm >= TRACE_PRECIP_MM) && (
-                      <span className="text-[11px] font-semibold text-blue-600 dark:text-sky-400">
-                        {formatPrecipCompact(
-                          metric === 'precipitation' && precipView === 'total'
-                            ? slice.precipitationTotalMm
-                            : slice.precipitationMm,
-                          unit,
-                        )}
-                      </span>
-                    )}
-                    <span className="text-[11px] text-slate-400">
-                      {formatWind(slice.windSpeedMph, unit)}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => onToggleCompare(c)}
-                      className="text-slate-400 hover:text-rose-500"
-                      aria-label={`Remove ${c}`}
-                      title={isCurrent ? `Unpin ${c}` : `Remove ${c}`}
-                    >
-                      <X size={12} />
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
-
-            {!isComparing && (
-              <button
-                type="button"
-                onClick={() => onToggleCompare(meta.code)}
-                title={
-                  compareCodes.length >= 3
-                    ? `Pin ${meta.name} (${meta.code}) — replaces oldest`
-                    : `Pin ${meta.name} (${meta.code}) to comparison`
-                }
-                className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-dashed border-sky-300 bg-white/75 px-2.5 py-1.5 text-xs font-medium text-sky-700 transition hover:border-sky-400 hover:bg-white dark:border-sky-500/40 dark:bg-slate-900/60 dark:text-sky-300 dark:hover:border-sky-400/60 dark:hover:bg-slate-900"
-              >
-                <Plus size={13} />
-                <span>
-                  Pin {meta.name} ({meta.code})
-                  {compareCodes.length >= 3 ? ' (replaces oldest)' : ''}
-                </span>
-              </button>
-            )}
-
-            {isComparing && compareCodes.length < 3 && (
-              <p className="text-[10px] text-slate-400">
-                Select another state on the map to add it to comparison.
-              </p>
-            )}
           </div>
         </CollapsibleSection>
       </div>

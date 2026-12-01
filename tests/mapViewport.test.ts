@@ -450,27 +450,28 @@ describe('Colormaps, Time, Exporters & UI Smoke Tests', () => {
       metric: 'precipitation',
       selectedCity: 'San Jose',
       onSelectCity: () => {},
-      compareCodes: ['TX'],
-      onToggleCompare: () => {},
-      allStates: dataset.states,
-      onSelectState: () => {},
       onPrintState: () => {},
       onClose: () => {},
       citiesWeather: caCitiesWeather,
     };
     const drawerHtml = renderToStaticMarkup(createElement(StateDrawer, baseDrawerProps));
     expect(drawerHtml).toContain('California');
+    expect(drawerHtml).not.toContain('Compare States');
+    expect(drawerHtml).not.toContain('Pin California');
     expect(drawerHtml).toContain('Today 0.45 in · Peak 75%');
-    expect(drawerHtml).toContain('5-Day Forecast');
-    expect(drawerHtml).toContain('title="Mon, Nov 23"');
-    expect(drawerHtml).not.toContain('title="Tue, Nov 24"');
+    expect(drawerHtml).toContain('3-Day Forecast');
+    expect(drawerHtml).not.toContain('5-Day Forecast');
+    expect(drawerHtml).toContain('title="Sat, Nov 21"');
+    expect(drawerHtml).not.toContain('title="Sun, Nov 22"');
     expect(drawerHtml).toContain('>87m');
     expect(drawerHtml).toContain('1 active');
     expect(drawerHtml).not.toContain('Fresno');
 
-    expect(
-      renderToStaticMarkup(createElement(StateDrawer, { ...baseDrawerProps, detailedStateMode: true })),
-    ).toContain('Fresno');
+    const detailedDrawerHtml = renderToStaticMarkup(
+      createElement(StateDrawer, { ...baseDrawerProps, detailedStateMode: true }),
+    );
+    expect(detailedDrawerHtml).toContain('Fresno');
+    expect(detailedDrawerHtml).not.toContain('emerald');
 
     // StateDrawer decouples activeDetail freshness from national /api/states staleness
     expect(

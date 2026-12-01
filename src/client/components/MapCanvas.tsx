@@ -916,7 +916,7 @@ export function MapCanvas({
 
       {detailedStateMode && selectedCode && citiesLoading && (
         <div
-          className="no-print pointer-events-none fixed top-32 left-1/2 z-20 -translate-x-1/2 rounded-full border border-emerald-500/30 bg-white/90 px-3.5 py-1.5 text-xs font-medium text-slate-700 shadow-sm backdrop-blur-md md:top-20 dark:border-emerald-400/30 dark:bg-slate-900/90 dark:text-slate-200"
+          className="no-print pointer-events-none fixed top-32 left-1/2 z-20 -translate-x-1/2 rounded-full border border-sky-500/30 bg-white/90 px-3.5 py-1.5 text-xs font-medium text-slate-700 shadow-sm backdrop-blur-md md:top-20 dark:border-sky-400/30 dark:bg-slate-900/90 dark:text-slate-200"
         >
           {`Loading top 10 cities in ${selectedGeo?.meta.name ?? selectedCode}...`}
         </div>

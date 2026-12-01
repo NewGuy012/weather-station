@@ -89,13 +89,6 @@ export const FileSpreadsheet = icon([
 export const Flame = icon([
   'M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z',
 ]);
-export const GitCompare = icon(
-  ['M13 6h3a2 2 0 0 1 2 2v7', 'M11 18H8a2 2 0 0 1-2-2V9'],
-  [
-    [18, 18, 3],
-    [6, 6, 3],
-  ],
-);
 export const Image = icon(
   [
     'M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z',
@@ -127,7 +120,6 @@ export const Pause = icon([
   'M7 4h2a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1Z',
 ]);
 export const Play = icon(['M6 3L20 12L6 21Z']);
-export const Plus = icon(['M5 12h14', 'M12 5v14']);
 export const Printer = icon([
   'M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2',
   'M6 9V3a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v6',

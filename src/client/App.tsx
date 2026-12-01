@@ -249,7 +249,6 @@ export function App() {
 
   const [selectedCode, setSelectedCode] = useState<string | null>(null);
   const [selectedCity, setSelectedCity] = useState('');
-  const [compareCodes, setCompareCodes] = useState<string[]>([]);
   const [detailedStateMode, setDetailedStateMode] = useState(false);
   const [refreshTick, setRefreshTick] = useState(0);
 
@@ -538,13 +537,6 @@ export function App() {
     'Unable to load top 10 cities weather',
   );
 
-  const handleToggleCompare = useCallback((code: string) => {
-    setCompareCodes((prev) => {
-      if (prev.includes(code)) return prev.filter((c) => c !== code);
-      return prev.length >= 3 ? [...prev.slice(1), code] : [...prev, code];
-    });
-  }, []);
-
   const enterHistorical = (start: string, end: string, preset?: HistoricalPreset) => {
     if (mode !== 'historical') {
       setMode('historical');
@@ -831,10 +823,6 @@ export function App() {
           useTimeline={useTimeline}
           selectedCity={selectedCity || selectedMeta.primaryCity}
           onSelectCity={setSelectedCity}
-          compareCodes={compareCodes}
-          onToggleCompare={handleToggleCompare}
-          allStates={dataset.states}
-          onSelectState={handleSelectState}
           onPrintState={() => {
             setExportScope('state');
             setExportOpen(true);
