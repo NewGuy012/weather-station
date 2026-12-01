@@ -606,7 +606,7 @@ export function MapCanvas({
           aria-label="Interactive United States 50-state weather map"
         >
           <g
-            className="stroke-slate-300/70 dark:stroke-slate-700/70"
+            stroke={isDark ? 'rgba(51,65,85,0.7)' : 'rgba(203,213,225,0.7)'}
             fill="none"
             strokeDasharray="3 3"
             strokeWidth={0.9}
@@ -614,20 +614,23 @@ export function MapCanvas({
             <rect x={16} y={392} width={220} height={198} rx={10} />
             <rect x={246} y={474} width={132} height={116} rx={10} />
           </g>
-          <text
-            x={26}
-            y={408}
-            className="fill-slate-400 text-[9px] font-medium tracking-wider uppercase dark:fill-slate-500"
-          >
-            Alaska
-          </text>
-          <text
-            x={256}
-            y={490}
-            className="fill-slate-400 text-[9px] font-medium tracking-wider uppercase dark:fill-slate-500"
-          >
-            Hawaii
-          </text>
+          {[
+            { x: 26, y: 408, name: 'Alaska' },
+            { x: 256, y: 490, name: 'Hawaii' },
+          ].map((inset) => (
+            <text
+              key={inset.name}
+              x={inset.x}
+              y={inset.y}
+              fill={isDark ? '#64748b' : '#94a3b8'}
+              fontSize={9}
+              fontWeight={500}
+              letterSpacing="0.05em"
+              style={{ textTransform: 'uppercase' }}
+            >
+              {inset.name}
+            </text>
+          ))}
 
           <g>
             {geometries.map((item) => {
@@ -757,7 +760,9 @@ export function MapCanvas({
                     <text
                       textAnchor="middle"
                       y={3.2}
-                      className="tabular-nums text-[8.5px] font-semibold"
+                      fontSize={8.5}
+                      fontWeight={600}
+                      style={{ fontVariantNumeric: 'tabular-nums' }}
                       fill={isSelected ? '#ffffff' : isDark ? '#f1f5f9' : '#0f172a'}
                     >
                       {item.meta.code} {displayVal}
@@ -781,7 +786,9 @@ export function MapCanvas({
                     <text
                       textAnchor="middle"
                       y={-2}
-                      className="text-[9px] font-semibold tracking-wide"
+                      fontSize={9}
+                      fontWeight={600}
+                      letterSpacing="0.025em"
                       fill={lightFill ? 'rgba(15,23,42,0.78)' : 'rgba(255,255,255,0.88)'}
                       style={{
                         paintOrder: 'stroke',
@@ -794,9 +801,11 @@ export function MapCanvas({
                     <text
                       textAnchor="middle"
                       y={10}
-                      className="tabular-nums text-[11px] font-bold"
+                      fontSize={11}
+                      fontWeight={700}
                       fill={lightFill ? '#0f172a' : '#ffffff'}
                       style={{
+                        fontVariantNumeric: 'tabular-nums',
                         paintOrder: 'stroke',
                         stroke: lightFill ? 'rgba(255,255,255,0.55)' : 'rgba(15,23,42,0.55)',
                         strokeWidth: '2.4px',
@@ -895,7 +904,9 @@ export function MapCanvas({
                   <text
                     textAnchor="middle"
                     y={3.5}
-                    className="tabular-nums text-[9.5px] font-semibold"
+                    fontSize={9.5}
+                    fontWeight={600}
+                    style={{ fontVariantNumeric: 'tabular-nums' }}
                     fill={isActiveCity ? '#ffffff' : isDark ? '#f8fafc' : '#0f172a'}
                   >
                     {city.rank}. {city.name} {city.displayVal}

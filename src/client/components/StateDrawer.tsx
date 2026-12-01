@@ -690,10 +690,11 @@ export function StateDrawer({
             )}
             <button
               type="button"
+              disabled={!detail}
               onClick={onPrintState}
               aria-label="Print state weather report"
-              title="Print state weather report"
-              className="shrink-0 cursor-pointer rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+              title={detail ? 'Print state weather report' : 'Loading state details...'}
+              className="shrink-0 cursor-pointer rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 disabled:cursor-not-allowed disabled:opacity-40 dark:hover:bg-slate-800 dark:hover:text-slate-200"
             >
               <Printer size={14} />
             </button>
