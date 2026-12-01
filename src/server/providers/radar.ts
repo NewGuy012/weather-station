@@ -1,5 +1,10 @@
-import { RADAR_BBOX_4326, type RadarRegion, formatRadarFrameLabel } from '../../shared/radar';
-import type { RadarFrame, RadarFramesResponse, WeatherMode } from '../../shared/types';
+import {
+  RADAR_BBOX_4326,
+  type RadarRegion,
+  buildSteppedRadarFrames,
+  formatRadarFrameLabel,
+} from '../../shared/radar';
+import type { RadarFramesResponse, WeatherMode } from '../../shared/types';
 import { fetchBoundedText, fetchNoRedirect, logUpstreamWarning, readBoundedBytes } from './http';
 
 const NOAA_CAPS_URL =
@@ -14,13 +19,15 @@ export function isValidPngBytes(bytes: Uint8Array): boolean {
   return PNG_SIGNATURE.every((b, idx) => bytes[idx] === b);
 }
 
+const ISO_UTC_TS_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{3})?)?Z$/;
+
 export function parseNoaaCapabilitiesTimes(xml: string, maxFrames = 12): string[] {
   const match = xml.match(/<Dimension[^>]*name="time"[^>]*>([\s\S]*?)<\/Dimension>/i);
   if (!match?.[1]) return [];
   const rawList = match[1]
     .split(',')
     .map((s) => s.trim())
-    .filter(Boolean);
+    .filter((s) => ISO_UTC_TS_RE.test(s) && !Number.isNaN(Date.parse(s)));
 
   if (rawList.length <= maxFrames) return rawList;
 
@@ -68,25 +75,18 @@ export async function fetchLiveRadarFrames(): Promise<RadarFramesResponse> {
   }
 
   const now = Math.floor(Date.now() / 300_000) * 300_000 - 300_000;
-  const frames: RadarFrame[] = [];
-  for (let i = 11; i >= 0; i--) {
-    const ts = new Date(now - i * 300_000).toISOString().replace(/\.\d{3}Z$/, 'Z');
-    frames.push({
-      id: `live-fallback-${i}`,
-      timestamp: ts,
-      label: formatRadarFrameLabel(ts),
-      source: 'noaa-mrms',
-      hasAlaska: true,
-      hasHawaii: true,
-    });
-  }
-  return {
+  return buildSteppedRadarFrames({
     mode: 'live',
     source: 'noaa-mrms',
+    endMs: now,
+    stepMs: 300_000,
+    count: 12,
+    idPrefix: 'live-fallback',
+    hasAlaska: true,
+    hasHawaii: true,
     fallback: true,
     warnings: ['radar-fallback'],
-    frames,
-  };
+  });
 }
 
 function buildUpstreamRadarUrl(opts: {
@@ -150,7 +150,7 @@ export async function fetchRadarImagePng(opts: {
     await res.body?.cancel().catch(() => {});
     return null;
   }
-  const ct = res.headers.get('content-type') ?? '';
+  const ct = (res.headers.get('content-type') ?? '').toLowerCase();
   if (!ct.includes('image/png')) {
     await res.body?.cancel().catch(() => {});
     return null;

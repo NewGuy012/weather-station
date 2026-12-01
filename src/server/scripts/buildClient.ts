@@ -6,9 +6,24 @@ import { ASSET_SECURITY_HEADERS } from '../api';
 const outDir = 'dist/client';
 
 const SECURITY_HEADERS = `/*
-${Object.entries(ASSET_SECURITY_HEADERS)
+${Object.entries({
+  ...ASSET_SECURITY_HEADERS,
+  'Strict-Transport-Security': 'max-age=31536000; includeSubDomains',
+})
   .map(([k, v]) => `  ${k}: ${v}`)
   .join('\n')}
+
+/
+  Cache-Control: no-cache
+
+/index.html
+  Cache-Control: no-cache
+
+/chunk-*
+  Cache-Control: public, max-age=31536000, immutable
+
+/favicon-*
+  Cache-Control: public, max-age=31536000, immutable
 `;
 
 async function buildClient(): Promise<void> {

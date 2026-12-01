@@ -467,8 +467,9 @@ describe('Cloudflare Worker Entrypoint & Cache', () => {
     await cache.setBlob('b1', bigBlob, 'image/png', 10_000, now);
     await cache.setBlob('b2', bigBlob, 'image/png', 10_000, now);
     await cache.setBlob('b3', bigBlob, 'image/png', 10_000, now);
-    expect(cache.stats()).toEqual({ jsonCount: 2, blobCount: 2, backend: 'cloudflare-workers' });
     expect(await cache.getBlob('b1', now)).toBeNull();
+    expect(await cache.getBlob('b2', now)).not.toBeNull();
+    expect(await cache.getBlob('b3', now)).not.toBeNull();
 
     clearWorkerMemoryCache();
 

@@ -14,32 +14,6 @@ interface BlobCacheHit {
   createdAt: number;
 }
 
-interface CacheStats {
-  jsonCount: number;
-  blobCount: number;
-  backend?: string;
-}
-
-export interface WeatherCacheStore {
-  getJson<T>(key: string, now?: number, includeStale?: boolean): Promise<CacheHit<T> | null>;
-  setJson<T>(
-    key: string,
-    value: T,
-    ttlMs: number | null,
-    now?: number,
-    staleGraceMs?: number,
-  ): Promise<void>;
-  getBlob(key: string, now?: number): Promise<BlobCacheHit | null>;
-  setBlob(
-    key: string,
-    data: Uint8Array,
-    contentType: string,
-    ttlMs: number | null,
-    now?: number,
-  ): Promise<void>;
-  stats(): CacheStats;
-}
-
 interface MemoryEntry<T> {
   value: T;
   contentType: string;
@@ -51,14 +25,20 @@ interface MemoryEntry<T> {
 const MAX_MEMORY_ENTRIES = 32;
 const MAX_BLOB_MEMORY_BYTES = 16 * 1024 * 1024;
 const HISTORICAL_EDGE_TTL_SECONDS = 7 * 24 * 60 * 60;
-const MIN_STALE_EDGE_GRACE_SECONDS = 60 * 60;
 
 const memoryJsonCache = new Map<string, MemoryEntry<unknown>>();
 const memoryBlobCache = new Map<string, MemoryEntry<Uint8Array>>();
 let memoryBlobBytes = 0;
 
 function setBoundedBlob(key: string, entry: MemoryEntry<Uint8Array>): void {
-  if (entry.value.byteLength > MAX_BLOB_MEMORY_BYTES) return;
+  if (entry.value.byteLength > MAX_BLOB_MEMORY_BYTES) {
+    const existing = memoryBlobCache.get(key);
+    if (existing) {
+      memoryBlobCache.delete(key);
+      memoryBlobBytes -= existing.value.byteLength;
+    }
+    return;
+  }
   setBoundedLru(memoryBlobCache, key, entry, MAX_MEMORY_ENTRIES, (old) => {
     memoryBlobBytes -= old.value.byteLength;
   });
@@ -100,7 +80,7 @@ export interface WaitUntilContext {
   waitUntil(promise: Promise<unknown>): void;
 }
 
-export class WorkerWeatherCache implements WeatherCacheStore {
+export class WorkerWeatherCache {
   constructor(private readonly ctx?: WaitUntilContext) {}
 
   private async getEntry<T>(
@@ -183,13 +163,7 @@ export class WorkerWeatherCache implements WeatherCacheStore {
   ): Promise<void> {
     const expiresAt = ttlMs === null ? null : now + ttlMs;
     const resolvedGraceMs =
-      ttlMs === null
-        ? null
-        : kind === 'json'
-          ? staleGraceMs !== undefined
-            ? Math.max(0, staleGraceMs)
-            : Math.max(MIN_STALE_EDGE_GRACE_SECONDS * 1000, ttlMs * 3)
-          : 0;
+      ttlMs === null ? null : kind === 'json' ? Math.max(0, staleGraceMs ?? 0) : 0;
     const staleUntil =
       expiresAt === null || resolvedGraceMs === null ? null : expiresAt + resolvedGraceMs;
     storeMemory(key, { value, contentType, createdAt: now, expiresAt, staleUntil });
@@ -297,13 +271,5 @@ export class WorkerWeatherCache implements WeatherCacheStore {
   ): Promise<void> {
     const copy = new Uint8Array(data);
     await this.setEntry('blob', setBoundedBlob, key, copy, contentType, copy, ttlMs, now);
-  }
-
-  stats(): CacheStats {
-    return {
-      jsonCount: memoryJsonCache.size,
-      blobCount: memoryBlobCache.size,
-      backend: 'cloudflare-workers',
-    };
   }
 }

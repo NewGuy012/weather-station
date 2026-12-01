@@ -1,7 +1,7 @@
 import { lstat } from 'node:fs/promises';
 import path from 'node:path';
 import homepage from '../../index.html';
-import { ASSET_SECURITY_HEADERS } from './api';
+import { ASSET_SECURITY_HEADERS, BASE_SECURITY_HEADERS } from './api';
 import worker from '../worker/index';
 
 const isProd = process.env.NODE_ENV === 'production';
@@ -10,37 +10,52 @@ const port = Number.isInteger(rawPort) && rawPort > 0 && rawPort <= 65535 ? rawP
 const hostname = process.env.HOST || '127.0.0.1';
 const distClientDir = path.resolve(process.cwd(), 'dist/client');
 
+function textResponse(status: number, body: string, extraHeaders?: HeadersInit): Response {
+  return new Response(body, {
+    status,
+    headers: { ...BASE_SECURITY_HEADERS, ...extraHeaders },
+  });
+}
+
+function fileAssetResponse(file: ReturnType<typeof Bun.file>, method: string): Response {
+  return new Response(method === 'HEAD' ? null : file, {
+    headers: {
+      ...ASSET_SECURITY_HEADERS,
+      ...(method === 'HEAD'
+        ? { 'Content-Type': file.type, 'Content-Length': String(file.size) }
+        : {}),
+    },
+  });
+}
+
 async function serveBuiltAsset(pathname: string, method: string): Promise<Response> {
   let decoded = '/';
   try {
     decoded = decodeURIComponent(pathname);
   } catch {
-    return new Response('Bad Request', { status: 400 });
+    return textResponse(400, 'Bad Request');
   }
-  if (decoded.includes('\0')) {
-    return new Response('Bad Request', { status: 400 });
+  if (decoded.includes('\0') || decoded.includes('\\')) {
+    return textResponse(400, 'Bad Request');
   }
   if (decoded.split('/').some((seg) => seg.startsWith('.') || seg === '_headers')) {
-    return new Response('Not Found', { status: 404 });
+    return textResponse(404, 'Not Found');
   }
 
   const candidate = path.resolve(distClientDir, `.${decoded === '/' ? '/index.html' : decoded}`);
   if (candidate.startsWith(`${distClientDir}${path.sep}`)) {
     const info = await lstat(candidate).catch(() => null);
     if (info && !info.isSymbolicLink() && info.isFile()) {
-      return new Response(method === 'HEAD' ? null : Bun.file(candidate), {
-        headers: ASSET_SECURITY_HEADERS,
-      });
+      return fileAssetResponse(Bun.file(candidate), method);
     }
   }
 
   const spaEntry = path.join(distClientDir, 'index.html');
-  if (await Bun.file(spaEntry).exists()) {
-    return new Response(method === 'HEAD' ? null : Bun.file(spaEntry), {
-      headers: ASSET_SECURITY_HEADERS,
-    });
+  const spaFile = Bun.file(spaEntry);
+  if (await spaFile.exists()) {
+    return fileAssetResponse(spaFile, method);
   }
-  return new Response('Missing dist/client build. Run `bun run build` first.', { status: 500 });
+  return textResponse(500, 'Missing dist/client build. Run `bun run build` first.');
 }
 
 const server = Bun.serve({
@@ -58,12 +73,12 @@ const server = Bun.serve({
       return worker.fetch(req);
     }
     if (req.method !== 'GET' && req.method !== 'HEAD') {
-      return new Response('Method Not Allowed', { status: 405, headers: { Allow: 'GET, HEAD' } });
+      return textResponse(405, 'Method Not Allowed', { Allow: 'GET, HEAD' });
     }
     if (isProd) {
       return serveBuiltAsset(pathname, req.method);
     }
-    return new Response('Not Found', { status: 404 });
+    return textResponse(404, 'Not Found');
   },
   development: !isProd && {
     hmr: true,

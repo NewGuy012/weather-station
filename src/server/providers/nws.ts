@@ -1,5 +1,6 @@
 import { STATE_BY_CODE } from '../../shared/states';
 import type { AlertsResponse, GeoJsonFeature, WeatherAlert } from '../../shared/types';
+import { toNullProto } from '../../shared/units';
 import { fetchBoundedJson } from './http';
 
 const NWS_ALERTS_URL = 'https://api.weather.gov/alerts/active?status=actual';
@@ -59,8 +60,25 @@ function extractAlertStates(ugcList: string[] | undefined): string[] {
   return Array.from(found);
 }
 
+const ALLOWED_GEOM_TYPES = new Set(['Polygon', 'MultiPolygon', 'GeometryCollection']);
+
+function clipText(val: string, maxLen: number): string {
+  return val.length > maxLen ? val.slice(0, maxLen) : val;
+}
+
+function isValidAlertGeometry(
+  geom: NwsFeature['geometry'],
+): geom is NonNullable<NwsFeature['geometry']> & { geometries?: unknown } {
+  if (!geom || typeof geom !== 'object' || !ALLOWED_GEOM_TYPES.has(geom.type)) return false;
+  if (geom.type === 'GeometryCollection') {
+    const geoms = (geom as { geometries?: unknown }).geometries;
+    return Array.isArray(geoms);
+  }
+  return Array.isArray(geom.coordinates);
+}
+
 export function parseNwsAlerts(raw: NwsResponse): AlertsResponse {
-  const byState: Record<string, WeatherAlert[]> = {};
+  const byState: Record<string, WeatherAlert[]> = toNullProto({});
   const polygonFeatures: GeoJsonFeature[] = [];
   const seenAlertIds = new Set<string>();
   const features = Array.isArray(raw?.features) ? raw.features : [];
@@ -72,21 +90,22 @@ export function parseNwsAlerts(raw: NwsResponse): AlertsResponse {
     const states = extractAlertStates(props.geocode?.UGC);
     if (states.length === 0) continue;
 
-    const id = props.id ?? feat.id ?? `${props.event}-${props.effective ?? ''}`;
+    const id = clipText(props.id ?? feat.id ?? `${props.event}-${props.effective ?? ''}`, 256);
     if (seenAlertIds.has(id)) continue;
     seenAlertIds.add(id);
 
+    const event = clipText(props.event, 160);
     const alert: WeatherAlert = {
       id,
-      event: props.event,
+      event,
       severity: normalizeSeverity(props.severity),
-      urgency: props.urgency ?? 'Unknown',
-      headline: props.headline ?? props.event,
-      description: props.description ?? '',
-      instruction: props.instruction ?? null,
-      effective: props.effective ?? '',
-      expires: props.expires ?? '',
-      areaDesc: props.areaDesc ?? '',
+      urgency: clipText(props.urgency ?? 'Unknown', 64),
+      headline: clipText(props.headline ?? event, 400),
+      description: clipText(props.description ?? '', 4000),
+      instruction: props.instruction ? clipText(props.instruction, 2000) : null,
+      effective: clipText(props.effective ?? '', 64),
+      expires: clipText(props.expires ?? '', 64),
+      areaDesc: clipText(props.areaDesc ?? '', 500),
       states,
     };
 
@@ -96,7 +115,7 @@ export function parseNwsAlerts(raw: NwsResponse): AlertsResponse {
       byState[st] = list;
     }
 
-    if (feat.geometry) {
+    if (isValidAlertGeometry(feat.geometry)) {
       polygonFeatures.push({
         type: 'Feature',
         geometry: feat.geometry,

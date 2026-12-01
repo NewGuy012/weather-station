@@ -3,6 +3,7 @@ import {
   RADAR_BBOX_4326,
   type RadarRegion,
   buildHistoricalRadarFrames,
+  formatUtcIsoSeconds,
 } from '../shared/radar';
 import { STATE_BY_CODE } from '../shared/states';
 import { findStateCity } from '../shared/topCities';
@@ -16,7 +17,7 @@ import type {
   WeatherDatasetResponse,
   WeatherMode,
 } from '../shared/types';
-import type { WeatherCacheStore } from '../worker/cache';
+import type { WorkerWeatherCache } from '../worker/cache';
 import seedHistorical from './data/seedHistorical.json';
 import { logUpstreamWarning } from './providers/http';
 import { fetchActiveNwsAlerts } from './providers/nws';
@@ -50,7 +51,9 @@ const MIN_RADAR_MS = Date.UTC(1995, 0, 1);
 
 const inFlight = new Map<string, Promise<unknown>>();
 
-const BASE_SECURITY_HEADERS: Record<string, string> = {
+const HSTS_HEADER = 'max-age=31536000; includeSubDomains';
+
+export const BASE_SECURITY_HEADERS: Record<string, string> = {
   'X-Content-Type-Options': 'nosniff',
   'X-Frame-Options': 'DENY',
   'Referrer-Policy': 'strict-origin-when-cross-origin',
@@ -62,7 +65,7 @@ export const ASSET_SECURITY_HEADERS: Record<string, string> = {
   'Cross-Origin-Opener-Policy': 'same-origin',
   'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
   'Content-Security-Policy':
-    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'none'",
+    "default-src 'self'; script-src 'self'; script-src-attr 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'none'",
 };
 
 function securityHeaders(cacheControl: string, extraHeaders?: HeadersInit): Headers {
@@ -118,7 +121,7 @@ function isValidIsoDate(value: string | null): value is string {
   return dt.getUTCFullYear() === y && dt.getUTCMonth() === m! - 1 && dt.getUTCDate() === d;
 }
 
-function parseUtcTimestamp(value: string | null, liveWindowOnly = false): string | null {
+function canonicalizeUtcTimestamp(value: string | null): { iso: string; ms: number } | null {
   if (typeof value !== 'string') return null;
   const m = value.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.000)?)?Z$/);
   if (!m) return null;
@@ -135,17 +138,38 @@ function parseUtcTimestamp(value: string | null, liveWindowOnly = false): string
     return null;
   }
   const ms = dt.getTime();
-  const now = Date.now();
-  if (ms < MIN_RADAR_MS || ms > now + 10 * 60_000) return null;
-  if (liveWindowOnly && ms < now - 6 * 3_600_000) return null;
-  return dt.toISOString().replace(/\.\d{3}Z$/, 'Z');
+  return ms < MIN_RADAR_MS ? null : { iso: formatUtcIsoSeconds(ms), ms };
 }
+
+function parseUtcTimestamp(
+  value: string | null,
+  opts: { liveWindowOnly?: boolean; stepMinutes?: number } = {},
+): string | null {
+  const parsed = canonicalizeUtcTimestamp(value);
+  if (!parsed) return null;
+  const now = Date.now();
+  if (parsed.ms > now + 10 * 60_000) return null;
+  if (opts.liveWindowOnly && parsed.ms < now - 6 * 3_600_000) return null;
+  if (opts.stepMinutes && parsed.ms % (opts.stepMinutes * 60_000) !== 0) return null;
+  return parsed.iso;
+}
+
+const DEFAULT_RADAR_ANCHOR =
+  canonicalizeUtcTimestamp(
+    (seedHistorical as unknown as WeatherDatasetResponse).timelineHours[
+      DEFAULT_HISTORICAL_PRESET.defaultFrameIndex ?? 0
+    ] ?? null,
+  )?.iso ?? `${DEFAULT_HISTORICAL_PRESET.endDate}T18:00:00Z`;
 
 function resolveHistoricalRange(url: URL):
   | { ok: true; startDate: string; endDate: string; preset?: HistoricalPreset }
   | { ok: false; error: Response } {
   const presetId = url.searchParams.get('preset');
-  const preset = HISTORICAL_PRESETS.find((p) => p.id === presetId);
+  const preset =
+    presetId !== null ? HISTORICAL_PRESETS.find((p) => p.id === presetId) : undefined;
+  if (presetId !== null && !preset) {
+    return { ok: false, error: jsonError(400, 'Unknown historical preset') };
+  }
   const startParam = url.searchParams.get('startDate');
   const endParam = url.searchParams.get('endDate');
 
@@ -190,7 +214,7 @@ interface CachePolicy<T> {
   ttlMs: number | null | ((val: T) => number | null);
   staleGraceMs?: number;
   allowStale?: boolean;
-  refreshCooldownMs?: number;
+  refreshCooldownMs?: number | ((cached: T) => number);
 }
 
 const ALERTS_CACHE_POLICY: CachePolicy<AlertsResponse> = {
@@ -219,6 +243,14 @@ function boundedPublicCacheControl(
   return `public, max-age=${Math.min(capSeconds, remainingSec)}`;
 }
 
+function hasDegradedWarning(warnings?: DataWarning[]): boolean {
+  return Boolean(
+    warnings?.some(
+      (w) => w === 'partial-data' || w === 'aq-unavailable' || w === 'alerts-unavailable',
+    ),
+  );
+}
+
 function weatherCacheControl(
   ttl: number | null,
   data: { stale?: boolean; warnings?: DataWarning[] },
@@ -226,11 +258,7 @@ function weatherCacheControl(
 ): string {
   if (ttl === null) return 'public, max-age=86400';
   if (data.stale) return 'no-store';
-  if (
-    data.warnings?.some(
-      (w) => w === 'partial-data' || w === 'aq-unavailable' || w === 'alerts-unavailable',
-    )
-  ) {
+  if (hasDegradedWarning(data.warnings)) {
     return boundedPublicCacheControl(expiresAt, DEGRADED_WEATHER_BROWSER_MAX_AGE_S);
   }
   return boundedPublicCacheControl(expiresAt, LIVE_WEATHER_BROWSER_MAX_AGE_S);
@@ -241,17 +269,14 @@ function weatherCachePolicy<T extends { warnings?: DataWarning[] }>(
 ): CachePolicy<T> {
   if (ttl === null) return { ttlMs: null };
   return {
-    ttlMs: (val) =>
-      val.warnings?.some((w) => w === 'partial-data' || w === 'aq-unavailable')
-        ? PARTIAL_LIVE_TTL_MS
-        : ttl,
+    ttlMs: (val) => (hasDegradedWarning(val.warnings) ? PARTIAL_LIVE_TTL_MS : ttl),
     staleGraceMs: WEATHER_STALE_GRACE_MS,
     allowStale: true,
   };
 }
 
 async function getOrCache<T>(
-  cache: WeatherCacheStore,
+  cache: WorkerWeatherCache,
   key: string,
   policy: CachePolicy<T>,
   fetcher: (previous?: T) => Promise<T>,
@@ -259,9 +284,14 @@ async function getOrCache<T>(
 ): Promise<{ value: T; fromCache: boolean; stale: boolean; expiresAt: number | null }> {
   const now = Date.now();
   const allowRefresh = forceRefresh && policy.ttlMs !== null;
-  const cooldownMs = policy.refreshCooldownMs ?? LIVE_REFRESH_COOLDOWN_MS;
   const allowStale = policy.allowStale !== false;
   const hit = await cache.getJson<T>(key, now, allowStale);
+  const cooldownMs =
+    hit && typeof policy.refreshCooldownMs === 'function'
+      ? policy.refreshCooldownMs(hit.value)
+      : typeof policy.refreshCooldownMs === 'number'
+        ? policy.refreshCooldownMs
+        : LIVE_REFRESH_COOLDOWN_MS;
 
   if (hit && !hit.stale && (!allowRefresh || now - hit.createdAt < cooldownMs)) {
     return { value: hit.value, fromCache: true, stale: false, expiresAt: hit.expiresAt };
@@ -288,7 +318,7 @@ async function getOrCache<T>(
 }
 
 async function cachedJson<T extends { cached?: boolean; stale?: boolean; warnings?: DataWarning[] }>(
-  cache: WeatherCacheStore,
+  cache: WorkerWeatherCache,
   key: string,
   policy: CachePolicy<T>,
   fetcher: (previous?: T) => Promise<T>,
@@ -315,7 +345,7 @@ function historicalTtl(endDate: string): number | null {
 
 export async function handleApiRequest(
   req: Request,
-  cache: WeatherCacheStore,
+  cache: WorkerWeatherCache,
 ): Promise<Response | null> {
   const url = new URL(req.url);
   const path = url.pathname;
@@ -324,20 +354,25 @@ export async function handleApiRequest(
     return null;
   }
 
-  if (req.method !== 'GET' && req.method !== 'HEAD') {
-    return jsonError(405, 'Method not allowed', { Allow: 'GET, HEAD' });
-  }
+  const rawRes =
+    req.method !== 'GET' && req.method !== 'HEAD'
+      ? jsonError(405, 'Method not allowed', { Allow: 'GET, HEAD' })
+      : await dispatchApi(url, path, cache);
 
-  const res = await dispatchApi(url, path, cache);
-  return req.method === 'HEAD'
-    ? new Response(null, { status: res.status, headers: res.headers })
-    : res;
+  const res =
+    req.method === 'HEAD'
+      ? new Response(null, { status: rawRes.status, headers: rawRes.headers })
+      : rawRes;
+  if (url.protocol === 'https:') {
+    res.headers.set('Strict-Transport-Security', HSTS_HEADER);
+  }
+  return res;
 }
 
 async function dispatchApi(
   url: URL,
   path: string,
-  cache: WeatherCacheStore,
+  cache: WorkerWeatherCache,
 ): Promise<Response> {
   try {
     if (path === '/api/health') {
@@ -523,7 +558,7 @@ async function dispatchApi(
       const mode = parseMode(url);
       if (mode === 'historical') {
         const anchorParam = url.searchParams.get('anchor');
-        const parsedAnchor = anchorParam !== null ? parseUtcTimestamp(anchorParam) : '2026-11-18T18:00:00Z';
+        const parsedAnchor = anchorParam !== null ? parseUtcTimestamp(anchorParam) : DEFAULT_RADAR_ANCHOR;
         if (!parsedAnchor) {
           return jsonError(400, 'Invalid anchor timestamp');
         }
@@ -542,7 +577,7 @@ async function dispatchApi(
           ttlMs: (val) => (val.fallback ? RADAR_FALLBACK_TTL_MS : RADAR_FRAMES_TTL_MS),
           staleGraceMs: NO_STALE_GRACE_MS,
           allowStale: false,
-          refreshCooldownMs: 0,
+          refreshCooldownMs: (val) => (val.fallback ? 0 : LIVE_REFRESH_COOLDOWN_MS),
         },
         fetchLiveRadarFrames,
         forceRefresh,
@@ -564,7 +599,10 @@ async function dispatchApi(
         return jsonError(400, 'Invalid radar region');
       }
       const region = regionParam as RadarRegion;
-      const ts = parseUtcTimestamp(url.searchParams.get('ts'), mode === 'live');
+      const ts = parseUtcTimestamp(
+        url.searchParams.get('ts'),
+        mode === 'live' ? { liveWindowOnly: true } : { stepMinutes: 5 },
+      );
       if (!ts) {
         return jsonError(400, 'Invalid ts query parameter');
       }
