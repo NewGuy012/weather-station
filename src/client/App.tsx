@@ -65,7 +65,10 @@ function isAbortError(err: unknown): boolean {
   return err instanceof DOMException && err.name === 'AbortError';
 }
 
-const LIVE_CLIENT_TTL_MS = 5 * 60_000;
+const LIVE_CLIENT_TTL_MS = 3 * 60_000;
+const ALERTS_CLIENT_TTL_MS = 2 * 60_000;
+const RADAR_FRAMES_CLIENT_TTL_MS = 2 * 60_000;
+const RADAR_FALLBACK_CLIENT_TTL_MS = 30_000;
 const DEGRADED_CLIENT_TTL_MS = 60_000;
 const MAX_CLIENT_CACHE_ENTRIES = 30;
 const apiClientCache = new Map<string, { data: unknown; fetchedAt: number; ttlMs: number | null }>();
@@ -79,15 +82,43 @@ function getCachedApiEntry<T>(url: string): T | null {
   return null;
 }
 
-function resolveClientTtl(ttlMs: number | null, data: unknown): number | null {
-  if (ttlMs === null || !data || typeof data !== 'object') return ttlMs;
-  const d = data as { stale?: boolean; warnings?: unknown[] };
-  return d.stale || (Array.isArray(d.warnings) && d.warnings.length > 0)
-    ? Math.min(ttlMs, DEGRADED_CLIENT_TTL_MS)
-    : ttlMs;
+export function parseCacheControlMaxAgeMs(header: string | null | undefined): number | null {
+  if (!header) return null;
+  const lower = header.toLowerCase();
+  if (/\bno-store\b/.test(lower)) return 0;
+  const match = lower.match(/\bmax-age\s*=\s*(\d+)\b/);
+  return match ? Number(match[1]) * 1000 : null;
 }
 
-async function fetchCachedApiJson<T>(
+export function resolveClientTtl(
+  ttlMs: number | null,
+  data: unknown,
+  cacheControlHeader?: string | null,
+): number | null {
+  const serverMaxAgeMs = parseCacheControlMaxAgeMs(cacheControlHeader);
+  if (serverMaxAgeMs === 0) return 0;
+
+  if (data && typeof data === 'object') {
+    const d = data as { stale?: boolean; fallback?: boolean; warnings?: unknown[] };
+    const warnings = Array.isArray(d.warnings) ? d.warnings : [];
+    if (d.stale || warnings.includes('stale-cache')) return 0;
+
+    if (ttlMs === null) return null;
+
+    let resolved = ttlMs;
+    if (d.fallback || warnings.includes('radar-fallback')) {
+      resolved = Math.min(resolved, RADAR_FALLBACK_CLIENT_TTL_MS);
+    } else if (warnings.length > 0) {
+      resolved = Math.min(resolved, DEGRADED_CLIENT_TTL_MS);
+    }
+    return serverMaxAgeMs !== null ? Math.min(resolved, serverMaxAgeMs) : resolved;
+  }
+
+  if (ttlMs === null) return null;
+  return serverMaxAgeMs !== null ? Math.min(ttlMs, serverMaxAgeMs) : ttlMs;
+}
+
+export async function fetchCachedApiJson<T>(
   url: string,
   opts: { signal?: AbortSignal; ttlMs?: number | null; forceRefresh?: boolean } = {},
 ): Promise<T> {
@@ -96,18 +127,26 @@ async function fetchCachedApiJson<T>(
   if (hit) return hit;
 
   const reqUrl = forceRefresh ? `${url}${url.includes('?') ? '&' : '?'}refresh=1` : url;
-  const res = await fetch(reqUrl, { signal });
+  const res = await fetch(reqUrl, {
+    signal,
+    ...(forceRefresh ? { cache: 'no-store' as RequestCache } : {}),
+  });
   if (!res.ok) {
     const err = (await res.json().catch(() => ({}))) as { error?: string };
     throw new Error(err.error ?? `Request failed (${res.status})`);
   }
   const data = (await res.json()) as T;
-  setBoundedLru(
-    apiClientCache,
-    url,
-    { data, fetchedAt: Date.now(), ttlMs: resolveClientTtl(ttlMs, data) },
-    MAX_CLIENT_CACHE_ENTRIES,
-  );
+  const resolvedTtl = resolveClientTtl(ttlMs, data, res.headers.get('Cache-Control'));
+  if (resolvedTtl === 0) {
+    apiClientCache.delete(url);
+  } else {
+    setBoundedLru(
+      apiClientCache,
+      url,
+      { data, fetchedAt: Date.now(), ttlMs: resolvedTtl },
+      MAX_CLIENT_CACHE_ENTRIES,
+    );
+  }
   return data;
 }
 
@@ -307,7 +346,7 @@ export function App() {
           opts.targetMode === 'live'
             ? fetchCachedApiJson<AlertsResponse>('/api/alerts', {
                 signal: controller.signal,
-                ttlMs: LIVE_CLIENT_TTL_MS,
+                ttlMs: ALERTS_CLIENT_TTL_MS,
                 forceRefresh: opts.refresh,
               })
                 .then((res) => {
@@ -401,7 +440,7 @@ export function App() {
     setRadarFallback(false);
     fetchCachedApiJson<RadarFramesResponse>('/api/radar/frames?mode=live', {
       signal: controller.signal,
-      ttlMs: 3 * 60_000,
+      ttlMs: RADAR_FRAMES_CLIENT_TTL_MS,
       forceRefresh: radarRetryTick > 0,
     })
       .then((res) => {

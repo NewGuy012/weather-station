@@ -205,7 +205,7 @@ export function TopBar({
     sourceLabel,
     'Weather & Air Quality: Open-Meteo',
     mode === 'live' ? 'Alerts & Radar: NOAA/NWS' : 'Historical Radar: Iowa State IEM NEXRAD',
-    isStale ? 'Serving cached weather within 6h grace while upstream refreshes' : null,
+    isStale ? 'Open-Meteo unavailable — serving cached weather within 6h fallback window' : null,
     isPartialData ? 'Some state batches fell back to prior snapshots' : null,
     alertsUnavailable ? 'NWS alerts feed is temporarily unavailable' : null,
   ]

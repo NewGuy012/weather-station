@@ -524,9 +524,9 @@ export function StateDrawer({
   const drawerAqUnavailable = Boolean(
     aqUnavailable || activeDetail?.warnings?.includes('aq-unavailable'),
   );
-  const drawerIsStale = Boolean(
-    isStale || activeDetail?.stale || activeDetail?.warnings?.includes('stale-cache'),
-  );
+  const drawerIsStale = activeDetail
+    ? Boolean(activeDetail.stale || activeDetail.warnings?.includes('stale-cache'))
+    : Boolean(isStale);
   const baseCurrent = activeDetail?.current ?? snapshot.current;
   const timelineActive = mode === 'historical' && useTimeline;
   const activeSlice = resolveStateSlice(snapshot, timelineIndex, timelineActive);

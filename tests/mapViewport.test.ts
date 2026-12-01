@@ -2,6 +2,11 @@ import { describe, expect, test } from 'bun:test';
 import { type ComponentProps, createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { ExtremesBar } from '../src/client/components/ExtremesBar';
+import {
+  fetchCachedApiJson,
+  parseCacheControlMaxAgeMs,
+  resolveClientTtl,
+} from '../src/client/App';
 import { HourlyChart } from '../src/client/components/HourlyChart';
 import { MapCanvas } from '../src/client/components/MapCanvas';
 import { MetricToolbar } from '../src/client/components/MetricToolbar';
@@ -325,6 +330,19 @@ describe('Colormaps, Time, Exporters & UI Smoke Tests', () => {
     expect(topBarLocalHtml).toContain('Nov 30, 20:06 UTC');
     expect(topBarLocalHtml).toContain('Cached');
 
+    const topBarStaleHtml = renderToStaticMarkup(
+      createElement(TopBar, {
+        ...BASE_TOPBAR_PROPS,
+        liveTimestamp: liveIso,
+        isCached: true,
+        isStale: true,
+      }),
+    );
+    expect(topBarStaleHtml).toContain(
+      'Open-Meteo unavailable — serving cached weather within 6h fallback window',
+    );
+    expect(topBarStaleHtml).toContain('Stale cache');
+
     const topBarUtcHtml = renderToStaticMarkup(
       createElement(TopBar, {
         ...BASE_TOPBAR_PROPS,
@@ -510,6 +528,26 @@ describe('Colormaps, Time, Exporters & UI Smoke Tests', () => {
       expandedDrawerHtml.match(/aria-expanded="true"[^>]*title="Collapse top 10 populated cities \(D\)"/g),
     ).toHaveLength(2);
     expect(expandedDrawerHtml).toContain('Fresno');
+
+    // StateDrawer decouples activeDetail freshness from national /api/states staleness
+    const freshDetailWithStaleMapHtml = renderToStaticMarkup(
+      createElement(StateDrawer, { ...baseDrawerProps, isStale: true }),
+    );
+    expect(freshDetailWithStaleMapHtml).not.toContain('Cached (stale)');
+
+    const snapshotFallbackStaleHtml = renderToStaticMarkup(
+      createElement(StateDrawer, { ...baseDrawerProps, detail: null, isStale: true }),
+    );
+    expect(snapshotFallbackStaleHtml).toContain('Cached (stale)');
+
+    const staleDetailHtml = renderToStaticMarkup(
+      createElement(StateDrawer, {
+        ...baseDrawerProps,
+        isStale: false,
+        detail: makeDetail(dataset, { stale: true, warnings: ['stale-cache'] }),
+      }),
+    );
+    expect(staleDetailHtml).toContain('Cached (stale)');
 
     const alertsOpenHtml = renderToStaticMarkup(
       createElement(AlertsSection, {
@@ -698,5 +736,72 @@ describe('Colormaps, Time, Exporters & UI Smoke Tests', () => {
     expect(alertMapHtml).not.toContain('-94.4,0.36');
     expect(alertMapHtml).not.toContain('-56,458.6');
     expect(alertMapHtml).not.toContain('214.08,517.48');
+  });
+
+  test('aligns client fetch cache TTLs, respects Cache-Control, and skips caching stale responses', async () => {
+    expect(parseCacheControlMaxAgeMs('public, max-age=180')).toBe(180_000);
+    expect(parseCacheControlMaxAgeMs('no-store')).toBe(0);
+    expect(parseCacheControlMaxAgeMs('public, max-age=0')).toBe(0);
+    expect(parseCacheControlMaxAgeMs(null)).toBeNull();
+
+    expect(resolveClientTtl(180_000, { stale: true }, 'no-store')).toBe(0);
+    expect(resolveClientTtl(180_000, { warnings: ['stale-cache'] }, 'public, max-age=60')).toBe(0);
+    expect(resolveClientTtl(null, { stale: true }, 'no-store')).toBe(0);
+    expect(resolveClientTtl(null, { mode: 'historical' }, 'public, max-age=86400')).toBeNull();
+    expect(resolveClientTtl(120_000, { fallback: true, warnings: ['radar-fallback'] }, 'public, max-age=120')).toBe(
+      30_000,
+    );
+    expect(resolveClientTtl(180_000, { warnings: ['aq-unavailable'] }, 'public, max-age=180')).toBe(
+      60_000,
+    );
+    expect(resolveClientTtl(180_000, { ok: true }, 'public, max-age=45')).toBe(45_000);
+
+    const origFetch = globalThis.fetch;
+    const calls: Array<{ url: string; cache?: RequestCache }> = [];
+    let mode: 'fresh' | 'stale' = 'fresh';
+    globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      calls.push({ url, cache: init?.cache });
+      if (mode === 'stale') {
+        return Promise.resolve(
+          Response.json(
+            { ok: true, stale: true, warnings: ['stale-cache'] },
+            { headers: { 'Cache-Control': 'no-store' } },
+          ),
+        );
+      }
+      return Promise.resolve(
+        Response.json({ ok: true, seq: calls.length }, { headers: { 'Cache-Control': 'public, max-age=120' } }),
+      );
+    }) as unknown as typeof fetch;
+
+    try {
+      const testUrl = '/api/test-client-cache-alignment';
+      const first = await fetchCachedApiJson<{ seq: number }>(testUrl, { ttlMs: 180_000 });
+      expect(first.seq).toBe(1);
+      expect(calls).toHaveLength(1);
+
+      // Fresh response is served from client memory cache on immediate repeat
+      const second = await fetchCachedApiJson<{ seq: number }>(testUrl, { ttlMs: 180_000 });
+      expect(second.seq).toBe(1);
+      expect(calls).toHaveLength(1);
+
+      // forceRefresh bypasses both client cache and browser HTTP cache; stale response evicts entry
+      mode = 'stale';
+      const staleRes = await fetchCachedApiJson<{ stale?: boolean }>(testUrl, {
+        ttlMs: 180_000,
+        forceRefresh: true,
+      });
+      expect(staleRes.stale).toBe(true);
+      expect(calls[1]).toEqual({ url: `${testUrl}?refresh=1`, cache: 'no-store' });
+
+      // Subsequent normal fetch is NOT served the stale entry from client cache
+      mode = 'fresh';
+      const afterStale = await fetchCachedApiJson<{ seq: number }>(testUrl, { ttlMs: 180_000 });
+      expect(afterStale.seq).toBe(3);
+      expect(calls).toHaveLength(3);
+    } finally {
+      globalThis.fetch = origFetch;
+    }
   });
 });
