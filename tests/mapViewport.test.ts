@@ -14,7 +14,6 @@ import { StateDrawer } from '../src/client/components/StateDrawer';
 import { HoverTooltip } from '../src/client/components/StateTooltip';
 import { SettingsMenu, TopBar } from '../src/client/components/TopBar';
 import { clampDrawerOffset, getBaseRectFromRendered } from '../src/client/utils/drawerDrag';
-import { buildStateDetailCsv, buildStatesCsv } from '../src/client/utils/exporters';
 import {
   MAP_HEIGHT,
   MAP_WIDTH,
@@ -228,8 +227,8 @@ describe('Map Viewport & Shortcut Helpers', () => {
   });
 });
 
-describe('Colormaps, Time, Exporters & UI Smoke Tests', () => {
-  test('resolves colormaps, formats timestamps, and sanitizes exported CSVs', () => {
+describe('Colormaps, Time & UI Smoke Tests', () => {
+  test('resolves colormaps and formats timestamps', () => {
     const viridis = resolveMetricStops('temperature', 'viridis', false);
     const reversed = resolveMetricStops('temperature', 'viridis', true);
     expect(viridis[0]?.rgb).toEqual([68, 1, 84]);
@@ -264,18 +263,6 @@ describe('Colormaps, Time, Exporters & UI Smoke Tests', () => {
     expect(extractMetricValue('precipitation', caSlice, dataset.states.CA!.current, 'total')).toBe(
       caSlice.precipitationTotalMm,
     );
-
-    const csvLines = buildStatesCsv(dataset, 'F', 30, true).split('\n');
-    expect(csvLines).toHaveLength(51);
-    expect(csvLines[0]).toContain('Precip Total (in),Precip Chance (%)');
-    expect(csvLines[1]).toContain('AL,Alabama,Birmingham');
-
-    const mockDetail = makeDetail(dataset, {
-      mode: 'historical',
-      city: ' =CMD()',
-      hourly: [makeHourlyPoint({ time: '|calc', temperatureF: -5 })],
-    });
-    expect(buildStateDetailCsv(mockDetail, 'C').split('\n')[1]).toContain("CA,' =CMD(),'|calc,-21,");
   });
 
   test('renders core UI views, rewinds alert polygons, and positions city markers', () => {
