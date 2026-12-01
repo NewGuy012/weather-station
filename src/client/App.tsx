@@ -688,7 +688,7 @@ export function App() {
         onResetView={() => setMapResetTick((t) => t + 1)}
         canResetView={mapViewModified}
         onOpenExport={() => {
-          setExportScope(activeDetail ? 'state' : 'national');
+          setExportScope('national');
           setExportOpen(true);
         }}
         isLoading={isLoading}

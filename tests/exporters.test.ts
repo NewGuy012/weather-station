@@ -314,9 +314,35 @@ describe('ExportModal & PrintSheet UI Smoke Tests', () => {
       const html = renderToStaticMarkup(createElement(ExportModal, baseModalProps({ format })));
       expect(html).toContain('role="dialog"');
       expect(html).toContain('Export Weather Report');
+      expect(html).not.toContain('Select a State to Enable');
       expect(html).toMatch(/>Export<\/span><\/button>/);
       expect(html).toContain(expectedFragment);
     }
+
+    const caDetail: StateDetailResponse = {
+      mode: 'historical',
+      code: 'CA',
+      name: 'California',
+      city: 'Los Angeles',
+      lat: 34.05,
+      lon: -118.24,
+      elevationM: 87,
+      timezone: 'UTC',
+      cached: true,
+      fetchedAt: dataset.fetchedAt,
+      startDate: dataset.startDate,
+      endDate: dataset.endDate,
+      current: dataset.states.CA!.current,
+      hourly: [],
+      daily: [],
+      alerts: [],
+    };
+    const stateDrawerExportHtml = renderToStaticMarkup(
+      createElement(ExportModal, baseModalProps({ scope: 'state', detail: caDetail })),
+    );
+    expect(stateDrawerExportHtml).toContain('California (CA) — Los Angeles');
+    expect(stateDrawerExportHtml).toContain('Switch to All 50 States');
+    expect(stateDrawerExportHtml).not.toContain('Select a State to Enable');
 
     const emptyCustomHtml = renderToStaticMarkup(
       createElement(
@@ -354,6 +380,9 @@ describe('ExportModal & PrintSheet UI Smoke Tests', () => {
     );
     expect(tempHtml).toContain('aria-label="Temperature condition combinator"');
     expect(tempHtml).toContain('aria-pressed="true" title="Match any temperature condition (OR)"');
+    expect(tempHtml).toContain('<select aria-label="Temperature condition 1 operator"');
+    expect(tempHtml).toContain('<select aria-label="Temperature condition 2 operator"');
+    expect(tempHtml).toContain('selected=""');
     expect(tempHtml).toContain('Greater than or equal to');
     expect(tempHtml).toContain('Less than or equal to');
     expect(tempHtml).toContain(`Temp = ${pivotF}°F OR &gt; 999°F`);

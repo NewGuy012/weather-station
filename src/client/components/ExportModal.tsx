@@ -1,5 +1,6 @@
 import {
   Check,
+  ChevronDown,
   Download,
   FileJson,
   FileSpreadsheet,
@@ -56,7 +57,7 @@ const FORMAT_OPTIONS: ReadonlyArray<{
   Icon: ComponentType<{ size?: number; className?: string }>;
   iconClass: string;
 }> = [
-  { id: 'pdf', label: 'Print / PDF', Icon: Printer, iconClass: 'text-slate-600 dark:text-slate-300' },
+  { id: 'pdf', label: 'PDF', Icon: Printer, iconClass: 'text-slate-600 dark:text-slate-300' },
   { id: 'csv', label: 'CSV', Icon: FileSpreadsheet, iconClass: 'text-emerald-600 dark:text-emerald-400' },
   { id: 'json', label: 'JSON', Icon: FileJson, iconClass: 'text-amber-600 dark:text-amber-400' },
   { id: 'png', label: 'Map PNG', Icon: Image, iconClass: 'text-sky-600 dark:text-sky-400' },
@@ -312,7 +313,7 @@ function TempFilterPanel({
   };
 
   return (
-    <div className="space-y-2.5">
+    <div className="space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">Match</span>
@@ -334,7 +335,7 @@ function TempFilterPanel({
                       ? 'Match any temperature condition (OR)'
                       : 'Match all temperature conditions (AND)'
                   }
-                  className={pillClass(active, 'px-2.5 py-1 uppercase')}
+                  className={pillClass(active, 'px-2.5 py-0.5 uppercase')}
                 >
                   {comb.toUpperCase()}
                 </button>
@@ -376,76 +377,82 @@ function TempFilterPanel({
         </div>
       </div>
 
-      <div className="space-y-2">
+      <div className="max-h-44 divide-y divide-slate-100 overflow-y-auto rounded-xl border border-slate-200 bg-white dark:divide-slate-800/80 dark:border-slate-700/80 dark:bg-slate-950/60">
         {filter.tempConditions.map((cond, idx) => (
-          <div key={cond.id} className="space-y-2">
-            {idx > 0 && (
-              <div className="flex items-center gap-2">
-                <div className="h-px flex-1 bg-slate-200/80 dark:bg-slate-800" />
-                <span className="rounded-md bg-slate-200/70 px-1.5 py-0.5 text-[10px] font-bold tracking-wide text-slate-600 uppercase dark:bg-slate-800 dark:text-sky-400">
+          <div
+            key={cond.id}
+            className="flex flex-wrap items-center gap-2 px-3 py-1.5 transition-colors hover:bg-slate-50/70 dark:hover:bg-slate-900/40"
+          >
+            <div className="flex w-11 shrink-0 items-center">
+              {idx === 0 ? (
+                <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">Temp</span>
+              ) : (
+                <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold tracking-wide text-slate-600 uppercase dark:bg-slate-800 dark:text-sky-400">
                   {filter.tempCombinator.toUpperCase()}
                 </span>
-                <div className="h-px flex-1 bg-slate-200/80 dark:bg-slate-800" />
-              </div>
-            )}
-            <div className="flex flex-wrap items-center gap-2">
-              <div
-                role="group"
+              )}
+            </div>
+
+            <div className="relative flex min-w-[11rem] flex-1 items-center sm:flex-initial">
+              <select
+                value={cond.operator}
+                onChange={(e) =>
+                  updateCondition(cond.id, { operator: e.target.value as TempConditionOperator })
+                }
                 aria-label={`Temperature condition ${idx + 1} operator`}
-                className="flex flex-wrap items-center rounded-xl bg-slate-200/70 p-0.5 text-[11px] font-medium dark:bg-slate-800"
+                className="h-8 w-full cursor-pointer appearance-none rounded-lg border border-slate-200 bg-slate-50/90 pr-8 pl-2.5 text-xs font-medium text-slate-800 transition hover:border-slate-300 focus:border-sky-500 focus:outline-none sm:w-56 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-100 dark:hover:border-slate-600 dark:[color-scheme:dark]"
               >
                 {TEMP_OPERATORS.map((op) => {
                   const meta = TEMP_OPERATOR_META[op];
                   return (
-                    <button
+                    <option
                       key={op}
-                      type="button"
-                      onClick={() => updateCondition(cond.id, { operator: op })}
-                      aria-pressed={cond.operator === op}
-                      className={pillClass(cond.operator === op, 'px-2 py-1')}
+                      value={op}
+                      className="bg-white text-slate-900 dark:bg-slate-900 dark:text-slate-100"
                     >
-                      <span className="mr-1 font-mono font-bold text-sky-600 dark:text-sky-400">
-                        {meta.symbol}
-                      </span>
-                      <span>{meta.label}</span>
-                    </button>
+                      {meta.symbol} {meta.label}
+                    </option>
                   );
                 })}
-              </div>
-
-              <div className="relative flex items-center">
-                <input
-                  type="number"
-                  step="1"
-                  inputMode="numeric"
-                  value={cond.value}
-                  onChange={(e) => updateCondition(cond.id, { value: e.target.value })}
-                  placeholder={unit === 'C' ? 'e.g. 20' : 'e.g. 65'}
-                  aria-label={`Temperature condition ${idx + 1} threshold in degrees ${unit}`}
-                  className="w-28 rounded-xl border border-slate-200 bg-white py-1.5 pr-9 pl-3 text-xs font-semibold text-slate-900 tabular-nums placeholder:font-normal placeholder:text-slate-400 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
-                />
-                <span className="pointer-events-none absolute right-2.5 text-xs font-semibold text-slate-400">
-                  °{unit}
-                </span>
-              </div>
-
-              {filter.tempConditions.length > 1 && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    onUpdateFilter({
-                      ...filter,
-                      tempConditions: filter.tempConditions.filter((c) => c.id !== cond.id),
-                    })
-                  }
-                  aria-label={`Remove temperature condition ${idx + 1}`}
-                  title="Remove condition"
-                  className="cursor-pointer rounded-lg p-1.5 text-slate-400 hover:bg-slate-200/70 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
-                >
-                  <X size={13} />
-                </button>
-              )}
+              </select>
+              <ChevronDown
+                size={13}
+                className="pointer-events-none absolute right-2.5 text-slate-400"
+              />
             </div>
+
+            <div className="relative flex shrink-0 items-center">
+              <input
+                type="number"
+                step="1"
+                inputMode="numeric"
+                value={cond.value}
+                onChange={(e) => updateCondition(cond.id, { value: e.target.value })}
+                placeholder={unit === 'C' ? 'e.g. 20' : 'e.g. 65'}
+                aria-label={`Temperature condition ${idx + 1} threshold in degrees ${unit}`}
+                className="h-8 w-28 [appearance:textfield] rounded-lg border border-slate-200 bg-white pr-8 pl-2.5 text-xs font-semibold text-slate-900 tabular-nums placeholder:font-normal placeholder:text-slate-400 hover:border-slate-300 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white dark:hover:border-slate-600 [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+              />
+              <span className="pointer-events-none absolute right-2.5 text-xs font-semibold text-slate-400">
+                °{unit}
+              </span>
+            </div>
+
+            {filter.tempConditions.length > 1 && (
+              <button
+                type="button"
+                onClick={() =>
+                  onUpdateFilter({
+                    ...filter,
+                    tempConditions: filter.tempConditions.filter((c) => c.id !== cond.id),
+                  })
+                }
+                aria-label={`Remove temperature condition ${idx + 1}`}
+                title="Remove condition"
+                className="ml-auto cursor-pointer rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-200/70 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+              >
+                <X size={13} />
+              </button>
+            )}
           </div>
         ))}
       </div>
@@ -800,7 +807,9 @@ export function ExportModal({
               Export Weather Report
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Choose scope, optional state or temperature filters, and export format
+              {showState && detail
+                ? `Detailed weather briefing for ${detail.name} (${detail.code}) — choose an export format`
+                : 'Choose scope, optional state or temperature filters, and export format'}
             </p>
           </div>
           <button
@@ -814,57 +823,65 @@ export function ExportModal({
         </div>
 
         <div className="space-y-2.5 border-b border-slate-100 px-5 py-3 dark:border-slate-800">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <span className="w-14 shrink-0 text-[10px] font-semibold tracking-wider text-slate-400 uppercase">
-              Scope
-            </span>
-            <div className="flex flex-wrap items-center rounded-xl bg-slate-100 p-0.5 text-xs font-medium dark:bg-slate-800">
+          {showState && detail ? (
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
+              <div className="flex items-center gap-2.5">
+                <span className="w-14 shrink-0 text-[10px] font-semibold tracking-wider text-slate-400 uppercase">
+                  Scope
+                </span>
+                <span className="inline-flex items-center rounded-xl bg-slate-100 px-3 py-1.5 text-xs font-semibold text-slate-900 dark:bg-slate-800 dark:text-white">
+                  {detail.name} ({detail.code}) — {detail.city}
+                </span>
+              </div>
               <button
                 type="button"
                 onClick={() => onScopeChange('national')}
-                aria-pressed={activeScope === 'national'}
-                className={pillClass(activeScope === 'national', 'px-3 py-1.5')}
+                className="cursor-pointer text-[11px] font-medium text-sky-600 hover:underline dark:text-sky-400"
               >
-                All 50 States
-              </button>
-              <button
-                type="button"
-                onClick={() => selectCustomScope('states')}
-                aria-pressed={isSelectStates}
-                className={pillClass(isSelectStates, 'flex items-center gap-1.5 px-3 py-1.5')}
-              >
-                <Check size={12} />
-                <span>Select States</span>
-                {selectStatesCount !== null && (
-                  <span className={countBadgeClass(isSelectStates)}>{selectStatesCount}</span>
-                )}
-              </button>
-              <button
-                type="button"
-                onClick={() => selectCustomScope('temperature')}
-                aria-pressed={isTempConditions}
-                className={pillClass(isTempConditions, 'flex items-center gap-1.5 px-3 py-1.5')}
-              >
-                <Thermometer size={12} />
-                <span>Temperature Conditions</span>
-                {tempConditionsCount !== null && (
-                  <span className={countBadgeClass(isTempConditions)}>{tempConditionsCount}</span>
-                )}
-              </button>
-              <button
-                type="button"
-                disabled={!detail}
-                onClick={() => onScopeChange('state')}
-                aria-pressed={activeScope === 'state'}
-                className={pillClass(
-                  activeScope === 'state',
-                  'px-3 py-1.5 disabled:cursor-not-allowed disabled:opacity-40',
-                )}
-              >
-                {detail ? `${detail.name} (${detail.code})` : 'Select a State to Enable'}
+                Switch to All 50 States
               </button>
             </div>
-          </div>
+          ) : (
+            <div className="flex flex-wrap items-center gap-2.5">
+              <span className="w-14 shrink-0 text-[10px] font-semibold tracking-wider text-slate-400 uppercase">
+                Scope
+              </span>
+              <div className="flex flex-wrap items-center rounded-xl bg-slate-100 p-0.5 text-xs font-medium dark:bg-slate-800">
+                <button
+                  type="button"
+                  onClick={() => onScopeChange('national')}
+                  aria-pressed={activeScope === 'national'}
+                  className={pillClass(activeScope === 'national', 'px-3 py-1.5')}
+                >
+                  All 50 States
+                </button>
+                <button
+                  type="button"
+                  onClick={() => selectCustomScope('states')}
+                  aria-pressed={isSelectStates}
+                  className={pillClass(isSelectStates, 'flex items-center gap-1.5 px-3 py-1.5')}
+                >
+                  <Check size={12} />
+                  <span>Select States</span>
+                  {selectStatesCount !== null && (
+                    <span className={countBadgeClass(isSelectStates)}>{selectStatesCount}</span>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => selectCustomScope('temperature')}
+                  aria-pressed={isTempConditions}
+                  className={pillClass(isTempConditions, 'flex items-center gap-1.5 px-3 py-1.5')}
+                >
+                  <Thermometer size={12} />
+                  <span>Temperature Conditions</span>
+                  {tempConditionsCount !== null && (
+                    <span className={countBadgeClass(isTempConditions)}>{tempConditionsCount}</span>
+                  )}
+                </button>
+              </div>
+            </div>
+          )}
 
           <div className="flex flex-wrap items-center gap-2.5">
             <span
