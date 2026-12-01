@@ -43,6 +43,7 @@ bun run dev        # Bun full-stack dev server with HMR (http://localhost:3000)
 
 ```bash
 bun test                         # Run unit, Worker, and API tests
+bun run typecheck                # Run TypeScript typechecking across client, server, and Worker
 bun run check                    # Typecheck, build, and dry-run Cloudflare deploy
 bun run build && bun run deploy  # Build and deploy to Cloudflare Workers
 bun run preview                  # Preview the production bundle locally

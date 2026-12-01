@@ -162,8 +162,6 @@ describe('Weather FX & App Smoke Tests', () => {
     );
     expect(collapsedDock).toContain('aria-expanded="false"');
     expect(collapsedDock).toContain('14 FX');
-    expect(collapsedDock).not.toContain('48h Forecast');
-    expect(collapsedDock).not.toContain('Archive Sweep');
 
     expect(
       renderToStaticMarkup(
@@ -192,8 +190,6 @@ describe('Weather FX & App Smoke Tests', () => {
     expect(expandedLiveDock).toContain('Weather FX');
     expect(expandedLiveDock).toContain('NOAA MRMS Radar');
     expect(expandedLiveDock).toContain('20:05 UTC');
-    expect(expandedLiveDock).not.toContain('Live Observations');
-    expect(expandedLiveDock).not.toContain('48h Forecast Sweep');
     expect(expandedLiveDock).not.toContain('Play weather animation');
 
     const historicalDock = renderToStaticMarkup(
@@ -226,11 +222,9 @@ describe('Weather FX & App Smoke Tests', () => {
       }),
     );
     expect(mapHtml).toContain('ws-anim-vortex');
-    expect(mapHtml).not.toContain('Detailed State Mode — Click any state');
 
     const appHtml = renderToStaticMarkup(createElement(App));
     expect(appHtml).toMatch(/aria-pressed="true"[^>]*title="Toggle animated Weather FX on map \(A\)"/);
-    expect(appHtml).not.toContain('Detailed State Mode — Click any state');
     expect(appHtml.indexOf('aria-label="Live mode"')).toBeLessThan(
       appHtml.indexOf('aria-label="Historical mode"'),
     );

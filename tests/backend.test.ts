@@ -273,9 +273,16 @@ describe('Providers & Shared Utilities', () => {
     expect(partial.states.AK).toBeUndefined();
     expect(partial.warnings).toContain('partial-data');
 
-    // AQ hourly arrays aligned by timestamp string even when offset from weather hourly grid
+    // AQ hourly arrays aligned by timestamp and historical window H/L spans all days
     const caMeta = STATE_BY_CODE.CA!;
-    const detailWeather = makeLocationPayload(caMeta.lat, caMeta.lon, [60, 62, 65]);
+    const detailWeather = makeLocationPayload(caMeta.lat, caMeta.lon, [60, 62, 65], {
+      daily: {
+        time: ['2026-11-15', '2026-11-16'],
+        temperature_2m_max: [62, 74],
+        temperature_2m_min: [48, 39],
+        precipitation_sum: [1.5, 3.1],
+      },
+    });
     const offsetAq = {
       hourly: {
         time: ['2026-11-15T02:00', '2026-11-15T03:00'],
@@ -290,9 +297,12 @@ describe('Providers & Shared Utilities', () => {
       mode: 'historical',
       isHistorical: true,
       startDate: '2026-11-15',
-      endDate: '2026-11-15',
+      endDate: '2026-11-16',
       aqUnavailable: true,
     });
+    expect(detail.current.tempHighF).toBe(74);
+    expect(detail.current.tempLowF).toBe(39);
+    expect(detail.current.precipitationTotalMm).toBe(4.6);
     expect(detail.hourly[0]?.uvIndex).toBeNull();
     expect(detail.hourly[1]?.uvIndex).toBeNull();
     expect(detail.hourly[2]?.uvIndex).toBe(6.4);

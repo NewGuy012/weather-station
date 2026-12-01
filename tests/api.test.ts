@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { handleApiRequest } from '../src/server/api';
+import { setRetryBaseDelayMs } from '../src/server/providers/http';
 import type {
   AlertsResponse,
   RadarFramesResponse,
@@ -12,7 +13,7 @@ import { WorkerWeatherCache, clearWorkerMemoryCache } from '../src/worker/cache'
 import workerApp from '../src/worker/index';
 
 describe('API Router & Security', () => {
-  test('serves health, removes /api/meta, sets security headers, and serves baseline seed', async () => {
+  test('serves health without cache stats, sets security headers, and serves baseline seed', async () => {
     clearWorkerMemoryCache();
     const cache = new WorkerWeatherCache();
 
@@ -21,10 +22,14 @@ describe('API Router & Security', () => {
     expect(healthRes?.headers.get('X-Content-Type-Options')).toBe('nosniff');
     expect(healthRes?.headers.get('X-Frame-Options')).toBe('DENY');
     expect(healthRes?.headers.get('Referrer-Policy')).toBe('strict-origin-when-cross-origin');
+    expect(healthRes?.headers.get('Cross-Origin-Resource-Policy')).toBe('same-origin');
     expect(healthRes?.headers.get('Content-Security-Policy')).toBe(
       "default-src 'none'; frame-ancestors 'none'",
     );
     expect(healthRes?.headers.get('Cache-Control')).toBe('no-store');
+    const healthBody = (await healthRes?.json()) as Record<string, unknown>;
+    expect(healthBody.ok).toBe(true);
+    expect('cache' in healthBody).toBe(false);
 
     const headRes = await handleApiRequest(
       new Request('http://localhost/api/states', { method: 'HEAD' }),
@@ -64,6 +69,7 @@ describe('API Router & Security', () => {
       'http://localhost/api/states?mode=historical&startDate=2099-01-01&endDate=2099-01-02',
       'http://localhost/api/state/CA?city=NotARealCity',
       'http://localhost/api/radar/frames?mode=historical&anchor=invalid-ts',
+      'http://localhost/api/radar/frames?mode=historical&anchor=2026-02-31T00:00:00Z',
       'http://localhost/api/radar/frames?mode=historical&anchor=2099-01-01T00:00:00Z',
       'http://localhost/api/radar/image?region=mars&ts=2026-11-18T18:00:00Z',
       'http://localhost/api/radar/image?region=toString&ts=2026-11-18T18:00:00Z',
@@ -145,6 +151,7 @@ describe('API Router & Security', () => {
     );
 
     const origFetch = globalThis.fetch;
+    setRetryBaseDelayMs(0);
     globalThis.fetch = (() => Promise.reject(new Error('network down'))) as unknown as typeof fetch;
     try {
       // Weather returns 200 stale within 6h grace and schedules background SWR
@@ -232,8 +239,22 @@ describe('API Router & Security', () => {
       );
       expect(cachedFallbackFrames?.status).toBe(200);
       expect(cachedFallbackFrames?.headers.get('Cache-Control')).toBe('public, max-age=30');
+
+      // ?refresh=1 immediately bypasses radar frames cooldown
+      globalThis.fetch = (() =>
+        Promise.resolve(
+          new Response('<Dimension name="time">2026-11-30T20:05:00Z</Dimension>', { status: 200 }),
+        )) as unknown as typeof fetch;
+      const refreshedFrames = await handleApiRequest(
+        new Request('http://localhost/api/radar/frames?mode=live&refresh=1'),
+        cache,
+      );
+      expect(refreshedFrames?.status).toBe(200);
+      expect(refreshedFrames?.headers.get('Cache-Control')).toBe('public, max-age=180');
+      expect(((await refreshedFrames?.json()) as RadarFramesResponse).fallback).toBeUndefined();
     } finally {
       globalThis.fetch = origFetch;
+      setRetryBaseDelayMs(250);
     }
 
     // Live NOAA MRMS timestamps (.000Z) canonicalize cleanly to ...Z cache keys
@@ -329,6 +350,11 @@ describe('Cloudflare Worker Entrypoint & Cache', () => {
     expect((await cache.getJson<{ temp: number }>('live:sample', now + 1000))?.value.temp).toBe(74);
     expect(await cache.getJson('live:sample', now + 6000)).toBeNull();
 
+    // Non-stale reads keep expired entries inside their stale grace window for fallback callers
+    await cache.setJson('live:grace', { temp: 68 }, 5_000, now, 60_000);
+    expect(await cache.getJson('live:grace', now + 6000, false)).toBeNull();
+    expect((await cache.getJson<{ temp: number }>('live:grace', now + 6000, true))?.stale).toBe(true);
+
     await cache.setJson('hist:sample', { temp: 31 }, null, now);
     expect((await cache.getJson<{ temp: number }>('hist:sample', now + 999_999_999))?.value.temp).toBe(31);
 
@@ -337,7 +363,7 @@ describe('Cloudflare Worker Entrypoint & Cache', () => {
     await cache.setBlob('b1', bigBlob, 'image/png', 10_000, now);
     await cache.setBlob('b2', bigBlob, 'image/png', 10_000, now);
     await cache.setBlob('b3', bigBlob, 'image/png', 10_000, now);
-    expect(cache.stats()).toEqual({ jsonCount: 1, blobCount: 2, backend: 'cloudflare-workers' });
+    expect(cache.stats()).toEqual({ jsonCount: 2, blobCount: 2, backend: 'cloudflare-workers' });
     expect(await cache.getBlob('b1', now)).toBeNull();
 
     clearWorkerMemoryCache();

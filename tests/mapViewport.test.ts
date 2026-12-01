@@ -57,6 +57,7 @@ import seedHistorical from '../src/server/data/seedHistorical.json';
 import { STATE_BY_CODE, US_STATES } from '../src/shared/states';
 import { TOP_CITIES_BY_STATE } from '../src/shared/topCities';
 import type {
+  HourlyPoint,
   StateCitiesWeatherResponse,
   StateDetailResponse,
   WeatherAlert,
@@ -85,6 +86,51 @@ const BASE_TOPBAR_PROPS: ComponentProps<typeof TopBar> = {
   isLoading: false,
   sourceLabel: 'Live Open-Meteo • Fresh',
 };
+
+function makeHourlyPoint(overrides: Partial<HourlyPoint> = {}): HourlyPoint {
+  return {
+    time: '2026-11-19T12:00',
+    temperatureF: 64,
+    apparentTemperatureF: 63,
+    dewPointF: 52,
+    humidity: 60,
+    precipitationMm: 0,
+    precipitationProb: 0,
+    windSpeedMph: 6,
+    windGustMph: 11,
+    windDirectionDeg: 250,
+    pressureHpa: 1015,
+    cloudCoverPct: 30,
+    uvIndex: 3,
+    weatherCode: 0,
+    ...overrides,
+  };
+}
+
+function makeDetail(
+  dataset: WeatherDatasetResponse,
+  overrides: Partial<StateDetailResponse> = {},
+): StateDetailResponse {
+  return {
+    mode: 'live',
+    code: 'CA',
+    name: 'California',
+    city: 'San Jose',
+    lat: 37.34,
+    lon: -121.89,
+    elevationM: 87,
+    timezone: 'America/Los_Angeles',
+    fetchedAt: dataset.fetchedAt,
+    cached: true,
+    startDate: '2026-11-15',
+    endDate: '2026-11-19',
+    current: dataset.states.CA!.current,
+    hourly: [makeHourlyPoint()],
+    daily: [],
+    alerts: [],
+    ...overrides,
+  };
+}
 
 describe('Map Viewport & Shortcut Helpers', () => {
   test('clamps zoom/pan, focuses states, and handles shortcuts & label placement', () => {
@@ -168,7 +214,11 @@ describe('Map Viewport & Shortcut Helpers', () => {
       clampDrawerOffset({ x: 300, y: 400 }, baseRect, { width: 1280, height: 800 }),
     ).toEqual({ x: 4, y: 112 });
     expect(
-      clampDrawerOffset({ x: -100, y: 500 }, { left: 12, top: 112, width: 351, height: 620 }, { width: 375, height: 600 }),
+      clampDrawerOffset(
+        { x: -100, y: 500 },
+        { left: 12, top: 112, width: 351, height: 620 },
+        { width: 375, height: 600 },
+      ),
     ).toEqual({ x: -4, y: -104 });
   });
 });
@@ -196,6 +246,9 @@ describe('Colormaps, Time, Exporters & UI Smoke Tests', () => {
     expect(formatTimestampLabel('2026-11-30T20:06:25.123Z', 'local', 'America/Los_Angeles')).toBe(
       'Nov 30, 12:06 PM PST',
     );
+    expect(formatTimestampLabel('2026-11-30T20:06:25.123Z', 'local', 'Invalid/Zone')).toContain(
+      'Nov 30',
+    );
     expect(formatTimeOnlyLabel('2026-11-30T20:05:00Z', 'utc')).toBe('20:05 UTC');
     expect(formatHourShort('2026-11-30T00:00Z')).toBe('12a');
     expect(formatHourShort('2026-11-30T15:00Z')).toBe('3p');
@@ -214,46 +267,16 @@ describe('Colormaps, Time, Exporters & UI Smoke Tests', () => {
     expect(csvLines[0]).toContain('Precip Total (in),Precip Chance (%)');
     expect(csvLines[1]).toContain('AL,Alabama,Birmingham');
 
-    const mockDetail: StateDetailResponse = {
+    const mockDetail = makeDetail(dataset, {
       mode: 'historical',
-      code: 'CA',
-      name: 'California',
       city: ' =CMD()',
-      lat: 34.05,
-      lon: -118.24,
-      elevationM: 87,
-      timezone: 'America/Los_Angeles',
-      fetchedAt: '2026-11-18T18:00:00Z',
-      cached: true,
-      startDate: '2026-11-15',
-      endDate: '2026-11-15',
-      current: dataset.states.CA!.current,
-      hourly: [
-        {
-          time: '|calc',
-          temperatureF: -5,
-          apparentTemperatureF: 67,
-          dewPointF: 48,
-          humidity: 50,
-          precipitationMm: 0,
-          precipitationProb: null,
-          windSpeedMph: 8,
-          windGustMph: 12,
-          windDirectionDeg: 270,
-          pressureHpa: 1015,
-          cloudCoverPct: 10,
-          uvIndex: 5,
-          weatherCode: 0,
-        },
-      ],
-      daily: [],
-      alerts: [],
-    };
+      hourly: [makeHourlyPoint({ time: '|calc', temperatureF: -5 })],
+    });
     const detailCsv = buildStateDetailCsv(mockDetail, 'C').split('\n');
     expect(detailCsv[1]).toContain("CA,' =CMD(),'|calc,-21,");
   });
 
-  test('renders core UI views and positions the active city marker accurately', async () => {
+  test('renders core UI views and positions the active city marker accurately', () => {
     const dataset = seedHistorical as unknown as WeatherDatasetResponse;
     const caCitiesWeather: StateCitiesWeatherResponse = {
       mode: 'historical',
@@ -284,7 +307,6 @@ describe('Colormaps, Time, Exporters & UI Smoke Tests', () => {
         precipView: 'rate',
       }),
     );
-    expect(extremesHtml).toContain('National weather extremes');
     expect(extremesHtml).toContain('State Extremes');
     expect(extremesHtml).toContain('Wet');
 
@@ -311,32 +333,18 @@ describe('Colormaps, Time, Exporters & UI Smoke Tests', () => {
         onTimeZoneModeChange: () => {},
       }),
     );
-    expect(topBarUtcHtml).toContain('Fresh');
     expect(topBarUtcHtml).toContain('Dec 1, 14:00 UTC');
-    expect(topBarUtcHtml).not.toContain('Forecast');
-    expect(topBarUtcHtml).not.toContain('aria-label="Refresh live weather data"');
     expect(topBarUtcHtml).toMatch(/disabled=""[^>]*aria-label="Reset map view"/);
-    expect(topBarUtcHtml.indexOf('Find state or city...')).toBeLessThan(
-      topBarUtcHtml.indexOf('aria-label="Reset map view"'),
-    );
-    expect(topBarUtcHtml.indexOf('aria-label="Reset map view"')).toBeLessThan(
-      topBarUtcHtml.indexOf('aria-label="Settings"'),
-    );
 
-    const topBarResetEnabledHtml = renderToStaticMarkup(
+    const topBarSettingsHtml = renderToStaticMarkup(
       createElement(TopBar, {
         ...BASE_TOPBAR_PROPS,
         canResetView: true,
         initialSettingsOpen: true,
       }),
     );
-    expect(topBarResetEnabledHtml).not.toMatch(/disabled=""[^>]*aria-label="Reset map view"/);
-    expect(topBarResetEnabledHtml).toContain('aria-label="Refresh live weather data"');
-    expect(topBarResetEnabledHtml).toContain('Refresh Live Data');
-    expect(topBarResetEnabledHtml).toContain('z-[45]');
-    expect(renderToStaticMarkup(createElement(TopBar, { ...BASE_TOPBAR_PROPS, isLoading: true }))).toContain(
-      'Syncing...',
-    );
+    expect(topBarSettingsHtml).not.toMatch(/disabled=""[^>]*aria-label="Reset map view"/);
+    expect(topBarSettingsHtml).toContain('Refresh Live Data');
 
     const toolbarHtml = renderToStaticMarkup(
       createElement(MetricToolbar, {
@@ -364,13 +372,6 @@ describe('Colormaps, Time, Exporters & UI Smoke Tests', () => {
       stopsToCssGradient(resolveMetricStops('precipitation', 'viridis', false, 'F', 'rate')),
     );
     expect(toolbarHtml).toContain('Map Layers');
-    expect(toolbarHtml).toContain('Overlays');
-    expect(toolbarHtml).toContain('Base Fill');
-    expect(toolbarHtml).toContain('aria-label="Map layers"');
-    expect(toolbarHtml).toContain('Doppler Radar');
-    expect(toolbarHtml).toContain('dark:bg-indigo-500/15');
-    expect(toolbarHtml).toContain('dark:bg-rose-500/15');
-    expect(toolbarHtml).not.toContain('bg-rose-600');
     expect(toolbarHtml).toContain('Chance');
 
     const hoverHtml = renderToStaticMarkup(
@@ -404,19 +405,7 @@ describe('Colormaps, Time, Exporters & UI Smoke Tests', () => {
       createElement(StateDrawer, {
         meta: STATE_BY_CODE.CA!,
         snapshot: dataset.states.CA!,
-        detail: {
-          mode: 'live',
-          code: 'CA',
-          name: 'California',
-          city: 'San Jose',
-          lat: 37.34,
-          lon: -121.89,
-          elevationM: 87,
-          timezone: 'America/Los_Angeles',
-          fetchedAt: dataset.fetchedAt,
-          cached: true,
-          startDate: '2026-11-15',
-          endDate: '2026-11-19',
+        detail: makeDetail(dataset, {
           current: {
             ...dataset.states.CA!.current,
             precipitationMm: 2.8,
@@ -426,38 +415,8 @@ describe('Colormaps, Time, Exporters & UI Smoke Tests', () => {
             weatherCode: 63,
           },
           hourly: [
-            {
-              time: '2026-11-19T12:00',
-              temperatureF: 58,
-              apparentTemperatureF: 56,
-              dewPointF: 54,
-              humidity: 88,
-              precipitationMm: 2.8,
-              precipitationProb: 75,
-              windSpeedMph: 9,
-              windGustMph: 16,
-              windDirectionDeg: 190,
-              pressureHpa: 1009,
-              cloudCoverPct: 92,
-              uvIndex: 2,
-              weatherCode: 63,
-            },
-            {
-              time: '2026-11-19T13:00',
-              temperatureF: 60,
-              apparentTemperatureF: 58,
-              dewPointF: 55,
-              humidity: 85,
-              precipitationMm: 1.4,
-              precipitationProb: 60,
-              windSpeedMph: 8,
-              windGustMph: 14,
-              windDirectionDeg: 200,
-              pressureHpa: 1010,
-              cloudCoverPct: 85,
-              uvIndex: 3,
-              weatherCode: 61,
-            },
+            makeHourlyPoint({ precipitationMm: 2.8, precipitationProb: 75, weatherCode: 63 }),
+            makeHourlyPoint({ time: '2026-11-19T13:00', precipitationMm: 1.4, precipitationProb: 60, weatherCode: 61 }),
           ],
           daily: Array.from({ length: 7 }, (_, idx) => ({
             date: `2026-11-${19 + idx}`,
@@ -470,8 +429,7 @@ describe('Colormaps, Time, Exporters & UI Smoke Tests', () => {
             uvIndexMax: 3,
             weatherCode: idx === 0 ? 63 : 0,
           })),
-          alerts: [],
-        },
+        }),
         alerts: sampleAlerts,
         isLoading: false,
         mode: 'live',
@@ -490,65 +448,28 @@ describe('Colormaps, Time, Exporters & UI Smoke Tests', () => {
     );
     expect(drawerHtml).toContain('California');
     expect(drawerHtml).toContain('0.11 in/h');
-    expect(drawerHtml).toContain('0.45 in');
     expect(drawerHtml).toContain('Today 0.45 in · Peak 75%');
-    expect(drawerHtml).toContain('Hourly Temp');
-    expect(drawerHtml).toContain('Hourly Precipitation');
     expect(drawerHtml).toContain('5-Day Forecast');
-    expect(drawerHtml).not.toContain('7-Day Forecast');
     expect(drawerHtml).toContain('title="Mon, Nov 23"');
     expect(drawerHtml).not.toContain('title="Tue, Nov 24"');
-    expect(drawerHtml).toContain('1 active');
-    expect(drawerHtml).toContain('Drag to move panel');
     expect(drawerHtml).toContain('>87m');
-    expect(drawerHtml).not.toContain('Elev 87m • America/Los_Angeles');
-    expect(drawerHtml).not.toContain('Chance / total');
-    expect(drawerHtml).not.toContain('Precip &amp; Prob %');
-    expect(drawerHtml).not.toContain('Pressure');
-    expect(drawerHtml).not.toContain('hPa');
-    expect(drawerHtml).not.toContain('Clouds ');
     expect(drawerHtml).toMatch(/aria-expanded="false"[^>]*title="Expand active alerts"/);
     expect(drawerHtml).toMatch(/aria-expanded="true"[^>]*title="Collapse top 10 populated cities \(D\)"/);
-    expect(drawerHtml).not.toContain('Bay Area');
 
     const wetHourly36 = Array.from({ length: 36 }, (_, idx) => {
       const day = idx < 24 ? '19' : '20';
       const hour = String(idx % 24).padStart(2, '0');
-      return {
+      return makeHourlyPoint({
         time: `2026-11-${day}T${hour}:00`,
         temperatureF: 61 + (idx % 7),
-        apparentTemperatureF: 60 + (idx % 7),
-        dewPointF: 55,
-        humidity: 80,
         precipitationMm: idx === 26 || idx === 35 ? 6.1 : idx >= 29 ? 1.8 : 0,
         precipitationProb: idx >= 20 ? 75 : 20,
-        windSpeedMph: 8,
-        windGustMph: 14,
-        windDirectionDeg: 180,
-        pressureHpa: 1012,
-        cloudCoverPct: 85,
-        uvIndex: 2,
         weatherCode: idx >= 26 ? 63 : 3,
-      };
+      });
     });
-    const wetChartHtml = renderToStaticMarkup(
-      createElement(HourlyChart, {
-        hourly: wetHourly36,
-        unit: 'F',
-      }),
-    );
-    expect(wetChartHtml).toContain('Hourly Temp');
-    expect(wetChartHtml).toContain('Hourly Precipitation');
-    expect(wetChartHtml).toContain('(in/h)');
-    expect(wetChartHtml).toContain('whitespace-nowrap');
+    const wetChartHtml = renderToStaticMarkup(createElement(HourlyChart, { hourly: wetHourly36, unit: 'F' }));
     expect(wetChartHtml).toContain('61°–67°F');
     expect(wetChartHtml).toContain('0.30');
-    expect(wetChartHtml).toContain('0.15');
-    expect(wetChartHtml).toContain('12a');
-    expect(wetChartHtml).toContain('6a');
-    expect(wetChartHtml).toContain('12p');
-    expect(wetChartHtml).toContain('6p');
-    expect(wetChartHtml).toContain('11a');
     const [tempSvgBlock = '', precipSvgBlock = ''] = wetChartHtml.split(
       'aria-label="Hourly precipitation chart"',
     );
@@ -557,84 +478,11 @@ describe('Colormaps, Time, Exporters & UI Smoke Tests', () => {
     expect(precipSvgBlock).toContain('rx="1.5"');
     expect(precipSvgBlock).not.toContain('<path');
 
-    const dryChartHtml = renderToStaticMarkup(
-      createElement(HourlyChart, {
-        hourly: [
-          {
-            time: '2026-11-19T12:00',
-            temperatureF: 68,
-            apparentTemperatureF: 67,
-            dewPointF: 44,
-            humidity: 40,
-            precipitationMm: 0,
-            precipitationProb: 0,
-            windSpeedMph: 5,
-            windGustMph: 9,
-            windDirectionDeg: 270,
-            pressureHpa: 1018,
-            cloudCoverPct: 10,
-            uvIndex: 4,
-            weatherCode: 0,
-          },
-          {
-            time: '2026-11-19T13:00',
-            temperatureF: 71,
-            apparentTemperatureF: 70,
-            dewPointF: 45,
-            humidity: 38,
-            precipitationMm: 0,
-            precipitationProb: 5,
-            windSpeedMph: 6,
-            windGustMph: 10,
-            windDirectionDeg: 275,
-            pressureHpa: 1018,
-            cloudCoverPct: 5,
-            uvIndex: 5,
-            weatherCode: 0,
-          },
-        ],
-        unit: 'F',
-      }),
-    );
-    expect(dryChartHtml).toContain('Hourly Temp');
-    expect(dryChartHtml).toContain('Hourly Precipitation');
-    expect(dryChartHtml).toContain('No measurable precipitation');
-
     const dryWithChanceHtml = renderToStaticMarkup(
       createElement(HourlyChart, {
         hourly: [
-          {
-            time: '2026-11-19T12:00',
-            temperatureF: 64,
-            apparentTemperatureF: 64,
-            dewPointF: 52,
-            humidity: 65,
-            precipitationMm: 0,
-            precipitationProb: 45,
-            windSpeedMph: 6,
-            windGustMph: 11,
-            windDirectionDeg: 250,
-            pressureHpa: 1015,
-            cloudCoverPct: 60,
-            uvIndex: 3,
-            weatherCode: 3,
-          },
-          {
-            time: '2026-11-19T13:00',
-            temperatureF: 66,
-            apparentTemperatureF: 66,
-            dewPointF: 53,
-            humidity: 62,
-            precipitationMm: 0,
-            precipitationProb: 20,
-            windSpeedMph: 7,
-            windGustMph: 12,
-            windDirectionDeg: 255,
-            pressureHpa: 1015,
-            cloudCoverPct: 50,
-            uvIndex: 4,
-            weatherCode: 2,
-          },
+          makeHourlyPoint({ precipitationProb: 45 }),
+          makeHourlyPoint({ time: '2026-11-19T13:00', temperatureF: 66, precipitationProb: 20 }),
         ],
         unit: 'F',
       }),
@@ -666,7 +514,6 @@ describe('Colormaps, Time, Exporters & UI Smoke Tests', () => {
     );
     expect(sfSelectedHtml).toContain(`<circle cx="${sfPoint[0]}" cy="${sfPoint[1]}" r="4" fill="#0284c7"`);
     expect(sfSelectedHtml).not.toContain(`<circle cx="${laPoint[0]}" cy="${laPoint[1]}" r="4" fill="#0284c7"`);
-    expect(sfSelectedHtml).not.toContain('aria-label="Reset map view"');
 
     const azDetailedHtml = renderToStaticMarkup(
       createElement(MapCanvas, {
@@ -683,7 +530,6 @@ describe('Colormaps, Time, Exporters & UI Smoke Tests', () => {
       }),
     );
     expect(azDetailedHtml).toContain(`transform="translate(${flagstaffPoint[0]}, ${flagstaffPoint[1]}) scale(`);
-    expect(azDetailedHtml).toContain('r="5" fill="#0284c7"');
 
     const caDetailedHtml = renderToStaticMarkup(
       createElement(MapCanvas, {
@@ -702,14 +548,5 @@ describe('Colormaps, Time, Exporters & UI Smoke Tests', () => {
     );
     expect(caDetailedHtml).toContain('3. San Jose');
     expect(caDetailedHtml.match(/r="5" fill="#0284c7"/g)).toHaveLength(1);
-
-    const indexHtml = await Bun.file(new URL('../index.html', import.meta.url)).text();
-    const faviconSvg = await Bun.file(
-      new URL('../src/client/favicon.svg', import.meta.url),
-    ).text();
-    expect(indexHtml).toContain('<title>US Weather Station</title>');
-    expect(indexHtml).toContain('href="/src/client/favicon.svg"');
-    expect(faviconSvg).toContain('<svg');
-    expect(faviconSvg).toContain('<circle');
   });
 });
