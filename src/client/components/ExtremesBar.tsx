@@ -8,6 +8,7 @@ import type {
   WeatherMode,
 } from '../../shared/types';
 import {
+  TRACE_PRECIP_MM,
   formatPrecip,
   formatPrecipCompact,
   formatPrecipRate,
@@ -102,11 +103,11 @@ export function ExtremesBar({
       };
     };
 
-    if (useTotal && summary.wettestTotal.slice.precipitationTotalMm >= 0.05) {
+    if (useTotal && summary.wettestTotal.slice.precipitationTotalMm >= TRACE_PRECIP_MM) {
       return makeTotalItem();
     }
 
-    if (summary.wettestRate.slice.precipitationMm >= 0.05) {
+    if (summary.wettestRate.slice.precipitationMm >= TRACE_PRECIP_MM) {
       const code = summary.wettestRate.snap.code;
       const mm = summary.wettestRate.slice.precipitationMm;
       const countNote =
@@ -123,7 +124,7 @@ export function ExtremesBar({
       };
     }
 
-    if (summary.wettestTotal.slice.precipitationTotalMm >= 0.05) {
+    if (summary.wettestTotal.slice.precipitationTotalMm >= TRACE_PRECIP_MM) {
       return makeTotalItem(' • Dry at current hour');
     }
 

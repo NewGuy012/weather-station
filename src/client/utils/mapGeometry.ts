@@ -66,7 +66,7 @@ function decodeUsStateFeatures(): StateFeature[] {
   };
 
   return objects.states.geometries
-    .filter((geom) => Object.hasOwn(STATE_BY_FIPS, String(geom.id ?? '').padStart(2, '0')))
+    .filter((geom) => Boolean(STATE_BY_FIPS[String(geom.id ?? '').padStart(2, '0')]))
     .map((geom) => ({
       type: 'Feature',
       id: geom.id,

@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { setBoundedLru } from '../../shared/lru';
+import { setBoundedLru, touchLru } from '../../shared/lru';
 import { RADAR_BBOX_4326, type RadarRegion } from '../../shared/radar';
 import type { RadarFrame, WeatherMode } from '../../shared/types';
 import { MAP_HEIGHT, MAP_WIDTH, getUsClipPath, usProjection } from '../utils/mapGeometry';
@@ -78,7 +78,7 @@ type WorkCanvas = {
   ctx: OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D | null;
 };
 
-let tileScratch: WorkCanvas | null = null;
+const scratchPool: Record<'tile' | 'out', WorkCanvas | null> = { tile: null, out: null };
 
 function createWorkCanvas(w: number, h: number): WorkCanvas {
   if (typeof OffscreenCanvas !== 'undefined') {
@@ -91,14 +91,16 @@ function createWorkCanvas(w: number, h: number): WorkCanvas {
   return { canvas, ctx: canvas.getContext('2d') };
 }
 
-function getTileScratch(w: number, h: number): WorkCanvas {
-  if (!tileScratch) {
-    tileScratch = createWorkCanvas(w, h);
-  } else if (tileScratch.canvas.width !== w || tileScratch.canvas.height !== h) {
-    tileScratch.canvas.width = w;
-    tileScratch.canvas.height = h;
+function getScratchCanvas(slot: 'tile' | 'out', w: number, h: number): WorkCanvas {
+  let entry = scratchPool[slot];
+  if (!entry) {
+    entry = createWorkCanvas(w, h);
+    scratchPool[slot] = entry;
+  } else if (entry.canvas.width !== w || entry.canvas.height !== h) {
+    entry.canvas.width = w;
+    entry.canvas.height = h;
   }
-  return tileScratch;
+  return entry;
 }
 
 async function loadImagePixels(
@@ -113,7 +115,7 @@ async function loadImagePixels(
     const blob = await res.blob();
     const bitmap = await createImageBitmap(blob);
     try {
-      const { ctx } = getTileScratch(w, h);
+      const { ctx } = getScratchCanvas('tile', w, h);
       if (!ctx) return null;
       ctx.clearRect(0, 0, w, h);
       ctx.drawImage(bitmap, 0, 0, w, h);
@@ -241,23 +243,25 @@ export function DopplerRadarOverlay({
       if (pending) return pending;
 
       const run = async (): Promise<ImageBitmap | null> => {
+        const loadExtras = () =>
+          Promise.all([
+            frame.hasAlaska ? loadRegion('alaska', frame.timestamp) : Promise.resolve(null),
+            frame.hasHawaii ? loadRegion('hawaii', frame.timestamp) : Promise.resolve(null),
+          ]);
+
         let conusPx: Uint32Array | null = null;
         let akPx: Uint32Array | null = null;
         let hiPx: Uint32Array | null = null;
 
-        // When WMS GetCapabilities failed (fallback timestamps), probe only CONUS first before fanning out
+        // When WMS GetCapabilities failed (fallback timestamps), probe CONUS before fanning out
         if (fallbackRef.current && !hasConfirmedFrameRef.current) {
           conusPx = await loadRegion('conus', frame.timestamp);
           if (controller.signal.aborted || !conusPx) return null;
-          [akPx, hiPx] = await Promise.all([
-            frame.hasAlaska ? loadRegion('alaska', frame.timestamp) : Promise.resolve(null),
-            frame.hasHawaii ? loadRegion('hawaii', frame.timestamp) : Promise.resolve(null),
-          ]);
+          [akPx, hiPx] = await loadExtras();
         } else {
-          [conusPx, akPx, hiPx] = await Promise.all([
+          [conusPx, [akPx, hiPx]] = await Promise.all([
             loadRegion('conus', frame.timestamp),
-            frame.hasAlaska ? loadRegion('alaska', frame.timestamp) : Promise.resolve(null),
-            frame.hasHawaii ? loadRegion('hawaii', frame.timestamp) : Promise.resolve(null),
+            loadExtras(),
           ]);
         }
         if (controller.signal.aborted || (!conusPx && !akPx && !hiPx)) return null;
@@ -277,7 +281,7 @@ export function DopplerRadarOverlay({
           if (px !== 0) dst32[i] = px;
         }
 
-        const { canvas: off, ctx: octx } = createWorkCanvas(WORK_W, WORK_H);
+        const { canvas: off, ctx: octx } = getScratchCanvas('out', WORK_W, WORK_H);
         if (!octx) return null;
         octx.putImageData(outImg, 0, 0);
         const bitmap = await createImageBitmap(off);
@@ -320,6 +324,7 @@ export function DopplerRadarOverlay({
 
     const cachedBmp = frameCacheRef.current.get(cacheKey);
     if (cachedBmp) {
+      touchLru(frameCacheRef.current, cacheKey, cachedBmp);
       hasConfirmedFrameRef.current = true;
       onUnavailableChangeRef.current?.(false);
       setImageLoading(false);

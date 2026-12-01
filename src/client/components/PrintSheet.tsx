@@ -6,6 +6,7 @@ import type {
   WeatherDatasetResponse,
 } from '../../shared/types';
 import {
+  TRACE_PRECIP_MM,
   degToCompass,
   formatPrecip,
   formatPrecipProb,
@@ -167,7 +168,7 @@ export function PrintSheet({
                     <td className="py-1">{getWmoInfo(d.weatherCode).label}</td>
                     <td className="py-1">{formatTemp(d.tempMinF, unit, true)}</td>
                     <td className="py-1 font-semibold">{formatTemp(d.tempMaxF, unit, true)}</td>
-                    <td className={`py-1 ${d.precipitationSumMm >= 0.05 ? 'font-semibold text-blue-700' : ''}`}>
+                    <td className={`py-1 ${d.precipitationSumMm >= TRACE_PRECIP_MM ? 'font-semibold text-blue-700' : ''}`}>
                       {formatPrecip(d.precipitationSumMm, unit)}
                     </td>
                     {isLive && (
@@ -208,7 +209,7 @@ export function PrintSheet({
                       {formatWind(h.windSpeedMph, unit)} {degToCompass(h.windDirectionDeg)}
                     </td>
                     <td className="py-0.5">{Math.round(h.humidity)}%</td>
-                    <td className={`py-0.5 ${h.precipitationMm >= 0.05 ? 'font-semibold text-blue-700' : ''}`}>
+                    <td className={`py-0.5 ${h.precipitationMm >= TRACE_PRECIP_MM ? 'font-semibold text-blue-700' : ''}`}>
                       {formatPrecipRate(h.precipitationMm, unit)}
                     </td>
                     {isLive && (
@@ -257,10 +258,10 @@ export function PrintSheet({
                       {formatWind(s.windSpeedMph, unit)} {degToCompass(s.windDirectionDeg)}
                     </td>
                     <td className="py-1">{Math.round(s.humidity)}%</td>
-                    <td className={`py-1 ${s.precipitationMm >= 0.05 ? 'font-semibold text-blue-700' : ''}`}>
+                    <td className={`py-1 ${s.precipitationMm >= TRACE_PRECIP_MM ? 'font-semibold text-blue-700' : ''}`}>
                       {formatPrecipRate(s.precipitationMm, unit)}
                     </td>
-                    <td className={`py-1 ${s.precipitationTotalMm >= 0.05 ? 'font-semibold text-blue-700' : ''}`}>
+                    <td className={`py-1 ${s.precipitationTotalMm >= TRACE_PRECIP_MM ? 'font-semibold text-blue-700' : ''}`}>
                       {formatPrecip(s.precipitationTotalMm, unit)}
                     </td>
                     {isLive && (

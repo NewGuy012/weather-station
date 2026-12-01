@@ -12,6 +12,7 @@ import type {
   TopCityMeta,
   WeatherAlert,
 } from '../../shared/types';
+import { TRACE_PRECIP_MM } from '../../shared/units';
 import {
   MAP_HEIGHT,
   MAP_WIDTH,
@@ -51,6 +52,7 @@ import {
 } from '../utils/scales';
 import { HoverTooltip } from './StateTooltip';
 import { WeatherGlyph } from './WeatherIcon';
+import { usePointerDrag } from '../utils/usePointerDrag';
 import {
   type StatePhenomenon,
   type WeatherPhenomenon,
@@ -76,7 +78,7 @@ function isDryPrecipValue(
 ): boolean {
   return (
     metric === 'precipitation' &&
-    (rawMetric === null || rawMetric < (precipView === 'chance' ? 5 : 0.05))
+    (rawMetric === null || rawMetric < (precipView === 'chance' ? 5 : TRACE_PRECIP_MM))
   );
 }
 
@@ -334,10 +336,9 @@ export function MapCanvas({
     [],
   );
 
-  useEffect(() => {
-    if (!dragActive) return;
-
-    const handlePointerMove = (e: PointerEvent) => {
+  usePointerDrag(
+    dragActive,
+    (e) => {
       const drag = dragRef.current;
       if (!drag || e.pointerId !== drag.pointerId) return;
 
@@ -357,40 +358,23 @@ export function MapCanvas({
           pan: clampPan({ x: drag.origX + dx, y: drag.origY + dy }, prev.zoom, stageSize),
         }));
       }
-    };
-
-    const endDrag = (e: PointerEvent) => {
+    },
+    (e) => {
       const drag = dragRef.current;
-      if (!drag || e.pointerId !== drag.pointerId) return;
-      const shouldSuppress = drag.moved || drag.startedInPanMode;
+      if (e && (!drag || e.pointerId !== drag.pointerId)) return;
+      const shouldSuppress = Boolean(e && drag && (drag.moved || drag.startedInPanMode));
       dragRef.current = null;
       setIsDragging(false);
       setDragActive(false);
-      if (shouldSuppress) {
+      if (!e) {
+        suppressClickRef.current = false;
+      } else if (shouldSuppress) {
         window.setTimeout(() => {
           suppressClickRef.current = false;
         }, 0);
       }
-    };
-
-    const cancelDrag = () => {
-      dragRef.current = null;
-      suppressClickRef.current = false;
-      setIsDragging(false);
-      setDragActive(false);
-    };
-
-    window.addEventListener('pointermove', handlePointerMove);
-    window.addEventListener('pointerup', endDrag);
-    window.addEventListener('pointercancel', endDrag);
-    window.addEventListener('blur', cancelDrag);
-    return () => {
-      window.removeEventListener('pointermove', handlePointerMove);
-      window.removeEventListener('pointerup', endDrag);
-      window.removeEventListener('pointercancel', endDrag);
-      window.removeEventListener('blur', cancelDrag);
-    };
-  }, [dragActive, getStageSize]);
+    },
+  );
 
   useEffect(() => {
     if (!spaceHeld) {

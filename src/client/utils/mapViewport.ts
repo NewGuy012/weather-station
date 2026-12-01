@@ -1,3 +1,5 @@
+import { clamp } from '../../shared/units';
+
 export const MIN_ZOOM = 0.5;
 export const DEFAULT_ZOOM = 1;
 export const MAX_ZOOM = 12;
@@ -38,7 +40,7 @@ export const INITIAL_MAP_VIEW: MapViewState = {
 
 export function clampZoom(zoom: number): number {
   if (!Number.isFinite(zoom)) return DEFAULT_ZOOM;
-  return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Number(zoom.toFixed(2))));
+  return clamp(Number(zoom.toFixed(2)), MIN_ZOOM, MAX_ZOOM);
 }
 
 export function clampPan(pan: PanOffset, zoom: number, stageSize: StageSize): PanOffset {
@@ -47,8 +49,8 @@ export function clampPan(pan: PanOffset, zoom: number, stageSize: StageSize): Pa
   const maxX = Math.max(180, safeWidth * 0.55 * zoom);
   const maxY = Math.max(120, safeHeight * 0.55 * zoom);
   return {
-    x: Math.min(maxX, Math.max(-maxX, Math.round(pan.x * 10) / 10)),
-    y: Math.min(maxY, Math.max(-maxY, Math.round(pan.y * 10) / 10)),
+    x: clamp(Math.round(pan.x * 10) / 10, -maxX, maxX),
+    y: clamp(Math.round(pan.y * 10) / 10, -maxY, maxY),
   };
 }
 
@@ -152,8 +154,7 @@ export function getWheelZoomFactor(deltaY: number, deltaMode: number, ctrlKey: b
   if (!Number.isFinite(deltaY) || deltaY === 0) return 1;
   const normalizedDelta = deltaMode === 1 ? deltaY * 24 : deltaMode === 2 ? deltaY * 320 : deltaY;
   const sensitivity = ctrlKey ? 0.01 : 0.0012;
-  const exponent = Math.min(0.18, Math.max(-0.18, -normalizedDelta * sensitivity));
-  return Math.exp(exponent);
+  return Math.exp(clamp(-normalizedDelta * sensitivity, -0.18, 0.18));
 }
 
 export function isViewModified(view: MapViewState): boolean {
@@ -179,7 +180,11 @@ export function isInteractiveTarget(target: EventTarget | null): boolean {
   const tag = el.tagName?.toUpperCase();
   if (tag === 'BUTTON' || tag === 'A') return true;
   if (typeof el.closest === 'function') {
-    return Boolean(el.closest('button, a, [role="button"], [role="slider"]'));
+    return Boolean(
+      el.closest(
+        'button, a, select, input, textarea, [contenteditable="true"], [role="button"], [role="slider"]',
+      ),
+    );
   }
   return false;
 }

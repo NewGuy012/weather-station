@@ -39,6 +39,7 @@ import type {
   WeatherMode,
 } from '../../shared/types';
 import {
+  TRACE_PRECIP_MM,
   aqiCategory,
   degToCompass,
   formatPrecip,
@@ -64,7 +65,8 @@ import {
   formatMetricMapValue,
   resolveStateSlice,
 } from '../utils/scales';
-import { formatHourShort, getLocalTimeZoneAbbr } from '../utils/time';
+import { formatHourShort, formatUtcDateLabel, getLocalTimeZoneAbbr } from '../utils/time';
+import { usePointerDrag } from '../utils/usePointerDrag';
 import { DrawerWeatherBackdrop } from './DrawerWeatherBackdrop';
 import { HourlyChart } from './HourlyChart';
 import { WeatherIcon } from './WeatherIcon';
@@ -104,17 +106,6 @@ function formatPopulation(pop: number): string {
   if (pop >= 1_000_000) return `${(pop / 1_000_000).toFixed(2)}M`;
   if (pop >= 10_000) return `${Math.round(pop / 1_000)}k`;
   return `${(pop / 1_000).toFixed(1)}k`;
-}
-
-function isDrawerControlTarget(target: EventTarget | null): boolean {
-  if (isInteractiveTarget(target)) return true;
-  if (target && typeof target === 'object' && 'closest' in target) {
-    const el = target as { closest?: (selector: string) => unknown };
-    if (typeof el.closest === 'function') {
-      return Boolean(el.closest('select, input, textarea, [contenteditable="true"]'));
-    }
-  }
-  return false;
 }
 
 function ConditionCell({
@@ -361,10 +352,9 @@ export function StateDrawer({
   } | null>(null);
   const isMoved = dragOffset.x !== 0 || dragOffset.y !== 0;
 
-  useEffect(() => {
-    if (!dragActive) return;
-
-    const handlePointerMove = (e: PointerEvent) => {
+  usePointerDrag(
+    dragActive,
+    (e) => {
       const session = dragSessionRef.current;
       if (!session || e.pointerId !== session.pointerId) return;
       const dx = e.clientX - session.startX;
@@ -374,40 +364,23 @@ export function StateDrawer({
         setIsDragging(true);
       }
       if (session.moved) {
-        const next = clampDrawerOffset(
-          { x: session.origOffset.x + dx, y: session.origOffset.y + dy },
-          session.baseRect,
-          { width: window.innerWidth, height: window.innerHeight },
+        setDragOffset(
+          clampDrawerOffset(
+            { x: session.origOffset.x + dx, y: session.origOffset.y + dy },
+            session.baseRect,
+            { width: window.innerWidth, height: window.innerHeight },
+          ),
         );
-        setDragOffset(next);
       }
-    };
-
-    const endDrag = (e: PointerEvent) => {
+    },
+    (e) => {
       const session = dragSessionRef.current;
-      if (!session || e.pointerId !== session.pointerId) return;
+      if (e && (!session || e.pointerId !== session.pointerId)) return;
       dragSessionRef.current = null;
       setIsDragging(false);
       setDragActive(false);
-    };
-
-    const cancelDrag = () => {
-      dragSessionRef.current = null;
-      setIsDragging(false);
-      setDragActive(false);
-    };
-
-    window.addEventListener('pointermove', handlePointerMove);
-    window.addEventListener('pointerup', endDrag);
-    window.addEventListener('pointercancel', endDrag);
-    window.addEventListener('blur', cancelDrag);
-    return () => {
-      window.removeEventListener('pointermove', handlePointerMove);
-      window.removeEventListener('pointerup', endDrag);
-      window.removeEventListener('pointercancel', endDrag);
-      window.removeEventListener('blur', cancelDrag);
-    };
-  }, [dragActive]);
+    },
+  );
 
   useEffect(() => {
     if (!isMoved) return;
@@ -439,7 +412,7 @@ export function StateDrawer({
   }, [isMoved]);
 
   const handleHeaderPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
-    if (e.button !== 0 || isDrawerControlTarget(e.target)) return;
+    if (e.button !== 0 || isInteractiveTarget(e.target)) return;
     const aside = asideRef.current;
     if (!aside) return;
     e.preventDefault();
@@ -460,7 +433,7 @@ export function StateDrawer({
   };
 
   const handleHeaderDoubleClick = (e: ReactMouseEvent<HTMLDivElement>) => {
-    if (isDrawerControlTarget(e.target)) return;
+    if (isInteractiveTarget(e.target)) return;
     setDragOffset({ x: 0, y: 0 });
   };
 
@@ -558,10 +531,10 @@ export function StateDrawer({
       if (peakProb >= 15) {
         return {
           primary: `Peak ${Math.round(peakProb)}%`,
-          sub: peakRate >= 0.05 ? `@ ${formatHourShort(peakProbTime)} • ${formatPrecipRate(peakRate, unit)}` : `@ ${formatHourShort(peakProbTime)}`,
+          sub: peakRate >= TRACE_PRECIP_MM ? `@ ${formatHourShort(peakProbTime)} • ${formatPrecipRate(peakRate, unit)}` : `@ ${formatHourShort(peakProbTime)}`,
         };
       }
-      if (peakRate >= 0.05) {
+      if (peakRate >= TRACE_PRECIP_MM) {
         return {
           primary: formatPrecipRate(peakRate, unit),
           sub: `@ ${formatHourShort(peakRateTime)}`,
@@ -584,7 +557,7 @@ export function StateDrawer({
         peakTime = h.time;
       }
     }
-    if (peakRate >= 0.05) {
+    if (peakRate >= TRACE_PRECIP_MM) {
       return {
         primary: formatPrecipRate(peakRate, unit),
         sub: `${peakTime.slice(5, 10)} ${formatHourShort(peakTime)}`,
@@ -594,7 +567,7 @@ export function StateDrawer({
   }, [activeDetail?.hourly, mode, matchedHourlyIdx, unit, baseCurrent.precipitationProbMax]);
 
   const activeProbLabel = formatPrecipProb(current.precipitationProb);
-  const isActivelyWet = current.precipitationMm >= 0.05;
+  const isActivelyWet = current.precipitationMm >= TRACE_PRECIP_MM;
   const tzAbbr = useMemo(
     () => (activeDetail?.timezone ? getLocalTimeZoneAbbr(new Date(), activeDetail.timezone) : null),
     [activeDetail?.timezone],
@@ -827,28 +800,15 @@ export function StateDrawer({
               {daily.map((d, idx) => {
                 const leftPct = ((d.tempMinF - weekMin) / weekSpan) * 100;
                 const widthPct = Math.max(8, ((d.tempMaxF - d.tempMinF) / weekSpan) * 100);
-                const dateObj = new Date(`${d.date}T12:00:00Z`);
-                const fullDateLabel = dateObj.toLocaleDateString('en-US', {
-                  weekday: 'short',
-                  month: 'short',
-                  day: 'numeric',
-                  timeZone: 'UTC',
-                });
+                const fullDateLabel = formatUtcDateLabel(d.date, 'full');
                 const dayLabel =
                   mode === 'live'
                     ? idx === 0
                       ? 'Today'
-                      : dateObj.toLocaleDateString('en-US', {
-                          weekday: 'short',
-                          timeZone: 'UTC',
-                        })
-                    : dateObj.toLocaleDateString('en-US', {
-                        month: 'short',
-                        day: 'numeric',
-                        timeZone: 'UTC',
-                      });
+                      : formatUtcDateLabel(d.date, 'weekday')
+                    : formatUtcDateLabel(d.date, 'monthDay');
                 const dayProb = formatPrecipProb(d.precipitationProbMax);
-                const hasDayPrecip = d.precipitationSumMm >= 0.05;
+                const hasDayPrecip = d.precipitationSumMm >= TRACE_PRECIP_MM;
                 const hasDayProb = d.precipitationProbMax !== null && d.precipitationProbMax >= 10;
 
                 return (
@@ -1052,8 +1012,8 @@ export function StateDrawer({
                   const rawMetric = extractMetricValue(metric, slice, c.current, precipView);
                   const isPrecipMetric = metric === 'precipitation';
                   const isCityWet = isPrecipMetric
-                    ? rawMetric !== null && rawMetric >= (precipView === 'chance' ? 15 : 0.05)
-                    : slice.precipitationMm >= 0.05;
+                    ? rawMetric !== null && rawMetric >= (precipView === 'chance' ? 15 : TRACE_PRECIP_MM)
+                    : slice.precipitationMm >= TRACE_PRECIP_MM;
                   const metricDisplay =
                     isPrecipMetric && precipView !== 'chance'
                       ? formatPrecipCompact(rawMetric ?? 0, unit)
@@ -1103,7 +1063,7 @@ export function StateDrawer({
                         >
                           {isPrecipMetric
                             ? metricDisplay
-                            : slice.precipitationMm >= 0.05
+                            : slice.precipitationMm >= TRACE_PRECIP_MM
                               ? formatPrecipCompact(slice.precipitationMm, unit)
                               : metric === 'temperature'
                                 ? formatWind(slice.windSpeedMph, unit)
@@ -1181,7 +1141,7 @@ export function StateDrawer({
                   </button>
                   <div className="flex items-center gap-2 tabular-nums">
                     <span className="font-semibold">{formatTemp(slice.temperatureF, unit)}</span>
-                    {(metric === 'precipitation' || slice.precipitationMm >= 0.05) && (
+                    {(metric === 'precipitation' || slice.precipitationMm >= TRACE_PRECIP_MM) && (
                       <span className="text-[11px] font-semibold text-blue-600 dark:text-sky-400">
                         {formatPrecipCompact(
                           metric === 'precipitation' && precipView === 'total'

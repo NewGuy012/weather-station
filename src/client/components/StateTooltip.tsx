@@ -1,6 +1,7 @@
 import { AlertTriangle, CloudRain, Droplets, Wind } from './Icons';
 import type { StateWeatherSnapshot, TempUnit, WeatherAlert } from '../../shared/types';
 import {
+  TRACE_PRECIP_MM,
   degToCompass,
   formatPrecip,
   formatPrecipProb,
@@ -42,9 +43,9 @@ export function HoverTooltip({
   const top = y > vh - 210 ? y - 176 : y + 16;
 
   const probLabel = formatPrecipProb(slice.precipitationProb);
-  const hasActivePrecip = slice.precipitationMm >= 0.05;
+  const hasActivePrecip = slice.precipitationMm >= TRACE_PRECIP_MM;
   const hasElevatedProb = (slice.precipitationProb ?? 0) >= 20;
-  const hasTotalPrecip = slice.precipitationTotalMm >= 0.05;
+  const hasTotalPrecip = slice.precipitationTotalMm >= TRACE_PRECIP_MM;
   const precipHighlighted = hasActivePrecip || hasElevatedProb;
 
   const precipText = hasActivePrecip

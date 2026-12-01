@@ -7,7 +7,14 @@ import type {
   TempUnit,
   WeatherMode,
 } from '../../shared/types';
-import { convertTemp, convertWind, formatPrecipDisplay, formatTemp } from '../../shared/units';
+import {
+  clamp,
+  convertTemp,
+  convertWind,
+  formatPrecipDisplay,
+  formatTemp,
+  toNullProto,
+} from '../../shared/units';
 
 type Rgb = readonly [number, number, number];
 type RawStop = readonly [value: number, rgb: Rgb];
@@ -231,21 +238,21 @@ export const COLORMAPS: ColormapOption[] = [
   },
 ];
 
-export const COLORMAP_BY_ID: Record<ColormapId, ColormapOption> = Object.fromEntries(
-  COLORMAPS.map((c) => [c.id, c]),
-) as Record<ColormapId, ColormapOption>;
+export const COLORMAP_BY_ID: Record<ColormapId, ColormapOption> = toNullProto(
+  Object.fromEntries(COLORMAPS.map((c) => [c.id, c])) as Record<ColormapId, ColormapOption>,
+);
 
 export function getNextColormapId(current: ColormapId): ColormapId {
   const idx = COLORMAPS.findIndex((c) => c.id === current);
   return COLORMAPS[(idx + 1) % COLORMAPS.length]?.id ?? 'default';
 }
 
-export function inferTimelineStrideHours(timeline: ReadonlyArray<{ time: string }>): number {
+function inferTimelineStrideHours(timeline: ReadonlyArray<{ time: string }>): number {
   if (timeline.length < 2) return 1;
   const t0 = Date.parse(timeline[0]!.time);
   const t1 = Date.parse(timeline[1]!.time);
   if (!Number.isFinite(t0) || !Number.isFinite(t1) || t1 <= t0) return 1;
-  return Math.max(1, Math.min(6, Math.round((t1 - t0) / 3_600_000)));
+  return clamp(Math.round((t1 - t0) / 3_600_000), 1, 6);
 }
 
 function estimateTimelinePrecipTotalMm(
@@ -333,7 +340,7 @@ export function getMetricDisplayLabel(
 }
 
 function samplePalette<T>(items: readonly T[], normalizedPos: number): { a: T; b: T; frac: number } {
-  const t = Math.max(0, Math.min(1, normalizedPos));
+  const t = clamp(normalizedPos, 0, 1);
   const scaled = t * (items.length - 1);
   const lo = Math.floor(scaled);
   const hi = Math.min(items.length - 1, Math.ceil(scaled));
@@ -362,7 +369,7 @@ export function resolveMetricStops(
     rgb,
     label: spec.formatStopLabel(value, unit, idx === spec.stops.length - 1 ? '+' : ''),
   }));
-  const option = (Object.hasOwn(COLORMAP_BY_ID, colormap) ? COLORMAP_BY_ID[colormap] : undefined) ?? COLORMAPS[0]!;
+  const option = COLORMAP_BY_ID[colormap] ?? COLORMAPS[0]!;
 
   if (!option.palette) {
     if (!reverse) return baseStops;

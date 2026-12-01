@@ -1,6 +1,8 @@
 import { useId, useState } from 'react';
 import type { HourlyPoint, TempUnit } from '../../shared/types';
 import {
+  TRACE_PRECIP_MM,
+  clamp,
   fToC,
   formatPrecip,
   formatPrecipProb,
@@ -105,33 +107,18 @@ function formatPrecipTick(val: number, unit: TempUnit): string {
 }
 
 function computeNicePrecipScale(maxMm: number, unit: TempUnit): PrecipScale {
-  if (unit === 'C') {
-    const top =
-      PRECIP_MM_TOPS.find((candidate) => candidate >= maxMm) ??
-      Math.ceil(maxMm / 20) * 20;
-    const mid = top / 2;
-    return {
-      maxMm: top,
-      ticks: [
-        { valueMm: 0, label: '0' },
-        { valueMm: mid, label: formatPrecipTick(mid, unit) },
-        { valueMm: top, label: formatPrecipTick(top, unit) },
-      ],
-    };
-  }
-
-  const maxIn = maxMm / 25.4;
-  const topIn =
-    PRECIP_IN_TOPS.find((candidate) => candidate >= maxIn) ??
-    Math.ceil(maxIn / 2) * 2;
-  const midIn = topIn / 2;
-  const topMm = topIn * 25.4;
+  const factor = unit === 'C' ? 1 : 25.4;
+  const tops = unit === 'C' ? PRECIP_MM_TOPS : PRECIP_IN_TOPS;
+  const fallbackStep = unit === 'C' ? 20 : 2;
+  const maxUnit = maxMm / factor;
+  const topUnit = tops.find((c) => c >= maxUnit) ?? Math.ceil(maxUnit / fallbackStep) * fallbackStep;
+  const midUnit = topUnit / 2;
   return {
-    maxMm: topMm,
+    maxMm: topUnit * factor,
     ticks: [
       { valueMm: 0, label: '0' },
-      { valueMm: midIn * 25.4, label: formatPrecipTick(midIn, unit) },
-      { valueMm: topMm, label: formatPrecipTick(topIn, unit) },
+      { valueMm: midUnit * factor, label: formatPrecipTick(midUnit, unit) },
+      { valueMm: topUnit * factor, label: formatPrecipTick(topUnit, unit) },
     ],
   };
 }
@@ -198,6 +185,44 @@ function precipBarClass(point: HourlyPoint, isHovered: boolean): string {
       : 'fill-blue-500/85 dark:fill-blue-400/85';
   }
   return isHovered ? 'fill-sky-500 dark:fill-sky-300' : 'fill-sky-400/85 dark:fill-sky-400/75';
+}
+
+function PlotHorizontalGrid({
+  rows,
+}: {
+  rows: Array<{ key: string | number; y: number; isBase: boolean; label: string | null }>;
+}) {
+  return (
+    <>
+      {rows.map((row) => (
+        <g key={row.key}>
+          <line
+            x1={PLOT_LEFT}
+            y1={row.y}
+            x2={PLOT_RIGHT}
+            y2={row.y}
+            className={
+              row.isBase
+                ? 'stroke-slate-300/85 dark:stroke-slate-700/75'
+                : 'stroke-slate-200/80 dark:stroke-slate-700/45'
+            }
+            strokeDasharray={row.isBase ? undefined : '2 3'}
+            strokeWidth={row.isBase ? 1 : 0.8}
+          />
+          {row.label !== null && (
+            <text
+              x={PLOT_LEFT - 6}
+              y={row.y + 3}
+              textAnchor="end"
+              className="fill-slate-400 text-[9.5px] tabular-nums"
+            >
+              {row.label}
+            </text>
+          )}
+        </g>
+      ))}
+    </>
+  );
 }
 
 function PlotGuides({
@@ -331,11 +356,8 @@ export function HourlyChart({
 
   let startIdx = 0;
   if (hourly.length > maxPoints && activeIndex !== null && activeIndex >= 0) {
-    const clampedTarget = Math.min(hourly.length - 1, Math.max(0, activeIndex));
-    startIdx = Math.max(
-      0,
-      Math.min(hourly.length - maxPoints, clampedTarget - Math.floor(maxPoints / 2)),
-    );
+    const clampedTarget = clamp(activeIndex, 0, hourly.length - 1);
+    startIdx = clamp(clampedTarget - Math.floor(maxPoints / 2), 0, hourly.length - maxPoints);
   }
   const points = hourly.slice(startIdx, startIdx + maxPoints);
   const localActiveIdx =
@@ -352,7 +374,7 @@ export function HourlyChart({
   const totalPrecipMm = points.reduce((sum, p) => sum + Math.max(0, p.precipitationMm), 0);
   const maxPrecipMm = Math.max(0, ...points.map((p) => Math.max(0, p.precipitationMm)));
   const maxProb = Math.max(0, ...points.map((p) => Math.max(0, p.precipitationProb ?? 0)));
-  const hasMeasurablePrecip = maxPrecipMm >= 0.05;
+  const hasMeasurablePrecip = maxPrecipMm >= TRACE_PRECIP_MM;
   const precipScale = computeNicePrecipScale(maxPrecipMm, unit);
 
   const tempPlotBottom = PAD_TOP + TEMP_PLOT_H;
@@ -361,7 +383,7 @@ export function HourlyChart({
   const precipSvgHeight = precipPlotBottom + PAD_BOTTOM;
 
   const slotW = points.length > 1 ? DATA_W / (points.length - 1) : DATA_W;
-  const barWidth = Math.max(3, Math.min(8, slotW * 0.68));
+  const barWidth = clamp(slotW * 0.68, 3, 8);
   const tickIndices = computeTimeTickIndices(points);
 
   const coords: CoordPoint[] = points.map((p, i) => {
@@ -369,7 +391,7 @@ export function HourlyChart({
     const tVal = temps[i] ?? tempScale.min;
     const tempY = tempPlotBottom - ((tVal - tempScale.min) / tempSpan) * TEMP_PLOT_H;
     const precipH =
-      p.precipitationMm >= 0.05
+      p.precipitationMm >= TRACE_PRECIP_MM
         ? Math.min(
             PRECIP_PLOT_H,
             Math.max(2.5, (p.precipitationMm / precipScale.maxMm) * PRECIP_PLOT_H),
@@ -433,38 +455,14 @@ export function HourlyChart({
             </linearGradient>
           </defs>
 
-          {tempScale.gridTicks.map((tick) => {
-            const y = tempPlotBottom - ((tick - tempScale.min) / tempSpan) * TEMP_PLOT_H;
-            const isBase = tick === tempScale.min;
-            const showLabel = tempScale.labelTicks.includes(tick);
-            return (
-              <g key={`tg-${tick}`}>
-                <line
-                  x1={PLOT_LEFT}
-                  y1={y}
-                  x2={PLOT_RIGHT}
-                  y2={y}
-                  className={
-                    isBase
-                      ? 'stroke-slate-300/85 dark:stroke-slate-700/75'
-                      : 'stroke-slate-200/80 dark:stroke-slate-700/45'
-                  }
-                  strokeDasharray={isBase ? undefined : '2 3'}
-                  strokeWidth={isBase ? 1 : 0.8}
-                />
-                {showLabel && (
-                  <text
-                    x={PLOT_LEFT - 6}
-                    y={y + 3}
-                    textAnchor="end"
-                    className="fill-slate-400 text-[9.5px] tabular-nums"
-                  >
-                    {Math.round(tick)}°
-                  </text>
-                )}
-              </g>
-            );
-          })}
+          <PlotHorizontalGrid
+            rows={tempScale.gridTicks.map((tick) => ({
+              key: `tg-${tick}`,
+              y: tempPlotBottom - ((tick - tempScale.min) / tempSpan) * TEMP_PLOT_H,
+              isBase: tick === tempScale.min,
+              label: tempScale.labelTicks.includes(tick) ? `${Math.round(tick)}°` : null,
+            }))}
+          />
 
           <PlotGuides
             coords={coords}
@@ -528,11 +526,7 @@ export function HourlyChart({
             active ? (
               <span className="shrink-0 tabular-nums font-medium text-blue-600 dark:text-sky-300">
                 {active.point.time.slice(5, 10)} {formatHourShort(active.point.time)} ·{' '}
-                {active.point.precipitationMm >= 0.05
-                  ? formatPrecipRate(active.point.precipitationMm, unit)
-                  : unit === 'C'
-                    ? '0 mm/h'
-                    : '0 in/h'}
+                {formatPrecipRate(active.point.precipitationMm, unit)}
                 {activeProbLabel ? ` · ${activeProbLabel}` : ''}
               </span>
             ) : (
@@ -542,7 +536,7 @@ export function HourlyChart({
             )
           ) : (
             <span className="shrink-0 tabular-nums text-slate-400">
-              {unit === 'C' ? '0 mm' : '0 in'}
+              {formatPrecip(0, unit)}
             </span>
           )}
         </div>
@@ -555,35 +549,14 @@ export function HourlyChart({
             className="w-full overflow-visible select-none"
             onMouseLeave={() => setHoverIdx(null)}
           >
-            {precipScale.ticks.map((tick) => {
-              const y = precipPlotBottom - (tick.valueMm / precipScale.maxMm) * PRECIP_PLOT_H;
-              const isBase = tick.valueMm === 0;
-              return (
-                <g key={`pg-${tick.label}`}>
-                  <line
-                    x1={PLOT_LEFT}
-                    y1={y}
-                    x2={PLOT_RIGHT}
-                    y2={y}
-                    className={
-                      isBase
-                        ? 'stroke-slate-300/85 dark:stroke-slate-700/75'
-                        : 'stroke-slate-200/80 dark:stroke-slate-700/45'
-                    }
-                    strokeDasharray={isBase ? undefined : '2 3'}
-                    strokeWidth={isBase ? 1 : 0.8}
-                  />
-                  <text
-                    x={PLOT_LEFT - 6}
-                    y={y + 3}
-                    textAnchor="end"
-                    className="fill-slate-400 text-[9.5px] tabular-nums"
-                  >
-                    {tick.label}
-                  </text>
-                </g>
-              );
-            })}
+            <PlotHorizontalGrid
+              rows={precipScale.ticks.map((tick) => ({
+                key: `pg-${tick.label}`,
+                y: precipPlotBottom - (tick.valueMm / precipScale.maxMm) * PRECIP_PLOT_H,
+                isBase: tick.valueMm === 0,
+                label: tick.label,
+              }))}
+            />
 
             <PlotGuides
               coords={coords}

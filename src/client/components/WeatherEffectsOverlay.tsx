@@ -5,6 +5,7 @@ import type {
   StateWeatherSnapshot,
   WeatherAlert,
 } from '../../shared/types';
+import { clamp } from '../../shared/units';
 import {
   type StatePhenomenon,
   type WeatherPhenomenon,
@@ -302,12 +303,12 @@ function stepParticles(
 
 function targetParticleCount(zone: ActiveRenderZone): number {
   const { phenomenon, strength } = zone.statePhenomenon;
-  if (phenomenon === 'fog') return Math.max(2, Math.min(6, Math.round(2 + strength * 2.2)));
+  if (phenomenon === 'fog') return clamp(Math.round(2 + strength * 2.2), 2, 6);
   const profile = PARTICLE_PROFILES[phenomenon];
   if (!profile) return 0;
   const [min, max, base, gain] = profile;
-  const areaScale = Math.max(0.45, Math.min(1.6, Math.sqrt(zone.width * zone.height) / 55));
-  return Math.max(min, Math.min(max, Math.round((base + strength * gain) * areaScale)));
+  const areaScale = clamp(Math.sqrt(zone.width * zone.height) / 55, 0.45, 1.6);
+  return clamp(Math.round((base + strength * gain) * areaScale), min, max);
 }
 
 export function WeatherEffectsOverlay({
@@ -647,9 +648,9 @@ export function WeatherEffectsOverlay({
             isDrizzle ? 0.95 : 1.55,
             (p) => drawFallStreak(p, tilt, fallH, streakLen, isDrizzle ? 0.85 : 1.25, strokeColor),
             (p) => {
-              if (!isDrizzle && Math.random() < 0.55) {
+              if (!isDrizzle && rt.splashes.length < 24 && Math.random() < 0.55) {
                 rt.splashes.push({
-                  x: p.x + tilt * p.life * 0.9,
+                  x: p.x + tilt * p.life * 0.9 * zoomScale,
                   y: p.y + fallH * 0.92,
                   progress: 0,
                   radius: (2.2 + strength * 1.5) * zoomScale,
@@ -819,18 +820,20 @@ export function WeatherEffectsOverlay({
 
         // 6. Clouds drawn over upper precipitation origin
         if (hasClouds) {
-          if (phenomenon === 'cloudy') {
-            ctx.save();
-            ctx.globalAlpha *= 0.36;
-            for (const cl of clouds) {
-              drawCloudCluster(ctx, cl.x, cl.y, cl.width, 'drizzle', palette, 0);
-            }
-            ctx.restore();
-          } else {
-            for (const cl of clouds) {
-              drawCloudCluster(ctx, cl.x, cl.y, cl.width, phenomenon, palette, flashAlpha);
-            }
+          ctx.save();
+          if (phenomenon === 'cloudy') ctx.globalAlpha *= 0.36;
+          for (const cl of clouds) {
+            drawCloudCluster(
+              ctx,
+              cl.x,
+              cl.y,
+              cl.width,
+              phenomenon,
+              palette,
+              phenomenon === 'cloudy' ? 0 : flashAlpha,
+            );
           }
+          ctx.restore();
         }
 
         if (flashAlpha > 0.02 && rt.lightning.segments.length > 0) {

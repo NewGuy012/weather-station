@@ -1,5 +1,5 @@
 import { type Dispatch, type SetStateAction, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { setBoundedLru } from '../shared/lru';
+import { setBoundedLru, touchLru } from '../shared/lru';
 import { DEFAULT_HISTORICAL_PRESET, HISTORICAL_PRESETS } from '../shared/presets';
 import { buildHistoricalRadarFrames } from '../shared/radar';
 import { STATE_BY_CODE, US_STATES } from '../shared/states';
@@ -66,18 +66,34 @@ function isAbortError(err: unknown): boolean {
 }
 
 const LIVE_CLIENT_TTL_MS = 5 * 60_000;
+const DEGRADED_CLIENT_TTL_MS = 60_000;
 const MAX_CLIENT_CACHE_ENTRIES = 30;
 const apiClientCache = new Map<string, { data: unknown; fetchedAt: number; ttlMs: number | null }>();
+
+function getCachedApiEntry<T>(url: string): T | null {
+  const hit = apiClientCache.get(url);
+  if (hit && (hit.ttlMs === null || Date.now() - hit.fetchedAt < hit.ttlMs)) {
+    touchLru(apiClientCache, url, hit);
+    return hit.data as T;
+  }
+  return null;
+}
+
+function resolveClientTtl(ttlMs: number | null, data: unknown): number | null {
+  if (ttlMs === null || !data || typeof data !== 'object') return ttlMs;
+  const d = data as { stale?: boolean; warnings?: unknown[] };
+  return d.stale || (Array.isArray(d.warnings) && d.warnings.length > 0)
+    ? Math.min(ttlMs, DEGRADED_CLIENT_TTL_MS)
+    : ttlMs;
+}
 
 async function fetchCachedApiJson<T>(
   url: string,
   opts: { signal?: AbortSignal; ttlMs?: number | null; forceRefresh?: boolean } = {},
 ): Promise<T> {
   const { signal, ttlMs = null, forceRefresh = false } = opts;
-  const hit = !forceRefresh ? apiClientCache.get(url) : undefined;
-  if (hit && (hit.ttlMs === null || Date.now() - hit.fetchedAt < hit.ttlMs)) {
-    return hit.data as T;
-  }
+  const hit = !forceRefresh ? getCachedApiEntry<T>(url) : null;
+  if (hit) return hit;
 
   const reqUrl = forceRefresh ? `${url}${url.includes('?') ? '&' : '?'}refresh=1` : url;
   const res = await fetch(reqUrl, { signal });
@@ -86,7 +102,12 @@ async function fetchCachedApiJson<T>(
     throw new Error(err.error ?? `Request failed (${res.status})`);
   }
   const data = (await res.json()) as T;
-  setBoundedLru(apiClientCache, url, { data, fetchedAt: Date.now(), ttlMs }, MAX_CLIENT_CACHE_ENTRIES);
+  setBoundedLru(
+    apiClientCache,
+    url,
+    { data, fetchedAt: Date.now(), ttlMs: resolveClientTtl(ttlMs, data) },
+    MAX_CLIENT_CACHE_ENTRIES,
+  );
   return data;
 }
 
@@ -108,6 +129,14 @@ function useWeatherEndpoint<T extends { code: string }>(
 
     if (!url) {
       setData(null);
+      setLoading(false);
+      setError(null);
+      return;
+    }
+
+    const cached = !forceRefresh ? getCachedApiEntry<T>(url) : null;
+    if (cached) {
+      setData(cached);
       setLoading(false);
       setError(null);
       return;
@@ -148,7 +177,7 @@ export function App() {
       : 'light';
   });
   const [colormap, setColormap] = useStoredState<ColormapId>('ws-colormap', (saved) =>
-    saved && Object.hasOwn(COLORMAP_BY_ID, saved) ? (saved as ColormapId) : 'default',
+    saved && COLORMAP_BY_ID[saved as ColormapId] ? (saved as ColormapId) : 'default',
   );
   const [reverseColormap, setReverseColormap] = useStoredState<boolean>(
     'ws-colormap-reverse',
@@ -213,8 +242,7 @@ export function App() {
   const datasetRef = useRef<WeatherDatasetResponse | null>(null);
   datasetRef.current = dataset;
 
-  const selectedMeta =
-    selectedCode && Object.hasOwn(STATE_BY_CODE, selectedCode) ? STATE_BY_CODE[selectedCode]! : null;
+  const selectedMeta = selectedCode ? (STATE_BY_CODE[selectedCode] ?? null) : null;
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', theme === 'dark');
@@ -425,7 +453,7 @@ export function App() {
 
   const handleSelectState = useCallback((code: string | null) => {
     setSelectedCode(code);
-    setSelectedCity(code && Object.hasOwn(STATE_BY_CODE, code) ? STATE_BY_CODE[code]!.primaryCity : '');
+    setSelectedCity(code ? (STATE_BY_CODE[code]?.primaryCity ?? '') : '');
   }, []);
 
   const detailUrl = useMemo(() => {

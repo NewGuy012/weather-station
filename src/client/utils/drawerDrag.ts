@@ -1,3 +1,5 @@
+import { clamp } from '../../shared/units';
+
 export interface DrawerOffset {
   x: number;
   y: number;
@@ -10,19 +12,19 @@ export interface DrawerRect {
   height: number;
 }
 
-export interface ViewportBounds {
+interface ViewportBounds {
   width: number;
   height: number;
 }
 
 export const DRAWER_DRAG_THRESHOLD_PX = 4;
-export const DRAWER_VIEWPORT_MARGIN_PX = 8;
+const DRAWER_VIEWPORT_MARGIN_PX = 8;
 
 function cleanZero(n: number): number {
   return n === 0 ? 0 : n;
 }
 
-/** Recover a floating panel's untransformed layout rect from its current screen rect and offset. */
+/** Recover a floating panel's untransformed layout rect from its screen rect and offset. */
 export function getBaseRectFromRendered(
   renderedRect: DrawerRect,
   currentOffset: DrawerOffset,
@@ -35,10 +37,7 @@ export function getBaseRectFromRendered(
   };
 }
 
-/**
- * Clamp a floating panel's translation offset so it stays within the visible viewport
- * with `margin` px of breathing room on all sides.
- */
+/** Clamp a floating panel's translation offset inside the viewport with `margin` px padding. */
 export function clampDrawerOffset(
   rawOffset: DrawerOffset,
   baseRect: DrawerRect,
@@ -53,8 +52,8 @@ export function clampDrawerOffset(
   const minTop = margin;
   const maxTop = Math.max(minTop, safeVpH - baseRect.height - margin);
 
-  const clampedLeft = Math.min(maxLeft, Math.max(minLeft, baseRect.left + rawOffset.x));
-  const clampedTop = Math.min(maxTop, Math.max(minTop, baseRect.top + rawOffset.y));
+  const clampedLeft = clamp(baseRect.left + rawOffset.x, minLeft, maxLeft);
+  const clampedTop = clamp(baseRect.top + rawOffset.y, minTop, maxTop);
 
   return {
     x: cleanZero(Math.round(clampedLeft - baseRect.left)),

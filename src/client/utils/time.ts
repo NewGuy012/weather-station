@@ -1,13 +1,23 @@
+import { setBoundedLru, touchLru } from '../../shared/lru';
 import type { TimeZoneMode } from '../../shared/types';
 
+const MAX_FORMATTER_CACHE = 32;
 const formatterCache = new Map<string, Intl.DateTimeFormat>();
 
 function getFormatter(key: string, options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
-  let fmt = formatterCache.get(key);
-  if (!fmt) {
-    fmt = new Intl.DateTimeFormat('en-US', options);
-    formatterCache.set(key, fmt);
+  const hit = formatterCache.get(key);
+  if (hit) {
+    touchLru(formatterCache, key, hit);
+    return hit;
   }
+  let fmt: Intl.DateTimeFormat;
+  try {
+    fmt = new Intl.DateTimeFormat('en-US', options);
+  } catch {
+    const { timeZone: _ignored, ...fallbackOpts } = options;
+    fmt = new Intl.DateTimeFormat('en-US', fallbackOpts);
+  }
+  setBoundedLru(formatterCache, key, fmt, MAX_FORMATTER_CACHE);
   return fmt;
 }
 
@@ -93,4 +103,19 @@ export function getLocalTimeZoneAbbr(date = new Date(), localTimeZone?: string):
     ...(localTimeZone ? { timeZone: localTimeZone } : {}),
   });
   return m.timeZoneName ?? null;
+}
+
+const UTC_DATE_FORMATS: Record<'full' | 'weekday' | 'monthDay', Intl.DateTimeFormatOptions> = {
+  full: { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' },
+  weekday: { weekday: 'short', timeZone: 'UTC' },
+  monthDay: { month: 'short', day: 'numeric', timeZone: 'UTC' },
+};
+
+export function formatUtcDateLabel(
+  isoDate: string,
+  variant: 'full' | 'weekday' | 'monthDay',
+): string {
+  const date = new Date(`${isoDate}T12:00:00Z`);
+  if (Number.isNaN(date.getTime())) return isoDate;
+  return getFormatter(`utcDate:${variant}`, UTC_DATE_FORMATS[variant]).format(date);
 }
