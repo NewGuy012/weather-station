@@ -364,8 +364,13 @@ describe('Colormaps, Time, Exporters & UI Smoke Tests', () => {
       stopsToCssGradient(resolveMetricStops('precipitation', 'viridis', false, 'F', 'rate')),
     );
     expect(toolbarHtml).toContain('Map Layers');
+    expect(toolbarHtml).toContain('Overlays');
+    expect(toolbarHtml).toContain('Base Fill');
     expect(toolbarHtml).toContain('aria-label="Map layers"');
     expect(toolbarHtml).toContain('Doppler Radar');
+    expect(toolbarHtml).toContain('dark:bg-indigo-500/15');
+    expect(toolbarHtml).toContain('dark:bg-rose-500/15');
+    expect(toolbarHtml).not.toContain('bg-rose-600');
     expect(toolbarHtml).toContain('Chance');
 
     const hoverHtml = renderToStaticMarkup(

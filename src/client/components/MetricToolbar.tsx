@@ -38,6 +38,35 @@ interface MetricToolbarProps {
   alertsCount: number;
 }
 
+type LayerAccent = 'sky' | 'teal' | 'indigo' | 'rose';
+
+const LAYER_ACCENT_STYLES: Record<
+  LayerAccent,
+  { row: string; icon: string; track: string; badge?: string }
+> = {
+  sky: {
+    row: 'bg-sky-50/85 text-sky-900 ring-1 ring-sky-200/90 dark:bg-sky-500/15 dark:text-sky-200 dark:ring-sky-400/30',
+    icon: 'text-sky-600 dark:text-sky-400',
+    track: 'bg-sky-500',
+  },
+  teal: {
+    row: 'bg-teal-50/85 text-teal-900 ring-1 ring-teal-200/90 dark:bg-teal-500/15 dark:text-teal-200 dark:ring-teal-400/30',
+    icon: 'text-teal-600 dark:text-teal-400',
+    track: 'bg-teal-500',
+  },
+  indigo: {
+    row: 'bg-indigo-50/85 text-indigo-900 ring-1 ring-indigo-200/90 dark:bg-indigo-500/15 dark:text-indigo-200 dark:ring-indigo-400/30',
+    icon: 'text-indigo-600 dark:text-indigo-400',
+    track: 'bg-indigo-500',
+  },
+  rose: {
+    row: 'bg-rose-50/85 text-rose-900 ring-1 ring-rose-200/90 dark:bg-rose-500/15 dark:text-rose-200 dark:ring-rose-400/30',
+    icon: 'text-rose-600 dark:text-rose-400',
+    track: 'bg-rose-500',
+    badge: 'bg-rose-500/15 text-rose-700 dark:bg-rose-500/25 dark:text-rose-200',
+  },
+};
+
 const PRECIP_VIEW_OPTIONS: ReadonlyArray<{ id: PrecipView; label: string; liveOnly?: boolean }> = [
   { id: 'rate', label: 'Rate' },
   { id: 'total', label: 'Total' },
@@ -78,26 +107,27 @@ export function MetricToolbar({
   const metricLabel = getMetricDisplayLabel(metric, precipView, mode);
   const unitLabel = getMetricUnitLabel(metric, unit, precipView);
   const visiblePrecipOptions = PRECIP_VIEW_OPTIONS.filter((opt) => !opt.liveOnly || mode === 'live');
+
   const overlayButtons: Array<{
     key: string;
     label: string;
     active: boolean;
     onClick: () => void;
-    activeClass: string;
-    icon: ReactNode;
+    accent: LayerAccent;
+    renderIcon: (iconClass: string) => ReactNode;
     title?: string;
-    badge?: ReactNode;
+    accessory?: ReactNode;
   }> = [
     {
       key: 'radar',
       label: 'Doppler Radar',
       active: showRadar,
       onClick: onToggleRadar,
-      activeClass: 'bg-sky-600 text-white shadow-xs dark:bg-sky-500 dark:text-slate-950',
-      icon: (
+      accent: 'sky',
+      renderIcon: (iconClass) => (
         <Radar
           size={14}
-          className={showRadar ? 'shrink-0 animate-spin' : 'shrink-0'}
+          className={`${iconClass} ${showRadar ? 'animate-spin' : ''}`}
           style={{ animationDuration: '4s' }}
         />
       ),
@@ -107,8 +137,8 @@ export function MetricToolbar({
       label: 'Wind Flow',
       active: showWind,
       onClick: onToggleWind,
-      activeClass: 'bg-teal-600 text-white shadow-xs dark:bg-teal-500 dark:text-slate-950',
-      icon: <Wind size={14} className="shrink-0" />,
+      accent: 'teal',
+      renderIcon: (iconClass) => <Wind size={14} className={iconClass} />,
     },
     ...(onToggleWeatherFx
       ? [
@@ -118,13 +148,13 @@ export function MetricToolbar({
             active: showWeatherFx,
             onClick: onToggleWeatherFx,
             title: 'Toggle animated Weather FX on map (A)',
-            activeClass: 'bg-indigo-600 text-white shadow-xs dark:bg-indigo-500 dark:text-slate-950',
-            icon: <CloudRain size={14} className="shrink-0" />,
-            badge:
+            accent: 'indigo' as const,
+            renderIcon: (iconClass: string) => <CloudRain size={14} className={iconClass} />,
+            accessory:
               showWeatherFx && fxShowcase ? (
                 <span
                   aria-hidden="true"
-                  className="ml-auto h-1.5 w-1.5 rounded-full bg-amber-300 dark:bg-slate-950"
+                  className="h-1.5 w-1.5 rounded-full bg-amber-400"
                 />
               ) : undefined,
           },
@@ -137,14 +167,14 @@ export function MetricToolbar({
             label: 'Alerts',
             active: showAlertPolygons,
             onClick: onToggleAlertPolygons,
-            activeClass: 'bg-rose-600 text-white shadow-xs',
-            icon: <AlertTriangle size={14} className="shrink-0" />,
-            badge: (
+            accent: 'rose' as const,
+            renderIcon: (iconClass: string) => <AlertTriangle size={14} className={iconClass} />,
+            accessory: (
               <span
-                className={`ml-auto rounded-md px-1.5 py-0.5 tabular-nums text-[10px] font-semibold ${
+                className={`rounded-md px-1.5 py-0.5 tabular-nums text-[10px] font-semibold ${
                   showAlertPolygons
-                    ? 'bg-white/20 text-white'
-                    : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400'
+                    ? LAYER_ACCENT_STYLES.rose.badge
+                    : 'bg-slate-200/70 text-slate-600 dark:bg-slate-800 dark:text-slate-400'
                 }`}
               >
                 {alertsCount}
@@ -162,32 +192,62 @@ export function MetricToolbar({
         aria-label="Map layers"
         className="pointer-events-auto relative flex w-full flex-col rounded-2xl border border-slate-200/80 bg-white/85 p-2 shadow-sm backdrop-blur-md dark:border-slate-700/60 dark:bg-slate-900/85"
       >
-        <div className="mb-1.5 border-b border-slate-200/70 px-2 pt-0.5 pb-1 text-[10px] font-semibold tracking-wider text-slate-500 uppercase dark:border-slate-700/60 dark:text-slate-400">
+        <div className="mb-1.5 border-b border-slate-200/70 px-2.5 pt-0.5 pb-1 text-[10px] font-semibold tracking-wider text-slate-500 uppercase dark:border-slate-700/60 dark:text-slate-400">
           Map Layers
         </div>
 
+        <div className="mb-1 px-2.5 text-[9.5px] font-semibold tracking-wider text-slate-400 uppercase dark:text-slate-500">
+          Overlays
+        </div>
+
         <div className="flex flex-col gap-1">
-          {overlayButtons.map((btn) => (
-            <button
-              key={btn.key}
-              type="button"
-              onClick={btn.onClick}
-              aria-pressed={btn.active}
-              title={btn.title}
-              className={`flex w-full items-center gap-2 rounded-xl px-2.5 py-1.5 text-xs font-medium transition ${
-                btn.active
-                  ? btn.activeClass
-                  : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'
-              }`}
-            >
-              {btn.icon}
-              <span>{btn.label}</span>
-              {btn.badge}
-            </button>
-          ))}
+          {overlayButtons.map((btn) => {
+            const styles = LAYER_ACCENT_STYLES[btn.accent];
+            const iconClass = `shrink-0 transition-colors ${
+              btn.active ? styles.icon : 'text-slate-400 dark:text-slate-400'
+            }`;
+            return (
+              <button
+                key={btn.key}
+                type="button"
+                onClick={btn.onClick}
+                aria-pressed={btn.active}
+                title={btn.title}
+                className={`flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-1.5 text-xs font-medium transition ${
+                  btn.active
+                    ? styles.row
+                    : 'text-slate-600 hover:bg-slate-100/85 dark:text-slate-300 dark:hover:bg-slate-800/75'
+                }`}
+              >
+                <span className="flex min-w-0 items-center gap-2">
+                  {btn.renderIcon(iconClass)}
+                  <span className="truncate">{btn.label}</span>
+                </span>
+                <span className="flex shrink-0 items-center gap-1.5">
+                  {btn.accessory}
+                  <span
+                    aria-hidden="true"
+                    className={`inline-flex h-3.5 w-6 shrink-0 items-center rounded-full p-0.5 transition-colors ${
+                      btn.active ? styles.track : 'bg-slate-300/85 dark:bg-slate-700'
+                    }`}
+                  >
+                    <span
+                      className={`h-2.5 w-2.5 rounded-full bg-white shadow-xs transition-transform ${
+                        btn.active ? 'translate-x-2.5' : 'translate-x-0'
+                      }`}
+                    />
+                  </span>
+                </span>
+              </button>
+            );
+          })}
         </div>
 
         <div className="my-2 border-t border-slate-200/70 dark:border-slate-700/60" />
+
+        <div className="mb-1 px-2.5 text-[9.5px] font-semibold tracking-wider text-slate-400 uppercase dark:text-slate-500">
+          Base Fill
+        </div>
 
         <div className="flex flex-col gap-2">
           {metricMenuOpen && (
@@ -198,7 +258,7 @@ export function MetricToolbar({
             >
               <div className="mb-1.5 flex items-center justify-between px-1">
                 <span className="text-[10px] font-semibold tracking-wider text-slate-400 uppercase">
-                  Base Layer
+                  Base Fill
                 </span>
                 <span className="text-[10px] text-slate-400">
                   <kbd className="rounded bg-slate-100 px-1 py-0.5 text-[9px] font-semibold dark:bg-slate-800">
@@ -265,9 +325,16 @@ export function MetricToolbar({
             aria-haspopup="listbox"
             aria-label={`Map metric layer: ${metricLabel} (${unitLabel})`}
             title="Choose weather map layer (P for Precipitation)"
-            className="flex w-full items-center justify-between gap-2 rounded-xl bg-slate-100/85 px-2.5 py-1.5 text-left text-xs font-semibold text-slate-900 transition hover:bg-slate-200/75 dark:bg-slate-800/85 dark:text-white dark:hover:bg-slate-700/80"
+            className="flex w-full items-center justify-between gap-2 rounded-xl bg-slate-100/80 px-2.5 py-1.5 text-left text-xs font-medium text-slate-900 ring-1 ring-slate-200/80 transition hover:bg-slate-100 dark:bg-slate-800/75 dark:text-slate-100 dark:ring-slate-700/70 dark:hover:bg-slate-800"
           >
-            <span className="truncate">{metricLabel}</span>
+            <span className="flex min-w-0 items-center gap-2">
+              <span
+                aria-hidden="true"
+                className="h-3.5 w-3.5 shrink-0 rounded-full ring-1 ring-black/15 dark:ring-white/20"
+                style={{ background: gradient }}
+              />
+              <span className="truncate">{metricLabel}</span>
+            </span>
             <span className="flex shrink-0 items-center gap-1.5">
               <span className="text-[10px] font-medium text-slate-500 dark:text-slate-400">
                 {unitLabel}
@@ -280,17 +347,17 @@ export function MetricToolbar({
           </button>
 
           {metric === 'precipitation' && onPrecipViewChange && (
-            <div className="flex items-center rounded-lg bg-slate-100/90 p-0.5 dark:bg-slate-800/90">
+            <div className="flex items-center rounded-xl bg-slate-100/80 p-0.5 ring-1 ring-slate-200/70 dark:bg-slate-800/70 dark:ring-slate-700/60">
               {visiblePrecipOptions.map((opt) => (
                 <button
                   key={opt.id}
                   type="button"
                   onClick={() => onPrecipViewChange(opt.id)}
                   aria-pressed={precipView === opt.id}
-                  className={`flex-1 rounded-md px-1.5 py-0.5 text-[10px] font-semibold transition ${
+                  className={`flex-1 rounded-lg px-1.5 py-0.5 text-[10px] font-semibold transition ${
                     precipView === opt.id
-                      ? 'bg-blue-600 text-white shadow-xs dark:bg-sky-500 dark:text-slate-950'
-                      : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
+                      ? 'bg-sky-50 text-sky-900 ring-1 ring-sky-200/90 dark:bg-sky-500/20 dark:text-sky-200 dark:ring-sky-400/35'
+                      : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
                   }`}
                 >
                   {opt.label}
@@ -299,7 +366,7 @@ export function MetricToolbar({
             </div>
           )}
 
-          <div className="px-0.5">
+          <div className="px-2.5 pb-0.5">
             <button
               type="button"
               onClick={onCycleColormap}
