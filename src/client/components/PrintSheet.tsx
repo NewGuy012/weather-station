@@ -20,8 +20,7 @@ import {
   DEFAULT_EXPORT_FILTER,
   type ExportFilterConfig,
   type ExportScope,
-  resolveActiveTimestamp,
-  resolveExportSelection,
+  resolveExportContext,
 } from '../utils/exporters';
 import { resolveStateSlice } from '../utils/scales';
 import { formatTimestampLabel } from '../utils/time';
@@ -51,22 +50,20 @@ export const PrintSheet = memo(function PrintSheet({
 }: PrintSheetProps) {
   if (!dataset) return null;
 
-  const activeTime = resolveActiveTimestamp(dataset, timelineIndex, useTimeline);
-  const formattedTime = formatTimestampLabel(activeTime, timeZoneMode);
-  const activeScope: ExportScope = scope === 'state' && !detail ? 'national' : scope;
-  const showState = activeScope === 'state' && detail !== null;
-  const selection = resolveExportSelection(
+  const { showState, activeTimestamp, selection, stateAlerts, reportTitle } = resolveExportContext(
     dataset,
-    activeScope,
+    scope,
     filter,
+    detail,
+    alerts,
     unit,
     timelineIndex,
     useTimeline,
   );
+  const formattedTime = formatTimestampLabel(activeTimestamp, timeZoneMode);
   const totalStatesCount = Object.keys(dataset.states).length;
-  const stateAlerts = detail?.alerts.length ? detail.alerts : alerts;
   const isLive = dataset.mode === 'live';
-  const detailTotalPrecipMm = showState ? Math.max(0, detail.current.precipitationTotalMm ?? 0) : 0;
+  const detailTotalPrecipMm = showState && detail ? Math.max(0, detail.current.precipitationTotalMm ?? 0) : 0;
 
   return (
     <div className="print-only bg-white p-2 text-slate-900">
@@ -75,13 +72,7 @@ export const PrintSheet = memo(function PrintSheet({
           <div className="text-[10px] font-semibold tracking-widest text-slate-500 uppercase">
             US Weather Station • Meteorological Briefing
           </div>
-          <h1 className="mt-0.5 text-2xl font-bold text-slate-900">
-            {showState
-              ? `${detail.name} (${detail.code}) — ${detail.city}`
-              : selection.isFiltered
-                ? 'United States Custom Weather Report'
-                : 'United States 50-State Weather Report'}
-          </h1>
+          <h1 className="mt-0.5 text-2xl font-bold text-slate-900">{reportTitle}</h1>
           {!showState && selection.isFiltered && (
             <div className="mt-1 text-xs font-medium text-slate-600 tabular-nums">
               {selection.filterSummary ? `Filter: ${selection.filterSummary} • ` : ''}
@@ -101,7 +92,7 @@ export const PrintSheet = memo(function PrintSheet({
         </div>
       </div>
 
-      {showState ? (
+      {showState && detail ? (
         <div className="mt-4 space-y-4">
           <div className="print-card grid grid-cols-4 gap-3 rounded-lg border border-slate-300 p-3">
             <div>

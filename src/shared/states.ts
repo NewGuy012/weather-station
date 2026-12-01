@@ -82,6 +82,23 @@ export const US_STATES: StateMeta[] = STATE_ROWS.map(
   },
 );
 
+export const US_REGIONS: readonly USRegion[] = [
+  'Northeast',
+  'Southeast',
+  'Midwest',
+  'Southwest',
+  'West',
+  'Pacific',
+];
+
+export const REGION_STATE_CODES: Record<USRegion, string[]> = US_REGIONS.reduce(
+  (acc, region) => {
+    acc[region] = US_STATES.filter((s) => s.region === region).map((s) => s.code);
+    return acc;
+  },
+  {} as Record<USRegion, string[]>,
+);
+
 export const STATE_BY_CODE: Record<string, StateMeta> = toNullProto(
   Object.fromEntries(US_STATES.map((s) => [s.code, s])),
 );

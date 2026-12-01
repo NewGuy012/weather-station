@@ -2,6 +2,7 @@ import type {
   StateDetailResponse,
   StateWeatherSnapshot,
   TempUnit,
+  WeatherAlert,
   WeatherDatasetResponse,
 } from '../../shared/types';
 import {
@@ -74,6 +75,18 @@ export interface ExportMapPngOptions {
   filename?: string;
 }
 
+export interface ExportContext {
+  activeScope: ExportScope;
+  showState: boolean;
+  activeTimestamp: string;
+  selection: ResolvedExportSelection;
+  stateAlerts: WeatherAlert[];
+  reportTitle: string;
+  previewTitle: string;
+  pngTitle: string;
+  filenames: { csv: string; json: string; png: string };
+}
+
 let tempConditionSeq = 1;
 
 /** Creates a unique temperature condition row with a non-colliding id. */
@@ -112,6 +125,7 @@ const NUMERIC_LITERAL = /^-?\d+(?:\.\d+)?$/;
 
 function escapeCsv(val: string | number | null | undefined): string {
   if (val === null || val === undefined) return '';
+  if (typeof val === 'number' && !Number.isFinite(val)) return '';
   let str = String(val);
   // Neutralize spreadsheet formula injection for non-numeric strings
   if (typeof val === 'string' && FORMULA_PREFIX.test(str) && !NUMERIC_LITERAL.test(str)) {
@@ -121,6 +135,17 @@ function escapeCsv(val: string | number | null | undefined): string {
     return `"${str.replace(/"/g, '""')}"`;
   }
   return str;
+}
+
+function serializeCsv(
+  header: readonly string[],
+  rows: ReadonlyArray<ReadonlyArray<string | number | null | undefined>>,
+): string {
+  const lines = [header.map(escapeCsv).join(',')];
+  for (const row of rows) {
+    lines.push(row.map(escapeCsv).join(','));
+  }
+  return lines.join('\n');
 }
 
 export function getSortedStates(
@@ -296,22 +321,95 @@ export function resolveExportSelection(
     (c) => `${TEMP_OPERATOR_META[c.operator].symbol} ${c.threshold}°${unit}`,
   );
   const slugParts = activeConditions.map((c) => {
-    const slug = String(c.threshold).replace(/^-/, 'neg').replace(/\./g, '_');
+    const slug = String(c.threshold)
+      .replace(/^-/, 'neg')
+      .replace(/\./g, '_')
+      .replace(/[^a-zA-Z0-9_-]/g, '-');
     return `${TEMP_OPERATOR_META[c.operator].slug}-${slug}`;
   });
   const reasonParts = activeConditions.map(
     (c) => `${TEMP_OPERATOR_META[c.operator].label.toLowerCase()} ${c.threshold}°${unit}`,
   );
+  const fullFilename = `us-states-temp-${slugParts.join(`-${combinator}-`)}${unit.toLowerCase()}`;
+  const filenameBase =
+    activeConditions.length > 3 || fullFilename.length > 80
+      ? `us-states-temp-${activeConditions.length}-conds-${combinator}-${unit.toLowerCase()}`
+      : fullFilename;
 
   return {
     states,
     isFiltered: true,
     filterSummary: `Temp ${summaryParts.join(joinerSymbol)}`,
-    filenameBase: `us-states-temp-${slugParts.join(`-${combinator}-`)}${unit.toLowerCase()}`,
+    filenameBase,
     emptyReason:
       states.length === 0
         ? `No states have a temperature ${reasonParts.join(joinerWords)} for this snapshot.`
         : null,
+  };
+}
+
+export function resolveExportContext(
+  dataset: WeatherDatasetResponse,
+  scope: ExportScope,
+  filter: ExportFilterConfig,
+  detail: StateDetailResponse | null,
+  alerts: WeatherAlert[],
+  unit: TempUnit,
+  timelineIndex: number,
+  useTimeline: boolean,
+): ExportContext {
+  const activeScope: ExportScope = scope === 'state' && !detail ? 'national' : scope;
+  const showState = activeScope === 'state' && detail !== null;
+  const activeTimestamp = resolveActiveTimestamp(dataset, timelineIndex, useTimeline);
+  const selection = resolveExportSelection(dataset, activeScope, filter, unit, timelineIndex, useTimeline);
+  const stateAlerts = detail?.alerts.length ? detail.alerts : alerts;
+  const count = selection.states.length;
+  const stateCountLabel = `${count} ${count === 1 ? 'State' : 'States'}`;
+
+  let reportTitle: string;
+  let previewTitle: string;
+  let pngTitle: string;
+  let filenames: { csv: string; json: string; png: string };
+
+  if (showState) {
+    const codeLower = detail.code.toLowerCase().replace(/[^a-z0-9_-]/g, '');
+    reportTitle = `${detail.name} (${detail.code}) — ${detail.city}`;
+    previewTitle = reportTitle;
+    pngTitle = `US Weather Station — ${detail.name} (${detail.code})`;
+    filenames = {
+      csv: `weather-${codeLower}.csv`,
+      json: `weather-${codeLower}.json`,
+      png: `weather-${codeLower}-map.png`,
+    };
+  } else {
+    reportTitle = selection.isFiltered
+      ? 'United States Custom Weather Report'
+      : 'United States 50-State Weather Report';
+    previewTitle =
+      activeScope === 'custom'
+        ? `Custom Weather Briefing Preview (${stateCountLabel})`
+        : '50-State Weather Briefing Preview';
+    pngTitle =
+      activeScope === 'custom'
+        ? `US Weather Station — ${stateCountLabel}${selection.filterSummary ? ` (${selection.filterSummary})` : ''}`
+        : 'US Weather Station — 50-State Snapshot';
+    filenames = {
+      csv: `${selection.filenameBase}.csv`,
+      json: `${selection.filenameBase}.json`,
+      png: activeScope === 'custom' ? `${selection.filenameBase}.png` : 'us-weather-station.png',
+    };
+  }
+
+  return {
+    activeScope,
+    showState,
+    activeTimestamp,
+    selection,
+    stateAlerts,
+    reportTitle,
+    previewTitle,
+    pngTitle,
+    filenames,
   };
 }
 
@@ -328,7 +426,8 @@ export function buildFilteredDatasetPayload(
     states[snap.code] = snap;
   }
 
-  const activeConditions = getActiveTempConditions(filter.tempConditions);
+  const activeConditions =
+    filter.mode === 'temperature' ? getActiveTempConditions(filter.tempConditions) : [];
   const exportFilter: ExportFilterMetadata = {
     mode: filter.mode,
     summary: selection.filterSummary,
@@ -406,12 +505,10 @@ export function buildStatesCsv(
       snap.current.usAqi ?? '',
       snap.current.uvIndex ?? '',
       ts,
-    ]
-      .map(escapeCsv)
-      .join(',');
+    ];
   });
 
-  return [header.map(escapeCsv).join(','), ...rows].join('\n');
+  return serializeCsv(header, rows);
 }
 
 export function buildStateDetailCsv(detail: StateDetailResponse, unit: TempUnit): string {
@@ -431,27 +528,23 @@ export function buildStateDetailCsv(detail: StateDetailResponse, unit: TempUnit)
     'Pressure (hPa)',
   ];
 
-  const rows = detail.hourly.map((h) =>
-    [
-      detail.code,
-      detail.city,
-      h.time,
-      convertTemp(h.temperatureF, unit),
-      convertTemp(h.apparentTemperatureF, unit),
-      convertTemp(h.dewPointF, unit),
-      getWmoInfo(h.weatherCode).label,
-      Math.round(h.humidity),
-      formatWind(h.windSpeedMph, unit),
-      degToCompass(h.windDirectionDeg),
-      formatPrecip(h.precipitationMm, unit),
-      h.precipitationProb !== null ? Math.round(h.precipitationProb) : '',
-      h.pressureHpa ?? '',
-    ]
-      .map(escapeCsv)
-      .join(','),
-  );
+  const rows = detail.hourly.map((h) => [
+    detail.code,
+    detail.city,
+    h.time,
+    convertTemp(h.temperatureF, unit),
+    convertTemp(h.apparentTemperatureF, unit),
+    convertTemp(h.dewPointF, unit),
+    getWmoInfo(h.weatherCode).label,
+    Math.round(h.humidity),
+    formatWind(h.windSpeedMph, unit),
+    degToCompass(h.windDirectionDeg),
+    formatPrecip(h.precipitationMm, unit),
+    h.precipitationProb !== null ? Math.round(h.precipitationProb) : '',
+    h.pressureHpa ?? '',
+  ]);
 
-  return [header.map(escapeCsv).join(','), ...rows].join('\n');
+  return serializeCsv(header, rows);
 }
 
 export function triggerDownload(filename: string, content: BlobPart, mimeType: string): void {
@@ -489,11 +582,11 @@ export async function exportMapAsPng(
 
   ctx.fillStyle = isDark ? '#f8fafc' : '#0f172a';
   ctx.font = '600 34px -apple-system, BlinkMacSystemFont, Inter, sans-serif';
-  ctx.fillText(title, 54, 56);
+  ctx.fillText(title, 54, 56, outW - 108);
 
   ctx.fillStyle = isDark ? '#94a3b8' : '#475569';
   ctx.font = '400 22px -apple-system, BlinkMacSystemFont, Inter, sans-serif';
-  ctx.fillText(subtitle, 54, 90);
+  ctx.fillText(subtitle, 54, 90, outW - 108);
 
   const svgs = Array.from(mapStageEl.querySelectorAll<SVGSVGElement>(':scope > svg'));
   const canvases = Array.from(mapStageEl.querySelectorAll<HTMLCanvasElement>(':scope > canvas'));
@@ -502,6 +595,7 @@ export async function exportMapAsPng(
     const clone = svg.cloneNode(true) as SVGSVGElement;
     clone.setAttribute('width', String(outW));
     clone.setAttribute('height', String(mapH));
+    clone.setAttribute('font-family', '-apple-system, BlinkMacSystemFont, Inter, sans-serif');
     if (options?.includedCodes) {
       const allowed = options.includedCodes;
       clone.querySelectorAll<SVGElement>('[data-state-code]').forEach((el) => {
@@ -535,6 +629,7 @@ export async function exportMapAsPng(
 
   if (svgs[0]) await drawSvg(svgs[0]);
   for (const layerCanvas of canvases) {
+    if (layerCanvas.width === 0 || layerCanvas.height === 0) continue;
     const op = Number(layerCanvas.style.opacity || '1');
     ctx.save();
     ctx.globalAlpha = Number.isFinite(op) ? op : 1;
