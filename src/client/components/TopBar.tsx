@@ -469,203 +469,266 @@ export function TopBar({
             )}
           </div>
 
-          <div ref={settingsRef} className="relative order-2 shrink-0 md:order-none">
+          <div className="order-2 flex shrink-0 items-center gap-1.5 md:order-none lg:gap-2">
             <button
               type="button"
-              onClick={() => setOpenMenu((m) => (m === 'settings' ? null : 'settings'))}
-              aria-label="Settings"
-              aria-expanded={openMenu === 'settings'}
-              aria-haspopup="dialog"
-              title="Display, Colormap, Refresh & Export Settings"
-              className={`flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-xl border transition ${
-                openMenu === 'settings'
-                  ? 'border-sky-500 bg-sky-50 text-sky-700 dark:border-sky-400 dark:bg-sky-500/20 dark:text-sky-300'
-                  : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700'
-              }`}
+              onClick={() => {
+                setOpenMenu(null);
+                onOpenExport();
+              }}
+              aria-label="Print or export briefing"
+              title="Print / Export Briefing"
+              className="flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
             >
-              <Settings size={15} />
+              <Printer size={15} />
             </button>
 
-            {openMenu === 'settings' && (
-              <div
-                role="dialog"
-                aria-label="Display, colormap, refresh, and export settings"
-                className="absolute top-11 right-0 z-50 w-72 max-h-[calc(100vh-5.5rem)] overflow-y-auto rounded-2xl border border-slate-200/90 bg-white/95 p-3 shadow-xl backdrop-blur-lg dark:border-slate-700/80 dark:bg-slate-900/95"
+            <div ref={settingsRef} className="relative shrink-0">
+              <button
+                type="button"
+                onClick={() => setOpenMenu((m) => (m === 'settings' ? null : 'settings'))}
+                aria-label="Settings"
+                aria-expanded={openMenu === 'settings'}
+                aria-haspopup="dialog"
+                title="Display, Colormap & Refresh Settings"
+                className={`flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-xl border transition ${
+                  openMenu === 'settings'
+                    ? 'border-sky-500 bg-sky-50 text-sky-700 dark:border-sky-400 dark:bg-sky-500/20 dark:text-sky-300'
+                    : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700'
+                }`}
               >
-                <div className="space-y-2.5">
-                  <SegmentedSetting
-                    label="Units"
-                    fontClass="font-semibold"
-                    options={[
-                      { key: 'F', active: unit === 'F', onClick: () => onUnitChange('F'), content: '°F • Imperial' },
-                      { key: 'C', active: unit === 'C', onClick: () => onUnitChange('C'), content: '°C • Metric' },
-                    ]}
-                  />
+                <Settings size={15} />
+              </button>
 
-                  <SegmentedSetting
-                    label="Appearance"
-                    options={[
-                      {
-                        key: 'light',
-                        active: theme === 'light',
-                        onClick: () => {
-                          if (theme !== 'light') onThemeToggle();
-                        },
-                        activeClass: 'bg-white text-slate-900 shadow-xs',
-                        content: (
-                          <>
-                            <Sun size={13} className={theme === 'light' ? 'text-amber-500' : ''} />
-                            <span>Light</span>
-                          </>
-                        ),
-                      },
-                      {
-                        key: 'dark',
-                        active: theme === 'dark',
-                        onClick: () => {
-                          if (theme !== 'dark') onThemeToggle();
-                        },
-                        activeClass: 'bg-slate-700 text-white shadow-xs',
-                        content: (
-                          <>
-                            <Moon size={13} />
-                            <span>Dark</span>
-                          </>
-                        ),
-                      },
-                    ]}
-                  />
-
-                  {onTimeZoneModeChange && (
-                    <SegmentedSetting
-                      label="Time Zone"
-                      options={[
-                        {
-                          key: 'local',
-                          active: timeZoneMode === 'local',
-                          onClick: () => onTimeZoneModeChange('local'),
-                          content: localTzAbbr ? `Local (${localTzAbbr})` : 'Local',
-                        },
-                        {
-                          key: 'utc',
-                          active: timeZoneMode === 'utc',
-                          onClick: () => onTimeZoneModeChange('utc'),
-                          content: 'UTC',
-                        },
-                      ]}
-                    />
-                  )}
-
-                  {onColormapChange && (
-                    <div className="border-t border-slate-100 pt-2.5 dark:border-slate-800">
-                      <div className="mb-1.5 flex items-center justify-between">
-                        <div className="flex items-center gap-1.5">
-                          <Palette size={12} className="text-sky-500" />
-                          <span className="text-[10px] font-semibold tracking-wider text-slate-400 uppercase">
-                            Colormap
-                          </span>
-                          <kbd className="rounded bg-slate-100 px-1 py-0.5 text-[9px] font-semibold text-slate-400 dark:bg-slate-800 dark:text-slate-500">
-                            C
-                          </kbd>
-                        </div>
-                        {onToggleReverseColormap && (
-                          <button
-                            type="button"
-                            onClick={onToggleReverseColormap}
-                            aria-pressed={reverseColormap}
-                            title="Reverse color scale (Shift+C)"
-                            className={`flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-medium transition ${
-                              reverseColormap
-                                ? 'bg-sky-600 text-white dark:bg-sky-500 dark:text-slate-950'
-                                : 'bg-slate-100 text-slate-600 hover:bg-slate-200/70 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'
-                            }`}
-                          >
-                            <ArrowLeftRight size={10} />
-                            <span>Flip</span>
-                          </button>
-                        )}
-                      </div>
-
-                      <div className="space-y-0.5">
-                        {COLORMAPS.map((opt) => {
-                          const selected = opt.id === colormap;
-                          const previewStops = resolveMetricStops(
-                            metric,
-                            opt.id,
-                            reverseColormap,
-                            unit,
-                            precipView,
-                          );
-                          const previewGradient = stopsToCssGradient(previewStops);
-                          return (
-                            <button
-                              key={opt.id}
-                              type="button"
-                              onClick={() => onColormapChange(opt.id)}
-                              aria-pressed={selected}
-                              className={`flex w-full items-center gap-2.5 rounded-xl px-2 py-1.5 text-left transition ${
-                                selected
-                                  ? 'bg-sky-50 text-sky-900 ring-1 ring-sky-200 dark:bg-sky-500/15 dark:text-sky-200 dark:ring-sky-500/30'
-                                  : 'hover:bg-slate-100/80 dark:hover:bg-slate-800/70'
-                              }`}
-                            >
-                              <span
-                                className="h-2.5 w-10 shrink-0 rounded-full ring-1 ring-black/10 dark:ring-white/10"
-                                style={{ background: previewGradient }}
-                              />
-                              <div className="min-w-0 flex-1">
-                                <div className="text-xs leading-tight font-semibold text-slate-900 dark:text-white">
-                                  {opt.label}
-                                </div>
-                                <div className="truncate text-[10px] text-slate-500 dark:text-slate-400">
-                                  {opt.description}
-                                </div>
-                              </div>
-                              {selected && (
-                                <Check size={13} className="shrink-0 text-sky-600 dark:text-sky-400" />
-                              )}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  )}
-
-                  <div className="space-y-1.5 border-t border-slate-100 pt-2.5 dark:border-slate-800">
-                    {mode === 'live' && (
-                      <button
-                        type="button"
-                        onClick={onRefresh}
-                        disabled={isLoading}
-                        aria-label="Refresh live weather data"
-                        title="Refresh live weather data"
-                        className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 transition hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
-                      >
-                        <RefreshCw size={13} className={isLoading ? 'animate-spin' : ''} />
-                        <span>{isLoading ? 'Refreshing Live Data...' : 'Refresh Live Data'}</span>
-                      </button>
-                    )}
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setOpenMenu(null);
-                        onOpenExport();
-                      }}
-                      className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-slate-900 px-3 py-2 text-xs font-medium text-white transition hover:bg-slate-800 dark:bg-sky-500 dark:text-slate-950 dark:hover:bg-sky-400"
-                    >
-                      <Printer size={14} />
-                      <span>Print / Export Briefing</span>
-                    </button>
-                  </div>
-                </div>
-              </div>
-            )}
+              {openMenu === 'settings' && (
+                <SettingsMenu
+                  mode={mode}
+                  unit={unit}
+                  onUnitChange={onUnitChange}
+                  theme={theme}
+                  onThemeToggle={onThemeToggle}
+                  timeZoneMode={timeZoneMode}
+                  localTzAbbr={localTzAbbr}
+                  onTimeZoneModeChange={onTimeZoneModeChange}
+                  metric={metric}
+                  precipView={precipView}
+                  colormap={colormap}
+                  onColormapChange={onColormapChange}
+                  reverseColormap={reverseColormap}
+                  onToggleReverseColormap={onToggleReverseColormap}
+                  isLoading={isLoading}
+                  onRefresh={onRefresh}
+                />
+              )}
+            </div>
           </div>
         </div>
 
         <div aria-hidden="true" className="order-3 h-0 basis-full md:hidden" />
       </div>
     </header>
+  );
+}
+
+interface SettingsMenuProps {
+  mode: WeatherMode;
+  unit: TempUnit;
+  onUnitChange: (unit: TempUnit) => void;
+  theme: ThemeMode;
+  onThemeToggle: () => void;
+  timeZoneMode: TimeZoneMode;
+  localTzAbbr?: string | null;
+  onTimeZoneModeChange?: (tz: TimeZoneMode) => void;
+  metric: MetricLayer;
+  precipView: PrecipView;
+  colormap: ColormapId;
+  onColormapChange?: (c: ColormapId) => void;
+  reverseColormap: boolean;
+  onToggleReverseColormap?: () => void;
+  isLoading: boolean;
+  onRefresh: () => void;
+}
+
+/** Settings popover rendered from the TopBar settings button. */
+export function SettingsMenu({
+  mode,
+  unit,
+  onUnitChange,
+  theme,
+  onThemeToggle,
+  timeZoneMode,
+  localTzAbbr,
+  onTimeZoneModeChange,
+  metric,
+  precipView,
+  colormap,
+  onColormapChange,
+  reverseColormap,
+  onToggleReverseColormap,
+  isLoading,
+  onRefresh,
+}: SettingsMenuProps) {
+  return (
+    <div
+      role="dialog"
+      aria-label="Display, colormap, and refresh settings"
+      className="absolute top-11 right-0 z-50 w-72 max-h-[calc(100vh-5.5rem)] overflow-y-auto rounded-2xl border border-slate-200/90 bg-white/95 p-3 shadow-xl backdrop-blur-lg dark:border-slate-700/80 dark:bg-slate-900/95"
+    >
+      <div className="space-y-2.5">
+        {mode === 'live' && (
+          <div className="border-b border-slate-100 pb-2.5 dark:border-slate-800">
+            <button
+              type="button"
+              onClick={onRefresh}
+              disabled={isLoading}
+              aria-label="Refresh live weather data"
+              title="Refresh live weather data"
+              className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 transition hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+            >
+              <RefreshCw size={13} className={isLoading ? 'animate-spin' : ''} />
+              <span>{isLoading ? 'Refreshing Live Data...' : 'Refresh Live Data'}</span>
+            </button>
+          </div>
+        )}
+
+        <SegmentedSetting
+          label="Units"
+          fontClass="font-semibold"
+          options={[
+            { key: 'F', active: unit === 'F', onClick: () => onUnitChange('F'), content: '°F • Imperial' },
+            { key: 'C', active: unit === 'C', onClick: () => onUnitChange('C'), content: '°C • Metric' },
+          ]}
+        />
+
+        <SegmentedSetting
+          label="Appearance"
+          options={[
+            {
+              key: 'light',
+              active: theme === 'light',
+              onClick: () => {
+                if (theme !== 'light') onThemeToggle();
+              },
+              activeClass: 'bg-white text-slate-900 shadow-xs',
+              content: (
+                <>
+                  <Sun size={13} className={theme === 'light' ? 'text-amber-500' : ''} />
+                  <span>Light</span>
+                </>
+              ),
+            },
+            {
+              key: 'dark',
+              active: theme === 'dark',
+              onClick: () => {
+                if (theme !== 'dark') onThemeToggle();
+              },
+              activeClass: 'bg-slate-700 text-white shadow-xs',
+              content: (
+                <>
+                  <Moon size={13} />
+                  <span>Dark</span>
+                </>
+              ),
+            },
+          ]}
+        />
+
+        {onTimeZoneModeChange && (
+          <SegmentedSetting
+            label="Time Zone"
+            options={[
+              {
+                key: 'local',
+                active: timeZoneMode === 'local',
+                onClick: () => onTimeZoneModeChange('local'),
+                content: localTzAbbr ? `Local (${localTzAbbr})` : 'Local',
+              },
+              {
+                key: 'utc',
+                active: timeZoneMode === 'utc',
+                onClick: () => onTimeZoneModeChange('utc'),
+                content: 'UTC',
+              },
+            ]}
+          />
+        )}
+
+        {onColormapChange && (
+          <div className="border-t border-slate-100 pt-2.5 dark:border-slate-800">
+            <div className="mb-1.5 flex items-center justify-between">
+              <div className="flex items-center gap-1.5">
+                <Palette size={12} className="text-sky-500" />
+                <span className="text-[10px] font-semibold tracking-wider text-slate-400 uppercase">
+                  Colormap
+                </span>
+                <kbd className="rounded bg-slate-100 px-1 py-0.5 text-[9px] font-semibold text-slate-400 dark:bg-slate-800 dark:text-slate-500">
+                  C
+                </kbd>
+              </div>
+              {onToggleReverseColormap && (
+                <button
+                  type="button"
+                  onClick={onToggleReverseColormap}
+                  aria-pressed={reverseColormap}
+                  title="Reverse color scale (Shift+C)"
+                  className={`flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-medium transition ${
+                    reverseColormap
+                      ? 'bg-sky-600 text-white dark:bg-sky-500 dark:text-slate-950'
+                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200/70 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'
+                  }`}
+                >
+                  <ArrowLeftRight size={10} />
+                  <span>Flip</span>
+                </button>
+              )}
+            </div>
+
+            <div className="space-y-0.5">
+              {COLORMAPS.map((opt) => {
+                const selected = opt.id === colormap;
+                const previewStops = resolveMetricStops(
+                  metric,
+                  opt.id,
+                  reverseColormap,
+                  unit,
+                  precipView,
+                );
+                const previewGradient = stopsToCssGradient(previewStops);
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => onColormapChange(opt.id)}
+                    aria-pressed={selected}
+                    className={`flex w-full items-center gap-2.5 rounded-xl px-2 py-1.5 text-left transition ${
+                      selected
+                        ? 'bg-sky-50 text-sky-900 ring-1 ring-sky-200 dark:bg-sky-500/15 dark:text-sky-200 dark:ring-sky-500/30'
+                        : 'hover:bg-slate-100/80 dark:hover:bg-slate-800/70'
+                    }`}
+                  >
+                    <span
+                      className="h-2.5 w-10 shrink-0 rounded-full ring-1 ring-black/10 dark:ring-white/10"
+                      style={{ background: previewGradient }}
+                    />
+                    <div className="min-w-0 flex-1">
+                      <div className="text-xs leading-tight font-semibold text-slate-900 dark:text-white">
+                        {opt.label}
+                      </div>
+                      <div className="truncate text-[10px] text-slate-500 dark:text-slate-400">
+                        {opt.description}
+                      </div>
+                    </div>
+                    {selected && (
+                      <Check size={13} className="shrink-0 text-sky-600 dark:text-sky-400" />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
   );
 }

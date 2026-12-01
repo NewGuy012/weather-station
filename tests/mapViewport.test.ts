@@ -12,7 +12,7 @@ import { MapCanvas } from '../src/client/components/MapCanvas';
 import { MetricToolbar } from '../src/client/components/MetricToolbar';
 import { StateDrawer } from '../src/client/components/StateDrawer';
 import { HoverTooltip } from '../src/client/components/StateTooltip';
-import { TopBar } from '../src/client/components/TopBar';
+import { SettingsMenu, TopBar } from '../src/client/components/TopBar';
 import { clampDrawerOffset, getBaseRectFromRendered } from '../src/client/utils/drawerDrag';
 import { buildStateDetailCsv, buildStatesCsv } from '../src/client/utils/exporters';
 import {
@@ -347,6 +347,52 @@ describe('Colormaps, Time, Exporters & UI Smoke Tests', () => {
     );
     expect(topBarUtcHtml).toContain('Dec 1, 14:00 UTC');
     expect(topBarUtcHtml).not.toContain('aria-label="Reset map view"');
+    expect(topBarUtcHtml).toContain('aria-label="Print or export briefing"');
+    expect(topBarUtcHtml.indexOf('aria-label="Print or export briefing"')).toBeLessThan(
+      topBarUtcHtml.indexOf('aria-label="Settings"'),
+    );
+
+    const settingsHtml = renderToStaticMarkup(
+      createElement(SettingsMenu, {
+        mode: 'live',
+        unit: 'F',
+        onUnitChange: () => {},
+        theme: 'dark',
+        onThemeToggle: () => {},
+        timeZoneMode: 'local',
+        onTimeZoneModeChange: () => {},
+        metric: 'temperature',
+        precipView: 'rate',
+        colormap: 'default',
+        onColormapChange: () => {},
+        reverseColormap: false,
+        onToggleReverseColormap: () => {},
+        isLoading: false,
+        onRefresh: () => {},
+      }),
+    );
+    expect(settingsHtml).toContain('Refresh Live Data');
+    expect(settingsHtml.indexOf('Refresh Live Data')).toBeLessThan(settingsHtml.indexOf('Units'));
+    expect(settingsHtml).not.toContain('Print / Export Briefing');
+
+    const historicalSettingsHtml = renderToStaticMarkup(
+      createElement(SettingsMenu, {
+        mode: 'historical',
+        unit: 'F',
+        onUnitChange: () => {},
+        theme: 'dark',
+        onThemeToggle: () => {},
+        timeZoneMode: 'local',
+        metric: 'temperature',
+        precipView: 'rate',
+        colormap: 'default',
+        reverseColormap: false,
+        isLoading: false,
+        onRefresh: () => {},
+      }),
+    );
+    expect(historicalSettingsHtml).not.toContain('Refresh Live Data');
+    expect(historicalSettingsHtml).not.toContain('Print / Export Briefing');
 
     expect(
       renderToStaticMarkup(createElement(TopBar, { ...BASE_TOPBAR_PROPS, canResetView: true, onResetView: undefined })),
