@@ -5,7 +5,7 @@ import { ExtremesBar } from '../src/client/components/ExtremesBar';
 import { HourlyChart } from '../src/client/components/HourlyChart';
 import { MapCanvas } from '../src/client/components/MapCanvas';
 import { MetricToolbar } from '../src/client/components/MetricToolbar';
-import { StateDrawer } from '../src/client/components/StateDrawer';
+import { AlertsSection, StateDrawer } from '../src/client/components/StateDrawer';
 import { HoverTooltip } from '../src/client/components/StateTooltip';
 import { TopBar } from '../src/client/components/TopBar';
 import { clampDrawerOffset, getBaseRectFromRendered } from '../src/client/utils/drawerDrag';
@@ -14,6 +14,7 @@ import {
   MAP_HEIGHT,
   MAP_WIDTH,
   getUsStateGeometries,
+  projectAlertFeaturePath,
   projectStateCity,
 } from '../src/client/utils/mapGeometry';
 import {
@@ -334,6 +335,7 @@ describe('Colormaps, Time, Exporters & UI Smoke Tests', () => {
       }),
     );
     expect(topBarUtcHtml).toContain('Dec 1, 14:00 UTC');
+    expect(topBarUtcHtml).toContain('Reset View');
     expect(topBarUtcHtml).toMatch(/disabled=""[^>]*aria-label="Reset map view"/);
 
     const topBarSettingsHtml = renderToStaticMarkup(
@@ -401,51 +403,50 @@ describe('Colormaps, Time, Exporters & UI Smoke Tests', () => {
         states: ['CA'],
       },
     ];
-    const drawerHtml = renderToStaticMarkup(
-      createElement(StateDrawer, {
-        meta: STATE_BY_CODE.CA!,
-        snapshot: dataset.states.CA!,
-        detail: makeDetail(dataset, {
-          current: {
-            ...dataset.states.CA!.current,
-            precipitationMm: 2.8,
-            precipitationProb: 75,
-            precipitationTotalMm: 11.4,
-            precipitationProbMax: 85,
-            weatherCode: 63,
-          },
-          hourly: [
-            makeHourlyPoint({ precipitationMm: 2.8, precipitationProb: 75, weatherCode: 63 }),
-            makeHourlyPoint({ time: '2026-11-19T13:00', precipitationMm: 1.4, precipitationProb: 60, weatherCode: 61 }),
-          ],
-          daily: Array.from({ length: 7 }, (_, idx) => ({
-            date: `2026-11-${19 + idx}`,
-            tempMaxF: 64 + idx,
-            tempMinF: 53,
-            precipitationSumMm: idx === 0 ? 11.4 : 0,
-            precipitationProbMax: idx === 0 ? 85 : 10,
-            windSpeedMaxMph: 16,
-            windDirectionDomDeg: 195,
-            uvIndexMax: 3,
-            weatherCode: idx === 0 ? 63 : 0,
-          })),
-        }),
-        alerts: sampleAlerts,
-        isLoading: false,
-        mode: 'live',
-        unit: 'F',
-        metric: 'precipitation',
-        selectedCity: 'San Jose',
-        onSelectCity: () => {},
-        compareCodes: ['TX'],
-        onToggleCompare: () => {},
-        allStates: dataset.states,
-        onSelectState: () => {},
-        onPrintState: () => {},
-        onClose: () => {},
-        citiesWeather: caCitiesWeather,
+    const baseDrawerProps = {
+      meta: STATE_BY_CODE.CA!,
+      snapshot: dataset.states.CA!,
+      detail: makeDetail(dataset, {
+        current: {
+          ...dataset.states.CA!.current,
+          precipitationMm: 2.8,
+          precipitationProb: 75,
+          precipitationTotalMm: 11.4,
+          precipitationProbMax: 85,
+          weatherCode: 63,
+        },
+        hourly: [
+          makeHourlyPoint({ precipitationMm: 2.8, precipitationProb: 75, weatherCode: 63 }),
+          makeHourlyPoint({ time: '2026-11-19T13:00', precipitationMm: 1.4, precipitationProb: 60, weatherCode: 61 }),
+        ],
+        daily: Array.from({ length: 7 }, (_, idx) => ({
+          date: `2026-11-${19 + idx}`,
+          tempMaxF: 64 + idx,
+          tempMinF: 53,
+          precipitationSumMm: idx === 0 ? 11.4 : 0,
+          precipitationProbMax: idx === 0 ? 85 : 10,
+          windSpeedMaxMph: 16,
+          windDirectionDomDeg: 195,
+          uvIndexMax: 3,
+          weatherCode: idx === 0 ? 63 : 0,
+        })),
       }),
-    );
+      alerts: sampleAlerts,
+      isLoading: false,
+      mode: 'live' as const,
+      unit: 'F' as const,
+      metric: 'precipitation' as const,
+      selectedCity: 'San Jose',
+      onSelectCity: () => {},
+      compareCodes: ['TX'],
+      onToggleCompare: () => {},
+      allStates: dataset.states,
+      onSelectState: () => {},
+      onPrintState: () => {},
+      onClose: () => {},
+      citiesWeather: caCitiesWeather,
+    };
+    const drawerHtml = renderToStaticMarkup(createElement(StateDrawer, baseDrawerProps));
     expect(drawerHtml).toContain('California');
     expect(drawerHtml).toContain('0.11 in/h');
     expect(drawerHtml).toContain('Today 0.45 in · Peak 75%');
@@ -454,7 +455,53 @@ describe('Colormaps, Time, Exporters & UI Smoke Tests', () => {
     expect(drawerHtml).not.toContain('title="Tue, Nov 24"');
     expect(drawerHtml).toContain('>87m');
     expect(drawerHtml).toMatch(/aria-expanded="false"[^>]*title="Expand active alerts"/);
-    expect(drawerHtml).toMatch(/aria-expanded="true"[^>]*title="Collapse top 10 populated cities \(D\)"/);
+    expect(
+      drawerHtml.match(/aria-expanded="false"[^>]*title="Load top 10 populated cities \(D\)"/g),
+    ).toHaveLength(2);
+    expect(drawerHtml).toContain('<span>Top 10</span>');
+    expect(drawerHtml).not.toContain('Fresno');
+    expect(drawerHtml.indexOf('Expand active alerts')).toBeGreaterThan(-1);
+    expect(drawerHtml.indexOf('Top 10 Cities')).toBeGreaterThan(
+      drawerHtml.indexOf('Expand active alerts'),
+    );
+    expect(drawerHtml.indexOf('Top 10 Cities')).toBeLessThan(
+      drawerHtml.indexOf('Detailed View'),
+    );
+    expect(drawerHtml).toMatch(/aria-expanded="true"[^>]*title="Collapse detailed view"/);
+    expect(drawerHtml.indexOf('Detailed View')).toBeLessThan(
+      drawerHtml.indexOf('aria-label="Hourly precipitation chart"'),
+    );
+    expect(drawerHtml.indexOf('Air &amp; UV')).toBeGreaterThan(
+      drawerHtml.indexOf('Detailed View'),
+    );
+    expect(drawerHtml.indexOf('Air &amp; UV')).toBeLessThan(
+      drawerHtml.indexOf('Compare States'),
+    );
+
+    const expandedDrawerHtml = renderToStaticMarkup(
+      createElement(StateDrawer, { ...baseDrawerProps, detailedStateMode: true }),
+    );
+    expect(
+      expandedDrawerHtml.match(/aria-expanded="true"[^>]*title="Collapse top 10 populated cities \(D\)"/g),
+    ).toHaveLength(2);
+    expect(expandedDrawerHtml).toContain('Fresno');
+
+    const alertsOpenHtml = renderToStaticMarkup(
+      createElement(AlertsSection, {
+        defaultOpen: true,
+        alerts: [
+          { ...sampleAlerts[0]!, id: 'e1', event: 'Flash Flood Warning', severity: 'Extreme', areaDesc: 'Riverside, CA' },
+          { ...sampleAlerts[0]!, id: 's1', event: 'High Wind Warning', severity: 'Severe', areaDesc: 'San Bernardino, CA' },
+          sampleAlerts[0]!,
+        ],
+      }),
+    );
+    expect(alertsOpenHtml).toContain('3 active');
+    expect(alertsOpenHtml).toContain('bg-rose-500/8');
+    expect(alertsOpenHtml).toContain('bg-orange-500/8');
+    expect(alertsOpenHtml).toContain('bg-amber-500/8');
+    expect(alertsOpenHtml).not.toContain('border-rose-500/30');
+    expect(alertsOpenHtml).toMatch(/<button[^>]*>[\s\S]*Riverside, CA[\s\S]*<\/button>/);
 
     const wetHourly36 = Array.from({ length: 36 }, (_, idx) => {
       const day = idx < 24 ? '19' : '20';
@@ -548,5 +595,83 @@ describe('Colormaps, Time, Exporters & UI Smoke Tests', () => {
     );
     expect(caDetailedHtml).toContain('3. San Jose');
     expect(caDetailedHtml.match(/r="5" fill="#0284c7"/g)).toHaveLength(1);
+
+    const ccwAlertFeature = {
+      type: 'Feature' as const,
+      geometry: {
+        type: 'Polygon',
+        coordinates: [[[-119, 34], [-118, 34], [-118, 35], [-119, 35], [-119, 34]]],
+      },
+      properties: { id: 'ccw-ca', event: 'Wind Advisory', severity: 'Minor' },
+    };
+    const cwAlertFeature = {
+      type: 'Feature' as const,
+      geometry: {
+        type: 'Polygon',
+        coordinates: [[[-119, 34], [-119, 35], [-118, 35], [-118, 34], [-119, 34]]],
+      },
+      properties: { id: 'cw-ca', event: 'Wind Advisory', severity: 'Minor' },
+    };
+    const ccwPath = projectAlertFeaturePath(ccwAlertFeature);
+    const cwPath = projectAlertFeaturePath(cwAlertFeature);
+    expect(ccwPath).toBeTruthy();
+    expect(ccwPath).toBe(cwPath);
+    expect(ccwPath).not.toContain('-94.4,0.36');
+    expect(ccwPath).not.toContain('-56,458.6');
+    expect(ccwPath).not.toContain('214.08,517.48');
+
+    const rfcHolePath = projectAlertFeaturePath({
+      type: 'Feature',
+      geometry: {
+        type: 'Polygon',
+        coordinates: [
+          [[-119, 34], [-117, 34], [-117, 36], [-119, 36], [-119, 34]],
+          [[-118.5, 34.5], [-118.5, 35.5], [-117.5, 35.5], [-117.5, 34.5], [-118.5, 34.5]],
+        ],
+      },
+      properties: { id: 'hole-ca', severity: 'Moderate' },
+    });
+    expect(rfcHolePath).toBeTruthy();
+    expect(rfcHolePath?.match(/Z/g)).toHaveLength(2);
+    expect(rfcHolePath).not.toContain('-94.4,0.36');
+
+    const multiAlertPath = projectAlertFeaturePath({
+      type: 'Feature',
+      geometry: {
+        type: 'MultiPolygon',
+        coordinates: [
+          [[[-119, 34], [-118, 34], [-118, 35], [-119, 35], [-119, 34]]],
+          [[[-156, 20], [-155, 20], [-155, 21], [-156, 21], [-156, 20]]],
+        ],
+      },
+      properties: { id: 'multi-alert', severity: 'Minor' },
+    });
+    expect(multiAlertPath).toBeTruthy();
+    expect(multiAlertPath?.match(/Z/g)).toHaveLength(2);
+    expect(multiAlertPath).not.toContain('-94.4,0.36');
+    expect(multiAlertPath).not.toContain('214.08,517.48');
+
+    const alertMapHtml = renderToStaticMarkup(
+      createElement(MapCanvas, {
+        states: dataset.states,
+        metric: 'temperature',
+        unit: 'F',
+        isDark: true,
+        timelineIndex: 0,
+        useTimeline: false,
+        selectedCode: null,
+        onSelectState: () => {},
+        showAlertPolygons: true,
+        alertPolygons: {
+          type: 'FeatureCollection',
+          features: [ccwAlertFeature],
+        },
+      }),
+    );
+    expect(alertMapHtml).toContain('stroke="#eab308"');
+    expect(alertMapHtml).toContain(`d="${cwPath}"`);
+    expect(alertMapHtml).not.toContain('-94.4,0.36');
+    expect(alertMapHtml).not.toContain('-56,458.6');
+    expect(alertMapHtml).not.toContain('214.08,517.48');
   });
 });

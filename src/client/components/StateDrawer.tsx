@@ -1,6 +1,7 @@
 import {
   AlertTriangle,
   ArrowUpRight,
+  BarChart2,
   ChevronDown,
   ChevronUp,
   CloudRain,
@@ -167,9 +168,60 @@ const SECTION_ACCENT_STYLES: Record<
   },
   rose: {
     container:
-      'border-rose-200/70 bg-rose-50/45 dark:border-rose-500/25 dark:bg-rose-950/25',
-    hover: 'hover:bg-rose-100/45 dark:hover:bg-rose-950/45',
-    title: 'text-rose-700 dark:text-rose-200',
+      'border-rose-200/70 bg-rose-50/35 dark:border-rose-500/25 dark:bg-rose-950/20',
+    hover: 'hover:bg-rose-100/35 dark:hover:bg-rose-950/35',
+    title: 'text-rose-800 dark:text-rose-200',
+  },
+};
+
+type AlertSeverityStyle = {
+  row: string;
+  expandedRow: string;
+  dot: string;
+  badge: string;
+  divider: string;
+};
+
+const ALERT_SEVERITY_STYLES: Record<WeatherAlert['severity'], AlertSeverityStyle> = {
+  Extreme: {
+    row: 'bg-rose-500/8 hover:bg-rose-500/14 dark:bg-rose-400/10 dark:hover:bg-rose-400/15',
+    expandedRow:
+      'bg-rose-500/12 dark:bg-rose-400/15 ring-1 ring-inset ring-rose-400/35 dark:ring-rose-400/25',
+    dot: 'bg-rose-500 dark:bg-rose-400',
+    badge: 'bg-rose-500/15 text-rose-700 dark:bg-rose-400/15 dark:text-rose-300',
+    divider: 'border-rose-300/40 dark:border-rose-400/15',
+  },
+  Severe: {
+    row: 'bg-orange-500/8 hover:bg-orange-500/14 dark:bg-orange-400/10 dark:hover:bg-orange-400/15',
+    expandedRow:
+      'bg-orange-500/12 dark:bg-orange-400/15 ring-1 ring-inset ring-orange-400/35 dark:ring-orange-400/25',
+    dot: 'bg-orange-500 dark:bg-orange-400',
+    badge: 'bg-orange-500/15 text-orange-700 dark:bg-orange-400/15 dark:text-orange-300',
+    divider: 'border-orange-300/40 dark:border-orange-400/15',
+  },
+  Moderate: {
+    row: 'bg-amber-500/8 hover:bg-amber-500/14 dark:bg-amber-400/10 dark:hover:bg-amber-400/15',
+    expandedRow:
+      'bg-amber-500/12 dark:bg-amber-400/15 ring-1 ring-inset ring-amber-400/35 dark:ring-amber-400/25',
+    dot: 'bg-amber-500 dark:bg-amber-400',
+    badge: 'bg-amber-500/15 text-amber-800 dark:bg-amber-400/15 dark:text-amber-300',
+    divider: 'border-amber-300/40 dark:border-amber-400/15',
+  },
+  Minor: {
+    row: 'bg-rose-500/6 hover:bg-rose-500/10 dark:bg-rose-400/7 dark:hover:bg-rose-400/12',
+    expandedRow:
+      'bg-rose-500/10 dark:bg-rose-400/12 ring-1 ring-inset ring-rose-300/40 dark:ring-rose-400/20',
+    dot: 'bg-amber-400 dark:bg-amber-300',
+    badge: 'bg-slate-500/10 text-slate-600 dark:bg-slate-400/15 dark:text-slate-300',
+    divider: 'border-rose-300/35 dark:border-rose-400/15',
+  },
+  Unknown: {
+    row: 'bg-rose-500/6 hover:bg-rose-500/10 dark:bg-rose-400/7 dark:hover:bg-rose-400/12',
+    expandedRow:
+      'bg-rose-500/10 dark:bg-rose-400/12 ring-1 ring-inset ring-rose-300/40 dark:ring-rose-400/20',
+    dot: 'bg-slate-400',
+    badge: 'bg-slate-500/10 text-slate-600 dark:bg-slate-400/15 dark:text-slate-300',
+    divider: 'border-rose-300/35 dark:border-rose-400/15',
   },
 };
 
@@ -240,8 +292,14 @@ function CollapsibleSection({
 }
 
 /** Collapsible NWS alerts section in StateDrawer, collapsed by default. */
-function AlertsSection({ alerts }: { alerts: WeatherAlert[] }) {
-  const [isOpen, setIsOpen] = useState(false);
+export function AlertsSection({
+  alerts,
+  defaultOpen = false,
+}: {
+  alerts: WeatherAlert[];
+  defaultOpen?: boolean;
+}) {
+  const [isOpen, setIsOpen] = useState(defaultOpen);
   const [expandedAlertId, setExpandedAlertId] = useState<string | null>(null);
 
   return (
@@ -255,43 +313,63 @@ function AlertsSection({ alerts }: { alerts: WeatherAlert[] }) {
       label="Alerts"
       hint={`${alerts.length} active`}
     >
-      <div className="space-y-1.5 px-3 pb-3">
+      <div className="max-h-72 space-y-1 overflow-y-auto px-3 pb-3">
         {alerts.map((al) => {
           const expanded = expandedAlertId === al.id;
+          const style = ALERT_SEVERITY_STYLES[al.severity];
           return (
             <div
               key={al.id}
-              className="rounded-lg border border-rose-200/80 bg-white/80 p-2.5 dark:border-rose-500/30 dark:bg-rose-950/45"
+              className={`rounded-lg transition-colors ${expanded ? style.expandedRow : style.row}`}
             >
               <button
                 type="button"
                 onClick={() => setExpandedAlertId(expanded ? null : al.id)}
                 aria-expanded={expanded}
-                className="flex w-full items-center justify-between gap-2 text-left"
+                className="flex w-full cursor-pointer items-start justify-between gap-2 px-2.5 py-2 text-left"
               >
-                <div className="flex min-w-0 items-center gap-1.5">
-                  <AlertTriangle
-                    size={13}
-                    className="shrink-0 text-rose-600 dark:text-rose-400"
-                  />
-                  <span className="text-xs font-semibold text-rose-800 dark:text-rose-200">
-                    {al.event}
-                  </span>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5">
+                    <span
+                      aria-hidden="true"
+                      className={`h-1.5 w-1.5 shrink-0 rounded-full ${style.dot}`}
+                    />
+                    <span className="truncate text-xs font-medium text-slate-900 dark:text-slate-100">
+                      {al.event}
+                    </span>
+                    {al.severity !== 'Unknown' && (
+                      <span
+                        className={`shrink-0 rounded px-1.5 py-0.5 text-[9.5px] font-semibold tracking-wide ${style.badge}`}
+                      >
+                        {al.severity}
+                      </span>
+                    )}
+                  </div>
+                  {al.areaDesc && (
+                    <p
+                      className={`mt-0.5 pl-3 text-[11px] leading-snug text-slate-500 dark:text-slate-400 ${
+                        expanded ? '' : 'line-clamp-1'
+                      }`}
+                    >
+                      {al.areaDesc}
+                    </p>
+                  )}
                 </div>
-                <span className="shrink-0 text-rose-500/80 dark:text-rose-300/80">
-                  {expanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+                <span className="mt-0.5 shrink-0 text-slate-400">
+                  {expanded ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
                 </span>
               </button>
-              {al.areaDesc && (
-                <p className="mt-1 text-[11px] text-rose-700/90 dark:text-rose-300/90">
-                  {al.areaDesc}
-                </p>
-              )}
               {expanded && (
-                <div className="mt-2 space-y-1 border-t border-rose-200/70 pt-2 text-[11px] text-rose-900/90 dark:border-rose-800/50 dark:text-rose-100/90">
-                  <p className="whitespace-pre-line">{al.description.slice(0, 600)}</p>
+                <div
+                  className={`mx-2.5 space-y-1.5 border-t pt-2 pb-2.5 pl-3 text-[11px] leading-relaxed text-slate-600 dark:text-slate-300 ${style.divider}`}
+                >
+                  {(al.description || al.headline) && (
+                    <p className="whitespace-pre-line">
+                      {(al.description || al.headline).slice(0, 600)}
+                    </p>
+                  )}
                   {al.instruction && (
-                    <p className="font-medium text-rose-950 dark:text-rose-200">
+                    <p className="font-medium text-slate-800 dark:text-slate-100">
                       Action: {al.instruction}
                     </p>
                   )}
@@ -329,12 +407,13 @@ export function StateDrawer({
   onSelectState,
   onPrintState,
   onClose,
-  detailedStateMode = true,
+  detailedStateMode = false,
   onToggleDetailedStateMode,
   citiesWeather = null,
   citiesLoading = false,
   citiesError = null,
 }: StateDrawerProps) {
+  const [isDetailedViewOpen, setIsDetailedViewOpen] = useState(true);
   const [isCompareOpen, setIsCompareOpen] = useState(compareCodes.length > 0);
   const asideRef = useRef<HTMLElement | null>(null);
   const [dragOffset, setDragOffset] = useState<DrawerOffset>({ x: 0, y: 0 });
@@ -495,16 +574,29 @@ export function StateDrawer({
   const isTop10Open = detailedStateMode;
   const top10Ref = useRef<HTMLDivElement | null>(null);
   const prevTop10OpenRef = useRef(isTop10Open);
+  const skipTop10ScrollRef = useRef(false);
 
   useEffect(() => {
     if (!prevTop10OpenRef.current && isTop10Open) {
-      top10Ref.current?.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
+      if (skipTop10ScrollRef.current) {
+        skipTop10ScrollRef.current = false;
+      } else {
+        top10Ref.current?.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
+      }
+    } else {
+      skipTop10ScrollRef.current = false;
     }
     prevTop10OpenRef.current = isTop10Open;
   }, [isTop10Open]);
 
-  const handleToggleTop10 = () => {
-    onToggleDetailedStateMode?.();
+  const top10ToggleTitle = isTop10Open
+    ? 'Collapse top 10 populated cities (D)'
+    : 'Load top 10 populated cities (D)';
+
+  const handleToggleTop10 = (scrollIntoViewOnExpand = true) => {
+    if (!onToggleDetailedStateMode) return;
+    skipTop10ScrollRef.current = !scrollIntoViewOnExpand;
+    onToggleDetailedStateMode();
   };
 
   const totalPrecipMm = Math.max(0, baseCurrent.precipitationTotalMm ?? activeSlice.precipitationTotalMm);
@@ -694,25 +786,54 @@ export function StateDrawer({
         </div>
 
         <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2">
-          <div className="relative inline-flex max-w-full shrink-0 items-center">
-            <select
-              aria-label="Select city"
-              value={activeCityValue}
-              onChange={(e) => onSelectCity(e.target.value)}
+          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+            <div className="relative inline-flex max-w-full shrink-0 items-center">
+              <select
+                aria-label="Select city"
+                value={activeCityValue}
+                onChange={(e) => onSelectCity(e.target.value)}
+                onPointerDown={(e) => e.stopPropagation()}
+                className="max-w-full appearance-none rounded-lg border border-slate-200/80 bg-slate-50/90 py-1 pr-6 pl-2 text-xs font-medium text-slate-800 transition hover:border-slate-300 focus:border-sky-500 focus:outline-none dark:border-slate-700/80 dark:bg-slate-800/80 dark:text-slate-100 dark:hover:border-slate-600"
+              >
+                {cityOptions.map((cityName) => (
+                  <option
+                    key={cityName}
+                    value={cityName}
+                    className="bg-white text-slate-900 dark:bg-slate-900 dark:text-slate-100"
+                  >
+                    {cityName}
+                  </option>
+                ))}
+              </select>
+              <ChevronDown size={12} className="pointer-events-none absolute right-2 text-slate-400" />
+            </div>
+
+            <button
+              type="button"
+              onClick={() => handleToggleTop10(false)}
               onPointerDown={(e) => e.stopPropagation()}
-              className="max-w-full appearance-none rounded-lg border border-slate-200/80 bg-slate-50/90 py-1 pr-6 pl-2 text-xs font-medium text-slate-800 transition hover:border-slate-300 focus:border-sky-500 focus:outline-none dark:border-slate-700/80 dark:bg-slate-800/80 dark:text-slate-100 dark:hover:border-slate-600"
+              aria-expanded={isTop10Open}
+              aria-label={top10ToggleTitle}
+              title={top10ToggleTitle}
+              className={`inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-lg border px-2 py-1 text-xs font-medium transition ${
+                isTop10Open
+                  ? 'border-emerald-200/80 bg-emerald-50/70 text-emerald-800 hover:bg-emerald-100/70 dark:border-emerald-500/35 dark:bg-emerald-950/40 dark:text-emerald-300 dark:hover:bg-emerald-950/60'
+                  : 'border-slate-200/80 bg-slate-50/90 text-slate-600 hover:border-slate-300 hover:bg-slate-100/80 dark:border-slate-700/80 dark:bg-slate-800/80 dark:text-slate-300 dark:hover:border-slate-600 dark:hover:bg-slate-800'
+              }`}
             >
-              {cityOptions.map((cityName) => (
-                <option
-                  key={cityName}
-                  value={cityName}
-                  className="bg-white text-slate-900 dark:bg-slate-900 dark:text-slate-100"
-                >
-                  {cityName}
-                </option>
-              ))}
-            </select>
-            <ChevronDown size={12} className="pointer-events-none absolute right-2 text-slate-400" />
+              <MapPinned
+                size={12}
+                className={`shrink-0 ${
+                  isTop10Open ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-400'
+                }`}
+              />
+              <span>Top 10</span>
+              {isTop10Open ? (
+                <ChevronUp size={12} className="opacity-75" />
+              ) : (
+                <ChevronDown size={12} className="opacity-75" />
+              )}
+            </button>
           </div>
 
           {activeDetail && (
@@ -780,206 +901,13 @@ export function StateDrawer({
           <AlertsSection key={meta.code} alerts={stateAlerts} />
         )}
 
-        {isLoading && !activeDetail ? (
-          <div className="h-24 animate-pulse rounded-xl bg-slate-100 dark:bg-slate-800/70" />
-        ) : activeDetail?.hourly?.length ? (
-          <HourlyChart
-            hourly={activeDetail.hourly}
-            unit={unit}
-            activeIndex={matchedHourlyIdx}
-            emphasizePrecip={metric === 'precipitation'}
-          />
-        ) : null}
-
-        {daily.length > 0 && (
-          <div className="rounded-xl border border-slate-200/60 bg-slate-50/50 px-3 py-2.5 dark:border-slate-800/70 dark:bg-slate-800/30">
-            <div className="mb-2 text-[11px] font-medium text-slate-500 dark:text-slate-400">
-              {mode === 'historical' ? 'Daily Summary' : '5-Day Forecast'}
-            </div>
-            <div className="grid grid-cols-[minmax(2.75rem,max-content)_16px_minmax(1.875rem,auto)_minmax(24px,auto)_1fr_minmax(24px,auto)] items-center gap-x-2.5 gap-y-1.5 text-xs">
-              {daily.map((d, idx) => {
-                const leftPct = ((d.tempMinF - weekMin) / weekSpan) * 100;
-                const widthPct = Math.max(8, ((d.tempMaxF - d.tempMinF) / weekSpan) * 100);
-                const fullDateLabel = formatUtcDateLabel(d.date, 'full');
-                const dayLabel =
-                  mode === 'live'
-                    ? idx === 0
-                      ? 'Today'
-                      : formatUtcDateLabel(d.date, 'weekday')
-                    : formatUtcDateLabel(d.date, 'monthDay');
-                const dayProb = formatPrecipProb(d.precipitationProbMax);
-                const hasDayPrecip = d.precipitationSumMm >= TRACE_PRECIP_MM;
-                const hasDayProb = d.precipitationProbMax !== null && d.precipitationProbMax >= 10;
-
-                return (
-                  <Fragment key={d.date}>
-                    <span
-                      title={fullDateLabel}
-                      className="whitespace-nowrap text-[11px] font-medium text-slate-600 dark:text-slate-300"
-                    >
-                      {dayLabel}
-                    </span>
-                    <WeatherIcon code={d.weatherCode} size={14} />
-                    <span
-                      title={
-                        hasDayPrecip || hasDayProb
-                          ? [
-                              dayProb ? `${dayProb} chance` : null,
-                              hasDayPrecip ? `${formatPrecip(d.precipitationSumMm, unit)} total` : null,
-                            ]
-                              .filter(Boolean)
-                              .join(' • ')
-                          : 'Dry'
-                      }
-                      className="text-right tabular-nums text-[10px] font-medium text-blue-600/90 dark:text-sky-400/90"
-                    >
-                      {renderDayPrecip(
-                        mode,
-                        d.precipitationSumMm,
-                        unit,
-                        dayProb,
-                        hasDayPrecip,
-                        hasDayProb,
-                      )}
-                    </span>
-                    <span className="text-right tabular-nums text-[11px] text-slate-400">
-                      {formatTemp(d.tempMinF, unit)}
-                    </span>
-                    <div className="relative h-1 rounded-full bg-slate-200/80 dark:bg-slate-700/70">
-                      <div
-                        className="absolute top-0 h-1 rounded-full bg-gradient-to-r from-sky-400 via-amber-400 to-orange-500"
-                        style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
-                      />
-                    </div>
-                    <span className="text-right tabular-nums text-[11px] font-medium text-slate-800 dark:text-slate-100">
-                      {formatTemp(d.tempMaxF, unit)}
-                    </span>
-                  </Fragment>
-                );
-              })}
-            </div>
-          </div>
-        )}
-
-        <div className="divide-y divide-slate-200/60 rounded-xl border border-slate-200/60 bg-slate-50/50 dark:divide-slate-800/70 dark:border-slate-800/70 dark:bg-slate-800/30">
-          <div className="grid grid-cols-2 gap-x-4 gap-y-2.5 px-3 py-2.5">
-            <ConditionCell
-              icon={<Wind size={11} />}
-              label="Wind"
-              value={
-                <span className="inline-flex items-center gap-1">
-                  <ArrowUpRight
-                    size={12}
-                    style={{ transform: `rotate(${(current.windDirectionDeg + 180) % 360}deg)` }}
-                    className="shrink-0 text-sky-500"
-                  />
-                  <span>
-                    {formatWind(current.windSpeedMph, unit)} {degToCompass(current.windDirectionDeg)}
-                  </span>
-                </span>
-              }
-              sub={
-                current.windGustMph !== null
-                  ? `Gusts ${formatWind(current.windGustMph, unit)}`
-                  : 'Steady'
-              }
-            />
-
-            <ConditionCell
-              icon={<Droplets size={11} />}
-              label="Humidity"
-              value={`${Math.round(current.humidity)}%`}
-              sub={`Dew pt ${formatTemp(current.dewPointF, unit, true)}`}
-            />
-
-            <ConditionCell
-              icon={
-                <CloudRain
-                  size={11}
-                  className={isActivelyWet ? 'text-blue-500 dark:text-sky-400' : undefined}
-                />
-              }
-              label="Precipitation"
-              value={formatPrecipRate(current.precipitationMm, unit)}
-              sub={precipSummaryParts.join(' · ')}
-              title={precipTooltip || undefined}
-            />
-
-            <ConditionCell
-              label="Air & UV"
-              title={
-                current.usAqi === null && drawerAqUnavailable
-                  ? 'Open-Meteo Air Quality feed temporarily unavailable'
-                  : undefined
-              }
-              value={
-                <span className="inline-flex items-center gap-1.5">
-                  <span
-                    className={
-                      current.usAqi === null && drawerAqUnavailable
-                        ? 'text-amber-600 dark:text-amber-400'
-                        : undefined
-                    }
-                  >
-                    {current.usAqi !== null
-                      ? `${Math.round(current.usAqi)} AQI`
-                      : drawerAqUnavailable
-                        ? 'Unavailable'
-                        : 'N/A'}
-                  </span>
-                  {current.usAqi !== null && (
-                    <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                      <span
-                        aria-hidden="true"
-                        className="h-2 w-2 rounded-full"
-                        style={{ backgroundColor: aqiInfo.color }}
-                      />
-                      <span>{aqiInfo.label}</span>
-                    </span>
-                  )}
-                </span>
-              }
-              sub={`UV ${
-                current.uvIndex !== null
-                  ? `${current.uvIndex.toFixed(1)} (${uvCategory(current.uvIndex)})`
-                  : drawerAqUnavailable
-                    ? 'Unavailable'
-                    : 'N/A'
-              }`}
-            />
-          </div>
-
-          {(current.sunrise || current.sunset) && (
-            <div className="flex items-center justify-between px-3 py-1.5 text-[11px] text-slate-500 dark:text-slate-400">
-              <div className="flex items-center gap-1.5">
-                <Sunrise size={12} className="text-amber-500" />
-                <span>Sunrise</span>
-                <span className="tabular-nums font-medium text-slate-700 dark:text-slate-200">
-                  {formatSunTime(current.sunrise)}
-                </span>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <Sunset size={12} className="text-orange-500" />
-                <span>Sunset</span>
-                <span className="tabular-nums font-medium text-slate-700 dark:text-slate-200">
-                  {formatSunTime(current.sunset)}
-                </span>
-              </div>
-            </div>
-          )}
-        </div>
-
         <CollapsibleSection
           sectionRef={top10Ref}
           accent="emerald"
           highlighted={isTop10Open}
           expanded={isTop10Open}
-          onToggle={handleToggleTop10}
-          buttonTitle={
-            isTop10Open
-              ? 'Collapse top 10 populated cities (D)'
-              : 'Load top 10 populated cities (D)'
-          }
+          onToggle={() => handleToggleTop10(true)}
+          buttonTitle={top10ToggleTitle}
           icon={
             <MapPinned
               size={13}
@@ -1090,6 +1018,215 @@ export function StateDrawer({
                 ))}
               </div>
             )}
+          </div>
+        </CollapsibleSection>
+
+        <CollapsibleSection
+          accent="sky"
+          highlighted={false}
+          expanded={isDetailedViewOpen}
+          onToggle={() => setIsDetailedViewOpen((v) => !v)}
+          buttonTitle={isDetailedViewOpen ? 'Collapse detailed view' : 'Expand detailed view'}
+          icon={
+            <BarChart2
+              size={13}
+              className={
+                isDetailedViewOpen ? 'text-sky-600 dark:text-sky-400' : 'text-slate-400'
+              }
+            />
+          }
+          label="Detailed View"
+          hint={!isDetailedViewOpen ? 'Charts & stats' : undefined}
+        >
+          <div className="space-y-2.5 px-3 pb-3">
+            {isLoading && !activeDetail ? (
+              <div className="h-24 animate-pulse rounded-xl bg-slate-100 dark:bg-slate-800/70" />
+            ) : activeDetail?.hourly?.length ? (
+              <HourlyChart
+                hourly={activeDetail.hourly}
+                unit={unit}
+                activeIndex={matchedHourlyIdx}
+                emphasizePrecip={metric === 'precipitation'}
+              />
+            ) : null}
+
+            {daily.length > 0 && (
+              <div className="rounded-xl border border-slate-200/60 bg-slate-50/50 px-3 py-2.5 dark:border-slate-800/70 dark:bg-slate-800/30">
+                <div className="mb-2 text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                  {mode === 'historical' ? 'Daily Summary' : '5-Day Forecast'}
+                </div>
+                <div className="grid grid-cols-[minmax(2.75rem,max-content)_16px_minmax(1.875rem,auto)_minmax(24px,auto)_1fr_minmax(24px,auto)] items-center gap-x-2.5 gap-y-1.5 text-xs">
+                  {daily.map((d, idx) => {
+                    const leftPct = ((d.tempMinF - weekMin) / weekSpan) * 100;
+                    const widthPct = Math.max(8, ((d.tempMaxF - d.tempMinF) / weekSpan) * 100);
+                    const fullDateLabel = formatUtcDateLabel(d.date, 'full');
+                    const dayLabel =
+                      mode === 'live'
+                        ? idx === 0
+                          ? 'Today'
+                          : formatUtcDateLabel(d.date, 'weekday')
+                        : formatUtcDateLabel(d.date, 'monthDay');
+                    const dayProb = formatPrecipProb(d.precipitationProbMax);
+                    const hasDayPrecip = d.precipitationSumMm >= TRACE_PRECIP_MM;
+                    const hasDayProb = d.precipitationProbMax !== null && d.precipitationProbMax >= 10;
+
+                    return (
+                      <Fragment key={d.date}>
+                        <span
+                          title={fullDateLabel}
+                          className="whitespace-nowrap text-[11px] font-medium text-slate-600 dark:text-slate-300"
+                        >
+                          {dayLabel}
+                        </span>
+                        <WeatherIcon code={d.weatherCode} size={14} />
+                        <span
+                          title={
+                            hasDayPrecip || hasDayProb
+                              ? [
+                                  dayProb ? `${dayProb} chance` : null,
+                                  hasDayPrecip ? `${formatPrecip(d.precipitationSumMm, unit)} total` : null,
+                                ]
+                                  .filter(Boolean)
+                                  .join(' • ')
+                              : 'Dry'
+                          }
+                          className="text-right tabular-nums text-[10px] font-medium text-blue-600/90 dark:text-sky-400/90"
+                        >
+                          {renderDayPrecip(
+                            mode,
+                            d.precipitationSumMm,
+                            unit,
+                            dayProb,
+                            hasDayPrecip,
+                            hasDayProb,
+                          )}
+                        </span>
+                        <span className="text-right tabular-nums text-[11px] text-slate-400">
+                          {formatTemp(d.tempMinF, unit)}
+                        </span>
+                        <div className="relative h-1 rounded-full bg-slate-200/80 dark:bg-slate-700/70">
+                          <div
+                            className="absolute top-0 h-1 rounded-full bg-gradient-to-r from-sky-400 via-amber-400 to-orange-500"
+                            style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
+                          />
+                        </div>
+                        <span className="text-right tabular-nums text-[11px] font-medium text-slate-800 dark:text-slate-100">
+                          {formatTemp(d.tempMaxF, unit)}
+                        </span>
+                      </Fragment>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            <div className="divide-y divide-slate-200/60 rounded-xl border border-slate-200/60 bg-slate-50/50 dark:divide-slate-800/70 dark:border-slate-800/70 dark:bg-slate-800/30">
+              <div className="grid grid-cols-2 gap-x-4 gap-y-2.5 px-3 py-2.5">
+                <ConditionCell
+                  icon={<Wind size={11} />}
+                  label="Wind"
+                  value={
+                    <span className="inline-flex items-center gap-1">
+                      <ArrowUpRight
+                        size={12}
+                        style={{ transform: `rotate(${(current.windDirectionDeg + 180) % 360}deg)` }}
+                        className="shrink-0 text-sky-500"
+                      />
+                      <span>
+                        {formatWind(current.windSpeedMph, unit)} {degToCompass(current.windDirectionDeg)}
+                      </span>
+                    </span>
+                  }
+                  sub={
+                    current.windGustMph !== null
+                      ? `Gusts ${formatWind(current.windGustMph, unit)}`
+                      : 'Steady'
+                  }
+                />
+
+                <ConditionCell
+                  icon={<Droplets size={11} />}
+                  label="Humidity"
+                  value={`${Math.round(current.humidity)}%`}
+                  sub={`Dew pt ${formatTemp(current.dewPointF, unit, true)}`}
+                />
+
+                <ConditionCell
+                  icon={
+                    <CloudRain
+                      size={11}
+                      className={isActivelyWet ? 'text-blue-500 dark:text-sky-400' : undefined}
+                    />
+                  }
+                  label="Precipitation"
+                  value={formatPrecipRate(current.precipitationMm, unit)}
+                  sub={precipSummaryParts.join(' · ')}
+                  title={precipTooltip || undefined}
+                />
+
+                <ConditionCell
+                  label="Air & UV"
+                  title={
+                    current.usAqi === null && drawerAqUnavailable
+                      ? 'Open-Meteo Air Quality feed temporarily unavailable'
+                      : undefined
+                  }
+                  value={
+                    <span className="inline-flex items-center gap-1.5">
+                      <span
+                        className={
+                          current.usAqi === null && drawerAqUnavailable
+                            ? 'text-amber-600 dark:text-amber-400'
+                            : undefined
+                        }
+                      >
+                        {current.usAqi !== null
+                          ? `${Math.round(current.usAqi)} AQI`
+                          : drawerAqUnavailable
+                            ? 'Unavailable'
+                            : 'N/A'}
+                      </span>
+                      {current.usAqi !== null && (
+                        <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                          <span
+                            aria-hidden="true"
+                            className="h-2 w-2 rounded-full"
+                            style={{ backgroundColor: aqiInfo.color }}
+                          />
+                          <span>{aqiInfo.label}</span>
+                        </span>
+                      )}
+                    </span>
+                  }
+                  sub={`UV ${
+                    current.uvIndex !== null
+                      ? `${current.uvIndex.toFixed(1)} (${uvCategory(current.uvIndex)})`
+                      : drawerAqUnavailable
+                        ? 'Unavailable'
+                        : 'N/A'
+                  }`}
+                />
+              </div>
+
+              {(current.sunrise || current.sunset) && (
+                <div className="flex items-center justify-between px-3 py-1.5 text-[11px] text-slate-500 dark:text-slate-400">
+                  <div className="flex items-center gap-1.5">
+                    <Sunrise size={12} className="text-amber-500" />
+                    <span>Sunrise</span>
+                    <span className="tabular-nums font-medium text-slate-700 dark:text-slate-200">
+                      {formatSunTime(current.sunrise)}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <Sunset size={12} className="text-orange-500" />
+                    <span>Sunset</span>
+                    <span className="tabular-nums font-medium text-slate-700 dark:text-slate-200">
+                      {formatSunTime(current.sunset)}
+                    </span>
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
         </CollapsibleSection>
 

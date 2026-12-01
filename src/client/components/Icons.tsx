@@ -42,6 +42,7 @@ export const AlertTriangle = icon([
 ]);
 export const ArrowLeftRight = icon(['M8 3 4 7l4 4', 'M4 7h16', 'm16 21 4-4-4-4', 'M20 17H4']);
 export const ArrowUpRight = icon(['M7 7h10v10', 'M7 17 17 7']);
+export const BarChart2 = icon(['M18 20V10', 'M12 20V4', 'M6 20v-6']);
 export const Calendar = icon([
   'M8 2v4',
   'M16 2v4',

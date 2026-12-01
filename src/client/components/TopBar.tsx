@@ -480,7 +480,7 @@ export function TopBar({
             }`}
           >
             <RotateCcw size={13} className="shrink-0" />
-            <span className="hidden min-[360px]:inline">Reset</span>
+            <span className="hidden min-[360px]:inline">Reset View</span>
           </button>
 
           <div ref={settingsRef} className="relative shrink-0">

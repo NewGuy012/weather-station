@@ -17,8 +17,8 @@ import {
   MAP_HEIGHT,
   MAP_WIDTH,
   getUsStateGeometries,
+  projectAlertFeaturePath,
   projectStateCity,
-  usPathGen,
   usProjection,
 } from '../utils/mapGeometry';
 import {
@@ -254,7 +254,7 @@ export function MapCanvas({
     if (!showAlertPolygons || !alertPolygons?.features?.length) return [];
     return alertPolygons.features
       .map((feat, idx) => {
-        const d = usPathGen(feat as never);
+        const d = projectAlertFeaturePath(feat);
         if (!d) return null;
         return {
           id: feat.properties?.id ?? `poly-${idx}`,

@@ -211,7 +211,7 @@ export function App() {
   const [selectedCode, setSelectedCode] = useState<string | null>(null);
   const [selectedCity, setSelectedCity] = useState('');
   const [compareCodes, setCompareCodes] = useState<string[]>([]);
-  const [detailedStateMode, setDetailedStateMode] = useState(true);
+  const [detailedStateMode, setDetailedStateMode] = useState(false);
   const [refreshTick, setRefreshTick] = useState(0);
 
   const [timelineIndex, setTimelineIndex] = useState(0);
