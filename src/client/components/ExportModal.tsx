@@ -258,7 +258,8 @@ export function ExportModal({
                   </tbody>
                 </table>
                 <div className="mt-2 text-center text-[10px] text-slate-400">
-                  Showing 15 of 50 states in preview • All 50 states included in Print / PDF / CSV
+                  Showing 15 of 50 states in preview • All 50 states (primary city sample per state)
+                  included in Print / PDF / CSV
                 </div>
               </div>
             )}

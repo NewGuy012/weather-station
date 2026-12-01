@@ -5,6 +5,7 @@ import {
   Pause,
   Play,
   Radar,
+  RefreshCw,
   SkipBack,
   SkipForward,
   Sparkles,
@@ -30,6 +31,9 @@ interface BroadcastDockProps {
   radarOpacity: number;
   onRadarOpacityChange: (op: number) => void;
   radarLoading: boolean;
+  radarFallback?: boolean;
+  radarUnavailable?: boolean;
+  onRetryRadar?: () => void;
   showWeatherFx?: boolean;
   fxShowcase?: boolean;
   onToggleFxShowcase?: () => void;
@@ -57,6 +61,9 @@ export function BroadcastDock({
   radarOpacity,
   onRadarOpacityChange,
   radarLoading,
+  radarFallback = false,
+  radarUnavailable = false,
+  onRetryRadar,
   showWeatherFx = false,
   fxShowcase = false,
   onToggleFxShowcase,
@@ -214,27 +221,53 @@ export function BroadcastDock({
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"
+                  disabled={radarUnavailable}
                   onClick={onToggleRadarPlay}
                   aria-label={isRadarPlaying ? 'Pause radar' : 'Play radar'}
-                  className="flex h-7 w-7 items-center justify-center rounded-lg bg-sky-600 text-white hover:bg-sky-500 dark:bg-sky-500 dark:text-slate-950"
+                  className="flex h-7 w-7 items-center justify-center rounded-lg bg-sky-600 text-white hover:bg-sky-500 disabled:cursor-not-allowed disabled:opacity-45 dark:bg-sky-500 dark:text-slate-950"
                 >
                   {isRadarPlaying ? <Pause size={13} /> : <Play size={13} />}
                 </button>
                 <div className="flex items-center gap-1.5">
-                  <Radar size={13} className="text-sky-500" />
+                  <Radar size={13} className={radarUnavailable ? 'text-amber-500' : 'text-sky-500'} />
                   <span className="font-semibold text-slate-800 dark:text-slate-100">
                     {mode === 'live' ? 'NOAA MRMS Radar' : 'NEXRAD Archive'}
                   </span>
-                  {radarLoading && (
+                  {radarLoading && !radarUnavailable && (
                     <span className="text-[10px] text-sky-600 dark:text-sky-400">Loading...</span>
+                  )}
+                  {radarFallback && !radarUnavailable && !radarLoading && (
+                    <span
+                      title="NOAA GetCapabilities timed out; probing estimated 5-minute frames"
+                      className="text-[10px] text-amber-600 dark:text-amber-400"
+                    >
+                      Est. frames
+                    </span>
+                  )}
+                  {radarUnavailable && (
+                    <span className="flex items-center gap-1.5 text-[10px] font-medium text-amber-600 dark:text-amber-400">
+                      <span>Radar unavailable</span>
+                      {onRetryRadar && (
+                        <button
+                          type="button"
+                          onClick={onRetryRadar}
+                          className="inline-flex items-center gap-0.5 rounded border border-amber-300 bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800 hover:bg-amber-100 dark:border-amber-500/40 dark:bg-amber-950/50 dark:text-amber-200 dark:hover:bg-amber-900/50"
+                        >
+                          <RefreshCw size={10} />
+                          <span>Retry</span>
+                        </button>
+                      )}
+                    </span>
                   )}
                 </div>
               </div>
 
               <div className="flex items-center gap-2">
-                <span className="tabular-nums text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                  {radarLabel}
-                </span>
+                {!radarUnavailable && (
+                  <span className="tabular-nums text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                    {radarLabel}
+                  </span>
+                )}
                 <label className="flex items-center gap-1 text-[10px] text-slate-400">
                   <span>Opacity</span>
                   <input

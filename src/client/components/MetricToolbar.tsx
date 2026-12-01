@@ -36,6 +36,7 @@ interface MetricToolbarProps {
   showAlertPolygons: boolean;
   onToggleAlertPolygons: () => void;
   alertsCount: number;
+  alertsUnavailable?: boolean;
 }
 
 type LayerAccent = 'sky' | 'teal' | 'indigo' | 'rose';
@@ -93,6 +94,7 @@ export function MetricToolbar({
   showAlertPolygons,
   onToggleAlertPolygons,
   alertsCount,
+  alertsUnavailable = false,
 }: MetricToolbarProps) {
   const [metricMenuOpen, setMetricMenuOpen] = useState(false);
   const metricCardRef = useRef<HTMLDivElement | null>(null);
@@ -169,7 +171,14 @@ export function MetricToolbar({
             onClick: onToggleAlertPolygons,
             accent: 'rose' as const,
             renderIcon: (iconClass: string) => <AlertTriangle size={14} className={iconClass} />,
-            accessory: (
+            accessory: alertsUnavailable ? (
+              <span
+                title="NWS active weather alerts temporarily unavailable"
+                className="rounded-md bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700 dark:bg-amber-500/20 dark:text-amber-300"
+              >
+                N/A
+              </span>
+            ) : (
               <span
                 className={`rounded-md px-1.5 py-0.5 tabular-nums text-[10px] font-semibold ${
                   showAlertPolygons

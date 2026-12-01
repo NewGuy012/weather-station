@@ -70,7 +70,9 @@ export function HoverTooltip({
               {snapshot.code}
             </span>
           </div>
-          <p className="text-[11px] text-slate-500 dark:text-slate-400">{snapshot.city}</p>
+          <p className="text-[11px] text-slate-500 dark:text-slate-400">
+            {snapshot.city} (primary city sample)
+          </p>
         </div>
         <div className="flex items-center gap-1.5">
           <WeatherIcon code={slice.weatherCode} phenomenon={resolvedPhenom} size={20} animated />

@@ -175,6 +175,7 @@ export function App() {
 
   const [dataset, setDataset] = useState<WeatherDatasetResponse | null>(null);
   const [alertsData, setAlertsData] = useState<AlertsResponse | null>(null);
+  const [alertsUnavailable, setAlertsUnavailable] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -195,6 +196,9 @@ export function App() {
   const [radarOpacity, setRadarOpacity] = useState(0.75);
   const [radarFramesLoading, setRadarFramesLoading] = useState(false);
   const [radarImageLoading, setRadarImageLoading] = useState(false);
+  const [radarFallback, setRadarFallback] = useState(false);
+  const [radarUnavailable, setRadarUnavailable] = useState(false);
+  const [radarRetryTick, setRadarRetryTick] = useState(0);
 
   const [showWind, setShowWind] = useState(false);
   const [fxShowcase, setFxShowcase] = useState(false);
@@ -206,6 +210,8 @@ export function App() {
   const [exportScope, setExportScope] = useState<'national' | 'state'>('national');
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const datasetAbortRef = useRef<AbortController | null>(null);
+  const datasetRef = useRef<WeatherDatasetResponse | null>(null);
+  datasetRef.current = dataset;
 
   const selectedMeta =
     selectedCode && Object.hasOwn(STATE_BY_CODE, selectedCode) ? STATE_BY_CODE[selectedCode]! : null;
@@ -276,8 +282,16 @@ export function App() {
                 ttlMs: LIVE_CLIENT_TTL_MS,
                 forceRefresh: opts.refresh,
               })
-                .then(setAlertsData)
-                .catch(() => {})
+                .then((res) => {
+                  if (controller.signal.aborted) return;
+                  setAlertsData(res);
+                  setAlertsUnavailable(false);
+                })
+                .catch((err) => {
+                  if (isAbortError(err) || controller.signal.aborted) return;
+                  setAlertsData(null);
+                  setAlertsUnavailable(true);
+                })
             : null;
 
         const json = await fetchCachedApiJson<WeatherDatasetResponse>(
@@ -297,7 +311,12 @@ export function App() {
         }
       } catch (err) {
         if (!isAbortError(err)) {
-          setErrorMsg(err instanceof Error ? err.message : 'Unable to load weather dataset');
+          const msg = err instanceof Error ? err.message : 'Unable to load weather dataset';
+          setErrorMsg(
+            opts.targetMode === 'live' && datasetRef.current?.mode === 'live'
+              ? `Live refresh failed (${msg}) — showing last loaded snapshot.`
+              : msg,
+          );
         }
       } finally {
         if (!controller.signal.aborted) {
@@ -334,10 +353,13 @@ export function App() {
   useEffect(() => {
     if (!showRadar) {
       setRadarFramesLoading(false);
+      setRadarUnavailable(false);
       return;
     }
     if (mode === 'historical') {
       setRadarFramesLoading(false);
+      setRadarFallback(false);
+      setRadarUnavailable(false);
       const { frames } = buildHistoricalRadarFrames(radarAnchor, 12);
       setRadarFrames(frames);
       setRadarFrameIndex(Math.max(0, frames.length - 1));
@@ -347,31 +369,59 @@ export function App() {
     const controller = new AbortController();
     setRadarFrames((prev) => (prev.some((f) => f.source !== 'noaa-mrms') ? [] : prev));
     setRadarFramesLoading(true);
+    setRadarUnavailable(false);
+    setRadarFallback(false);
     fetchCachedApiJson<RadarFramesResponse>('/api/radar/frames?mode=live', {
       signal: controller.signal,
       ttlMs: 3 * 60_000,
+      forceRefresh: radarRetryTick > 0,
     })
       .then((res) => {
+        if (controller.signal.aborted) return;
+        const isFallback = Boolean(res.fallback || res.warnings?.includes('radar-fallback'));
+        setRadarFallback(isFallback);
         setRadarFrames(res.frames);
         setRadarFrameIndex(Math.max(0, res.frames.length - 1));
+        if (res.frames.length === 0) setRadarUnavailable(true);
       })
       .catch((err) => {
-        if (!isAbortError(err)) setRadarFrames([]);
+        if (!isAbortError(err) && !controller.signal.aborted) {
+          setRadarFrames([]);
+          setRadarFallback(false);
+          setRadarUnavailable(true);
+        }
       })
       .finally(() => {
         if (!controller.signal.aborted) setRadarFramesLoading(false);
       });
 
     return () => controller.abort();
-  }, [showRadar, mode, radarAnchor]);
+  }, [showRadar, mode, radarAnchor, radarRetryTick]);
 
   useEffect(() => {
-    if (!showRadar || !isRadarPlaying || radarFramesLoading || radarFrames.length < 2) return;
+    if (
+      !showRadar ||
+      !isRadarPlaying ||
+      radarFramesLoading ||
+      radarUnavailable ||
+      (radarFallback && radarImageLoading) ||
+      radarFrames.length < 2
+    ) {
+      return;
+    }
     const id = window.setInterval(() => {
       setRadarFrameIndex((prev) => (prev + 1) % radarFrames.length);
     }, 700);
     return () => window.clearInterval(id);
-  }, [showRadar, isRadarPlaying, radarFramesLoading, radarFrames.length]);
+  }, [
+    showRadar,
+    isRadarPlaying,
+    radarFramesLoading,
+    radarUnavailable,
+    radarFallback,
+    radarImageLoading,
+    radarFrames.length,
+  ]);
 
   const handleSelectState = useCallback((code: string | null) => {
     setSelectedCode(code);
@@ -498,20 +548,31 @@ export function App() {
     return count;
   }, [showWeatherFx, dataset, fxShowcase, statePhenomena, metric]);
 
+  const datasetMatch = dataset && dataset.mode === mode ? dataset : null;
   const liveDataset = dataset && dataset.mode === 'live' ? dataset : null;
   const activeLiveTimestamp = liveDataset?.fetchedAt;
   const liveAge = liveDataset ? formatRelativeAge(liveDataset.fetchedAt, nowMs) : null;
+  const isStale = Boolean(datasetMatch?.stale || datasetMatch?.warnings?.includes('stale-cache'));
+  const isPartialData = Boolean(datasetMatch?.warnings?.includes('partial-data'));
+  const aqUnavailable = Boolean(
+    datasetMatch?.warnings?.includes('aq-unavailable') ||
+      activeDetail?.warnings?.includes('aq-unavailable'),
+  );
+  const liveAlertsUnavailable = mode === 'live' && alertsUnavailable;
 
-  const sourceLabel =
-    dataset && dataset.mode === mode
-      ? mode === 'historical'
-        ? dataset.presetLabel ?? 'Historical Archive'
-        : dataset.cached
-          ? `Live NOAA/Open-Meteo • Cached${liveAge && liveAge !== 'just now' ? ` (${liveAge})` : ''}`
-          : 'Live NOAA/Open-Meteo • Fresh'
-      : mode === 'live'
-        ? 'Loading live 50-state weather...'
-        : 'Loading 50-state archive...';
+  const sourceLabel = datasetMatch
+    ? mode === 'historical'
+      ? datasetMatch.presetLabel ?? 'Historical Archive'
+      : isStale
+        ? `Live Open-Meteo • Stale${liveAge && liveAge !== 'just now' ? ` (${liveAge})` : ''}`
+        : isPartialData
+          ? 'Live Open-Meteo • Partial'
+          : datasetMatch.cached
+            ? `Live Open-Meteo • Cached${liveAge && liveAge !== 'just now' ? ` (${liveAge})` : ''}`
+            : 'Live Open-Meteo • Fresh'
+    : mode === 'live'
+      ? 'Loading live 50-state weather...'
+      : 'Loading 50-state archive...';
 
   return (
     <div className="relative h-full w-full overflow-hidden bg-[var(--bg-canvas)] text-[var(--text-primary)]">
@@ -555,6 +616,9 @@ export function App() {
         sourceLabel={sourceLabel}
         liveTimestamp={activeLiveTimestamp}
         isCached={liveDataset?.cached ?? false}
+        isStale={isStale}
+        isPartialData={isPartialData}
+        alertsUnavailable={liveAlertsUnavailable}
         timeZoneMode={timeZoneMode}
         onTimeZoneModeChange={setTimeZoneMode}
       />
@@ -626,7 +690,9 @@ export function App() {
                   activeFrameIndex={radarFrameIndex}
                   isPlaying={isRadarPlaying}
                   opacity={radarOpacity}
+                  fallback={radarFallback}
                   onLoadingChange={setRadarImageLoading}
+                  onUnavailableChange={setRadarUnavailable}
                 />
                 <WeatherEffectsOverlay
                   visible={showWeatherFx}
@@ -684,6 +750,9 @@ export function App() {
           snapshot={dataset.states[selectedCode]!}
           detail={activeDetail}
           alerts={selectedAlerts}
+          alertsUnavailable={liveAlertsUnavailable}
+          aqUnavailable={aqUnavailable}
+          isStale={isStale}
           isLoading={detailLoading}
           mode={mode}
           unit={unit}
@@ -735,6 +804,7 @@ export function App() {
         showAlertPolygons={showAlertPolygons}
         onToggleAlertPolygons={() => setShowAlertPolygons((v) => !v)}
         alertsCount={alertsData?.totalActive ?? 0}
+        alertsUnavailable={liveAlertsUnavailable}
       />
 
       {dataset && (
@@ -764,6 +834,9 @@ export function App() {
           radarOpacity={radarOpacity}
           onRadarOpacityChange={setRadarOpacity}
           radarLoading={radarFramesLoading || radarImageLoading}
+          radarFallback={radarFallback}
+          radarUnavailable={radarUnavailable}
+          onRetryRadar={() => setRadarRetryTick((t) => t + 1)}
           showWeatherFx={showWeatherFx}
           fxShowcase={fxShowcase}
           onToggleFxShowcase={() => setFxShowcase((v) => !v)}

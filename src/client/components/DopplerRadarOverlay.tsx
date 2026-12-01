@@ -133,7 +133,9 @@ interface DopplerRadarOverlayProps {
   activeFrameIndex: number;
   isPlaying?: boolean;
   opacity: number;
+  fallback?: boolean;
   onLoadingChange?: (loading: boolean) => void;
+  onUnavailableChange?: (unavailable: boolean) => void;
 }
 
 export function DopplerRadarOverlay({
@@ -143,7 +145,9 @@ export function DopplerRadarOverlay({
   activeFrameIndex,
   isPlaying = false,
   opacity,
+  fallback = false,
   onLoadingChange,
+  onUnavailableChange,
 }: DopplerRadarOverlayProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const frameCacheRef = useRef<Map<string, ImageBitmap>>(new Map());
@@ -151,10 +155,15 @@ export function DopplerRadarOverlay({
   const fetchControllerRef = useRef<AbortController | null>(null);
   const activeKeyRef = useRef<string | null>(null);
   const loadingImageRef = useRef(false);
+  const hasConfirmedFrameRef = useRef(false);
   const framesRef = useRef(frames);
   framesRef.current = frames;
+  const fallbackRef = useRef(fallback);
+  fallbackRef.current = fallback;
   const onLoadingChangeRef = useRef(onLoadingChange);
   onLoadingChangeRef.current = onLoadingChange;
+  const onUnavailableChangeRef = useRef(onUnavailableChange);
+  onUnavailableChangeRef.current = onUnavailableChange;
 
   const framesKey = frames.map((f) => f.timestamp).join('|');
 
@@ -179,6 +188,8 @@ export function DopplerRadarOverlay({
     if (canvas && ctx) {
       ctx.clearRect(0, 0, MAP_WIDTH, MAP_HEIGHT);
     }
+    hasConfirmedFrameRef.current = false;
+    onUnavailableChangeRef.current?.(false);
 
     if (!visible || framesRef.current.length === 0) {
       fetchControllerRef.current = null;
@@ -230,11 +241,25 @@ export function DopplerRadarOverlay({
       if (pending) return pending;
 
       const run = async (): Promise<ImageBitmap | null> => {
-        const [conusPx, akPx, hiPx] = await Promise.all([
-          loadRegion('conus', frame.timestamp),
-          frame.hasAlaska ? loadRegion('alaska', frame.timestamp) : Promise.resolve(null),
-          frame.hasHawaii ? loadRegion('hawaii', frame.timestamp) : Promise.resolve(null),
-        ]);
+        let conusPx: Uint32Array | null = null;
+        let akPx: Uint32Array | null = null;
+        let hiPx: Uint32Array | null = null;
+
+        // When WMS GetCapabilities failed (fallback timestamps), probe only CONUS first before fanning out
+        if (fallbackRef.current && !hasConfirmedFrameRef.current) {
+          conusPx = await loadRegion('conus', frame.timestamp);
+          if (controller.signal.aborted || !conusPx) return null;
+          [akPx, hiPx] = await Promise.all([
+            frame.hasAlaska ? loadRegion('alaska', frame.timestamp) : Promise.resolve(null),
+            frame.hasHawaii ? loadRegion('hawaii', frame.timestamp) : Promise.resolve(null),
+          ]);
+        } else {
+          [conusPx, akPx, hiPx] = await Promise.all([
+            loadRegion('conus', frame.timestamp),
+            frame.hasAlaska ? loadRegion('alaska', frame.timestamp) : Promise.resolve(null),
+            frame.hasHawaii ? loadRegion('hawaii', frame.timestamp) : Promise.resolve(null),
+          ]);
+        }
         if (controller.signal.aborted || (!conusPx && !akPx && !hiPx)) return null;
 
         const outImg = new ImageData(WORK_W, WORK_H);
@@ -295,6 +320,8 @@ export function DopplerRadarOverlay({
 
     const cachedBmp = frameCacheRef.current.get(cacheKey);
     if (cachedBmp) {
+      hasConfirmedFrameRef.current = true;
+      onUnavailableChangeRef.current?.(false);
       setImageLoading(false);
       drawBitmap(cachedBmp);
     } else {
@@ -303,17 +330,30 @@ export function DopplerRadarOverlay({
         .then((bmp) => {
           if (controller.signal.aborted || activeKeyRef.current !== cacheKey) return;
           setImageLoading(false);
-          if (bmp) drawBitmap(bmp);
+          if (bmp) {
+            hasConfirmedFrameRef.current = true;
+            onUnavailableChangeRef.current?.(false);
+            drawBitmap(bmp);
+          } else if (fallbackRef.current || !hasConfirmedFrameRef.current) {
+            onUnavailableChangeRef.current?.(true);
+          }
         })
         .catch(() => {
           if (!controller.signal.aborted && activeKeyRef.current === cacheKey) {
             setImageLoading(false);
+            if (fallbackRef.current || !hasConfirmedFrameRef.current) {
+              onUnavailableChangeRef.current?.(true);
+            }
           }
         });
     }
 
-    // Only look ahead 1 frame when playing; stay completely lazy while paused
-    if (isPlaying && currentFrames.length > 1) {
+    // Only look ahead 1 frame when playing and after probe confirmation
+    if (
+      isPlaying &&
+      currentFrames.length > 1 &&
+      (!fallbackRef.current || hasConfirmedFrameRef.current)
+    ) {
       const nextFrame = currentFrames[(activeFrameIndex + 1) % currentFrames.length];
       if (nextFrame && !frameCacheRef.current.has(`${mode}:${nextFrame.timestamp}`)) {
         void buildCompositeForFrame(nextFrame);

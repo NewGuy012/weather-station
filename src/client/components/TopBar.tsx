@@ -64,6 +64,9 @@ interface TopBarProps {
   sourceLabel: string;
   liveTimestamp?: string;
   isCached?: boolean;
+  isStale?: boolean;
+  isPartialData?: boolean;
+  alertsUnavailable?: boolean;
   timeZoneMode?: TimeZoneMode;
   onTimeZoneModeChange?: (tz: TimeZoneMode) => void;
 }
@@ -138,6 +141,9 @@ export function TopBar({
   sourceLabel,
   liveTimestamp,
   isCached = false,
+  isStale = false,
+  isPartialData = false,
+  alertsUnavailable = false,
   timeZoneMode = 'local',
   onTimeZoneModeChange,
 }: TopBarProps) {
@@ -193,6 +199,18 @@ export function TopBar({
 
   const localTzAbbr = useMemo(() => getLocalTimeZoneAbbr(), []);
   const liveLabel = liveTimestamp ? formatTimestampLabel(liveTimestamp, timeZoneMode) : null;
+  const isDegraded = isStale || isPartialData || alertsUnavailable;
+  const displaySourceLabel = alertsUnavailable ? `${sourceLabel} • Alerts N/A` : sourceLabel;
+  const sourceTooltip = [
+    sourceLabel,
+    'Weather & Air Quality: Open-Meteo',
+    mode === 'live' ? 'Alerts & Radar: NOAA/NWS' : 'Historical Radar: Iowa State IEM NEXRAD',
+    isStale ? 'Serving cached weather within 6h grace while upstream refreshes' : null,
+    isPartialData ? 'Some state batches fell back to prior snapshots' : null,
+    alertsUnavailable ? 'NWS alerts feed is temporarily unavailable' : null,
+  ]
+    .filter(Boolean)
+    .join(' • ');
   const liveTitle = liveTimestamp
     ? [
         `Live observations: ${(() => {
@@ -201,18 +219,19 @@ export function TopBar({
           return localStr === utcStr ? utcStr : `${localStr} (${utcStr})`;
         })()}`,
         formatRelativeAge(liveTimestamp),
-        isCached ? 'Cached' : 'Fresh',
+        isStale ? 'Stale cache' : isCached ? 'Cached' : 'Fresh',
         onTimeZoneModeChange ? 'Click to switch Local / UTC' : null,
       ]
         .filter(Boolean)
         .join(' • ')
     : 'Loading live weather timestamp...';
 
-  const livePillClass =
-    'flex shrink-0 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2 py-1.5 text-xs font-medium whitespace-nowrap text-slate-700 transition lg:px-2.5 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-200';
+  const livePillClass = isStale
+    ? 'flex shrink-0 items-center gap-1.5 rounded-xl border border-amber-300/80 bg-amber-50/70 px-2 py-1.5 text-xs font-medium whitespace-nowrap text-amber-800 transition lg:px-2.5 dark:border-amber-500/40 dark:bg-amber-950/40 dark:text-amber-200'
+    : 'flex shrink-0 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2 py-1.5 text-xs font-medium whitespace-nowrap text-slate-700 transition lg:px-2.5 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-200';
   const livePillContent = liveLabel ? (
     <>
-      <Clock size={13} className="shrink-0 text-emerald-500" />
+      <Clock size={13} className={`shrink-0 ${isStale ? 'text-amber-500' : 'text-emerald-500'}`} />
       <span className="tabular-nums">{liveLabel}</span>
     </>
   ) : (
@@ -239,10 +258,14 @@ export function TopBar({
               </span>
             </div>
             <p
-              title={sourceLabel}
-              className="hidden max-w-[16rem] truncate text-[11px] text-slate-500 lg:block dark:text-slate-400"
+              title={sourceTooltip}
+              className={`hidden max-w-[18rem] truncate text-[11px] lg:block ${
+                isDegraded
+                  ? 'font-medium text-amber-600 dark:text-amber-400'
+                  : 'text-slate-500 dark:text-slate-400'
+              }`}
             >
-              {sourceLabel}
+              {displaySourceLabel}
             </p>
           </div>
         </div>

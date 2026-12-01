@@ -74,6 +74,9 @@ interface StateDrawerProps {
   snapshot: StateWeatherSnapshot;
   detail: StateDetailResponse | null;
   alerts?: WeatherAlert[];
+  alertsUnavailable?: boolean;
+  aqUnavailable?: boolean;
+  isStale?: boolean;
   isLoading: boolean;
   mode: WeatherMode;
   unit: TempUnit;
@@ -316,6 +319,9 @@ export function StateDrawer({
   snapshot,
   detail,
   alerts = [],
+  alertsUnavailable = false,
+  aqUnavailable = false,
+  isStale = false,
   isLoading,
   mode,
   unit,
@@ -460,6 +466,15 @@ export function StateDrawer({
 
   const activeDetail = detail?.code === meta.code ? detail : null;
   const stateAlerts = activeDetail?.alerts.length ? activeDetail.alerts : alerts;
+  const drawerAlertsUnavailable = Boolean(
+    alertsUnavailable || activeDetail?.warnings?.includes('alerts-unavailable'),
+  );
+  const drawerAqUnavailable = Boolean(
+    aqUnavailable || activeDetail?.warnings?.includes('aq-unavailable'),
+  );
+  const drawerIsStale = Boolean(
+    isStale || activeDetail?.stale || activeDetail?.warnings?.includes('stale-cache'),
+  );
   const baseCurrent = activeDetail?.current ?? snapshot.current;
   const timelineActive = mode === 'historical' && useTimeline;
   const activeSlice = resolveStateSlice(snapshot, timelineIndex, timelineActive);
@@ -766,6 +781,11 @@ export function StateDrawer({
               {mode === 'historical' && (
                 <div className="mt-0.5 text-[11px] text-slate-400">Window</div>
               )}
+              {mode === 'live' && drawerIsStale && (
+                <div className="mt-0.5 text-[10px] font-medium text-amber-600 dark:text-amber-400">
+                  Cached (stale)
+                </div>
+              )}
               {isActivelyWet && (
                 <div className="mt-0.5 flex items-center justify-end gap-1 text-[11px] font-medium text-blue-600 dark:text-sky-300">
                   <CloudRain size={11} className="shrink-0" />
@@ -776,7 +796,14 @@ export function StateDrawer({
           </div>
         </div>
 
-        {mode === 'live' && stateAlerts.length > 0 && (
+        {mode === 'live' && drawerAlertsUnavailable && (
+          <div className="flex items-start gap-2 rounded-xl border border-amber-200/80 bg-amber-50/70 px-3 py-2 text-[11px] text-amber-800 dark:border-amber-500/30 dark:bg-amber-950/35 dark:text-amber-200">
+            <AlertTriangle size={13} className="mt-0.5 shrink-0 text-amber-600 dark:text-amber-400" />
+            <span>NWS active weather alerts are temporarily unavailable.</span>
+          </div>
+        )}
+
+        {mode === 'live' && !drawerAlertsUnavailable && stateAlerts.length > 0 && (
           <AlertsSection key={meta.code} alerts={stateAlerts} />
         )}
 
@@ -920,9 +947,26 @@ export function StateDrawer({
 
             <ConditionCell
               label="Air & UV"
+              title={
+                current.usAqi === null && drawerAqUnavailable
+                  ? 'Open-Meteo Air Quality feed temporarily unavailable'
+                  : undefined
+              }
               value={
                 <span className="inline-flex items-center gap-1.5">
-                  <span>{current.usAqi !== null ? `${Math.round(current.usAqi)} AQI` : 'N/A'}</span>
+                  <span
+                    className={
+                      current.usAqi === null && drawerAqUnavailable
+                        ? 'text-amber-600 dark:text-amber-400'
+                        : undefined
+                    }
+                  >
+                    {current.usAqi !== null
+                      ? `${Math.round(current.usAqi)} AQI`
+                      : drawerAqUnavailable
+                        ? 'Unavailable'
+                        : 'N/A'}
+                  </span>
                   {current.usAqi !== null && (
                     <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500 dark:text-slate-400">
                       <span
@@ -936,7 +980,11 @@ export function StateDrawer({
                 </span>
               }
               sub={`UV ${
-                current.uvIndex !== null ? `${current.uvIndex.toFixed(1)} (${uvCategory(current.uvIndex)})` : 'N/A'
+                current.uvIndex !== null
+                  ? `${current.uvIndex.toFixed(1)} (${uvCategory(current.uvIndex)})`
+                  : drawerAqUnavailable
+                    ? 'Unavailable'
+                    : 'N/A'
               }`}
             />
           </div>
