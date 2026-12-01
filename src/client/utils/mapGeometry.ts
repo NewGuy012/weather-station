@@ -224,11 +224,7 @@ function sphericalPolygonArea(rings: LonLat[][]): number {
   return geoArea({ type: 'Polygon', coordinates: rings } as GeoPermissibleObjects);
 }
 
-/**
- * Rewind GeoJSON polygon rings from RFC 7946 CCW convention to d3-geo's
- * clockwise spherical exterior convention so polygons don't invert to 4π sr
- * and draw albersUsa's three clipExtent bounding boxes.
- */
+/** Rewind RFC 7946 CCW polygon rings to CW exterior so d3-geo doesn't invert them to 4π sr. */
 function rewindPolygonRingsForD3(rawRings: unknown): LonLat[][] | null {
   if (!Array.isArray(rawRings) || rawRings.length === 0) return null;
   const rawExt = sanitizeRing(rawRings[0]);

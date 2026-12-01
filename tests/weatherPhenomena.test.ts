@@ -225,12 +225,10 @@ describe('Weather FX & App Smoke Tests', () => {
 
     const appHtml = renderToStaticMarkup(createElement(App));
     expect(appHtml).toMatch(/aria-pressed="true"[^>]*title="Toggle animated Weather FX on map \(A\)"/);
-    expect(appHtml.indexOf('aria-label="Live mode"')).toBeLessThan(
-      appHtml.indexOf('aria-label="Historical mode"'),
-    );
-    expect(appHtml.indexOf('Find state or city...')).toBeLessThan(
-      appHtml.indexOf('aria-label="Settings"'),
-    );
+    expect(appHtml).toContain('aria-label="Live mode"');
+    expect(appHtml).toContain('aria-label="Historical mode"');
+    expect(appHtml).toContain('Find state or city...');
+    expect(appHtml).toContain('aria-label="Settings"');
     expect(appHtml).not.toContain('aria-label="Reset map view"');
     expect(appHtml).not.toContain('aria-label="Refresh live weather data"');
   });

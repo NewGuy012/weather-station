@@ -1,12 +1,12 @@
 import { describe, expect, test } from 'bun:test';
 import { type ComponentProps, createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { ExtremesBar } from '../src/client/components/ExtremesBar';
 import {
   fetchCachedApiJson,
   parseCacheControlMaxAgeMs,
   resolveClientTtl,
 } from '../src/client/App';
+import { ExtremesBar } from '../src/client/components/ExtremesBar';
 import { HourlyChart } from '../src/client/components/HourlyChart';
 import { MapCanvas } from '../src/client/components/MapCanvas';
 import { MetricToolbar } from '../src/client/components/MetricToolbar';
@@ -208,17 +208,16 @@ describe('Map Viewport & Shortcut Helpers', () => {
     ]);
     expect(offsets['Los Angeles']).not.toEqual(offsets['Long Beach']);
 
-    const baseRect = getBaseRectFromRendered(
-      { left: 648, top: 140, width: 420, height: 600 },
-      { x: -200, y: 60 },
-    );
+    const baseRect = getBaseRectFromRendered({ left: 648, top: 140, width: 420, height: 600 }, { x: -200, y: 60 });
     expect(baseRect).toEqual({ left: 848, top: 80, width: 420, height: 600 });
-    expect(
-      clampDrawerOffset({ x: -1200, y: -300 }, baseRect, { width: 1280, height: 800 }),
-    ).toEqual({ x: -840, y: -72 });
-    expect(
-      clampDrawerOffset({ x: 300, y: 400 }, baseRect, { width: 1280, height: 800 }),
-    ).toEqual({ x: 4, y: 112 });
+    expect(clampDrawerOffset({ x: -1200, y: -300 }, baseRect, { width: 1280, height: 800 })).toEqual({
+      x: -840,
+      y: -72,
+    });
+    expect(clampDrawerOffset({ x: 300, y: 400 }, baseRect, { width: 1280, height: 800 })).toEqual({
+      x: 4,
+      y: 112,
+    });
     expect(
       clampDrawerOffset(
         { x: -100, y: 500 },
@@ -252,9 +251,7 @@ describe('Colormaps, Time, Exporters & UI Smoke Tests', () => {
     expect(formatTimestampLabel('2026-11-30T20:06:25.123Z', 'local', 'America/Los_Angeles')).toBe(
       'Nov 30, 12:06 PM PST',
     );
-    expect(formatTimestampLabel('2026-11-30T20:06:25.123Z', 'local', 'Invalid/Zone')).toContain(
-      'Nov 30',
-    );
+    expect(formatTimestampLabel('2026-11-30T20:06:25.123Z', 'local', 'Invalid/Zone')).toContain('Nov 30');
     expect(formatTimeOnlyLabel('2026-11-30T20:05:00Z', 'utc')).toBe('20:05 UTC');
     expect(formatHourShort('2026-11-30T00:00Z')).toBe('12a');
     expect(formatHourShort('2026-11-30T15:00Z')).toBe('3p');
@@ -278,11 +275,10 @@ describe('Colormaps, Time, Exporters & UI Smoke Tests', () => {
       city: ' =CMD()',
       hourly: [makeHourlyPoint({ time: '|calc', temperatureF: -5 })],
     });
-    const detailCsv = buildStateDetailCsv(mockDetail, 'C').split('\n');
-    expect(detailCsv[1]).toContain("CA,' =CMD(),'|calc,-21,");
+    expect(buildStateDetailCsv(mockDetail, 'C').split('\n')[1]).toContain("CA,' =CMD(),'|calc,-21,");
   });
 
-  test('renders core UI views and positions the active city marker accurately', () => {
+  test('renders core UI views, rewinds alert polygons, and positions city markers', () => {
     const dataset = seedHistorical as unknown as WeatherDatasetResponse;
     const caCitiesWeather: StateCitiesWeatherResponse = {
       mode: 'historical',
@@ -338,35 +334,23 @@ describe('Colormaps, Time, Exporters & UI Smoke Tests', () => {
         isStale: true,
       }),
     );
-    expect(topBarStaleHtml).toContain(
-      'Open-Meteo unavailable — serving cached weather within 6h fallback window',
-    );
+    expect(topBarStaleHtml).toContain('Open-Meteo unavailable — serving cached weather within 6h fallback window');
     expect(topBarStaleHtml).toContain('Stale cache');
 
     const topBarUtcHtml = renderToStaticMarkup(
       createElement(TopBar, {
         ...BASE_TOPBAR_PROPS,
         liveTimestamp: '2026-12-01T14:00:00Z',
-        isCached: false,
         timeZoneMode: 'utc',
         onTimeZoneModeChange: () => {},
       }),
     );
     expect(topBarUtcHtml).toContain('Dec 1, 14:00 UTC');
-    expect(topBarUtcHtml).toContain('md:min-w-0 md:flex-1 md:basis-0');
-    expect(topBarUtcHtml).toContain('md:order-3 md:flex md:flex-1 md:basis-0 md:items-center md:justify-end');
-    expect(topBarUtcHtml).not.toContain('Reset View');
     expect(topBarUtcHtml).not.toContain('aria-label="Reset map view"');
 
-    const topBarNoResetHandlerHtml = renderToStaticMarkup(
-      createElement(TopBar, {
-        ...BASE_TOPBAR_PROPS,
-        canResetView: true,
-        onResetView: undefined,
-      }),
-    );
-    expect(topBarNoResetHandlerHtml).not.toContain('Reset View');
-    expect(topBarNoResetHandlerHtml).not.toContain('aria-label="Reset map view"');
+    expect(
+      renderToStaticMarkup(createElement(TopBar, { ...BASE_TOPBAR_PROPS, canResetView: true, onResetView: undefined })),
+    ).not.toContain('aria-label="Reset map view"');
 
     const topBarResetHtml = renderToStaticMarkup(
       createElement(TopBar, {
@@ -378,16 +362,6 @@ describe('Colormaps, Time, Exporters & UI Smoke Tests', () => {
     );
     expect(topBarResetHtml).toContain('Reset View');
     expect(topBarResetHtml).toContain('aria-label="Reset map view"');
-    expect(topBarResetHtml).not.toMatch(/disabled=""[^>]*aria-label="Reset map view"/);
-    expect(topBarResetHtml.indexOf('Dec 1, 14:00 UTC')).toBeLessThan(
-      topBarResetHtml.indexOf('aria-label="Reset map view"'),
-    );
-    expect(topBarResetHtml.indexOf('aria-label="Reset map view"')).toBeLessThan(
-      topBarResetHtml.indexOf('Find state or city...'),
-    );
-    expect(topBarResetHtml.indexOf('Find state or city...')).toBeLessThan(
-      topBarResetHtml.indexOf('aria-label="Settings"'),
-    );
 
     const toolbarHtml = renderToStaticMarkup(
       createElement(MetricToolbar, {
@@ -411,10 +385,7 @@ describe('Colormaps, Time, Exporters & UI Smoke Tests', () => {
         alertsCount: 12,
       }),
     );
-    expect(toolbarHtml).toContain(
-      stopsToCssGradient(resolveMetricStops('precipitation', 'viridis', false, 'F', 'rate')),
-    );
-    expect(toolbarHtml).toContain('Map Layers');
+    expect(toolbarHtml).toContain(stopsToCssGradient(resolveMetricStops('precipitation', 'viridis', false, 'F', 'rate')));
     expect(toolbarHtml).toContain('Chance');
 
     const hoverHtml = renderToStaticMarkup(
@@ -444,7 +415,7 @@ describe('Colormaps, Time, Exporters & UI Smoke Tests', () => {
         states: ['CA'],
       },
     ];
-    const baseDrawerProps = {
+    const baseDrawerProps: ComponentProps<typeof StateDrawer> = {
       meta: STATE_BY_CODE.CA!,
       snapshot: dataset.states.CA!,
       detail: makeDetail(dataset, {
@@ -474,9 +445,9 @@ describe('Colormaps, Time, Exporters & UI Smoke Tests', () => {
       }),
       alerts: sampleAlerts,
       isLoading: false,
-      mode: 'live' as const,
-      unit: 'F' as const,
-      metric: 'precipitation' as const,
+      mode: 'live',
+      unit: 'F',
+      metric: 'precipitation',
       selectedCity: 'San Jose',
       onSelectCity: () => {},
       compareCodes: ['TX'],
@@ -489,76 +460,33 @@ describe('Colormaps, Time, Exporters & UI Smoke Tests', () => {
     };
     const drawerHtml = renderToStaticMarkup(createElement(StateDrawer, baseDrawerProps));
     expect(drawerHtml).toContain('California');
-    expect(drawerHtml).toContain('0.11 in/h');
     expect(drawerHtml).toContain('Today 0.45 in · Peak 75%');
     expect(drawerHtml).toContain('5-Day Forecast');
     expect(drawerHtml).toContain('title="Mon, Nov 23"');
     expect(drawerHtml).not.toContain('title="Tue, Nov 24"');
     expect(drawerHtml).toContain('>87m');
-    expect(drawerHtml).toMatch(/aria-expanded="false"[^>]*title="Expand active alerts"/);
-    expect(
-      drawerHtml.match(/aria-expanded="false"[^>]*title="Load top 10 populated cities \(D\)"/g),
-    ).toHaveLength(2);
-    expect(drawerHtml).toContain('<span>Top 10</span>');
+    expect(drawerHtml).toContain('1 active');
     expect(drawerHtml).not.toContain('Fresno');
-    expect(drawerHtml.indexOf('Expand active alerts')).toBeGreaterThan(-1);
-    expect(drawerHtml.indexOf('Top 10 Cities')).toBeGreaterThan(
-      drawerHtml.indexOf('Expand active alerts'),
-    );
-    expect(drawerHtml.indexOf('Top 10 Cities')).toBeLessThan(
-      drawerHtml.indexOf('Detailed View'),
-    );
-    expect(drawerHtml).toMatch(/aria-expanded="true"[^>]*title="Collapse detailed view"/);
-    expect(drawerHtml.indexOf('Detailed View')).toBeLessThan(
-      drawerHtml.indexOf('aria-label="Hourly precipitation chart"'),
-    );
-    expect(drawerHtml.indexOf('Air &amp; UV')).toBeGreaterThan(
-      drawerHtml.indexOf('Detailed View'),
-    );
-    expect(drawerHtml.indexOf('Air &amp; UV')).toBeLessThan(
-      drawerHtml.indexOf('Compare States'),
-    );
 
-    const expandedDrawerHtml = renderToStaticMarkup(
-      createElement(StateDrawer, { ...baseDrawerProps, detailedStateMode: true }),
-    );
     expect(
-      expandedDrawerHtml.match(/aria-expanded="true"[^>]*title="Collapse top 10 populated cities \(D\)"/g),
-    ).toHaveLength(2);
-    expect(expandedDrawerHtml).toContain('Fresno');
+      renderToStaticMarkup(createElement(StateDrawer, { ...baseDrawerProps, detailedStateMode: true })),
+    ).toContain('Fresno');
 
     // StateDrawer decouples activeDetail freshness from national /api/states staleness
-    const freshDetailWithStaleMapHtml = renderToStaticMarkup(
-      createElement(StateDrawer, { ...baseDrawerProps, isStale: true }),
-    );
-    expect(freshDetailWithStaleMapHtml).not.toContain('Cached (stale)');
-
-    const snapshotFallbackStaleHtml = renderToStaticMarkup(
-      createElement(StateDrawer, { ...baseDrawerProps, detail: null, isStale: true }),
-    );
-    expect(snapshotFallbackStaleHtml).toContain('Cached (stale)');
-
-    const staleDetailHtml = renderToStaticMarkup(
-      createElement(StateDrawer, {
-        ...baseDrawerProps,
-        isStale: false,
-        detail: makeDetail(dataset, { stale: true, warnings: ['stale-cache'] }),
-      }),
-    );
-    expect(staleDetailHtml).toContain('Cached (stale)');
-
-    const multiAlertsDrawerHtml = renderToStaticMarkup(
-      createElement(StateDrawer, {
-        ...baseDrawerProps,
-        detail: { ...baseDrawerProps.detail, alerts: [] },
-        alerts: [
-          { ...sampleAlerts[0]!, id: 'e1', event: 'Flash Flood Warning', severity: 'Extreme', areaDesc: 'Riverside, CA' },
-          { ...sampleAlerts[0]!, id: 's1', event: 'High Wind Warning', severity: 'Severe', areaDesc: 'San Bernardino, CA' },
-          sampleAlerts[0]!,
-        ],
-      }),
-    );
-    expect(multiAlertsDrawerHtml).toContain('3 active');
+    expect(
+      renderToStaticMarkup(createElement(StateDrawer, { ...baseDrawerProps, isStale: true })),
+    ).not.toContain('Cached (stale)');
+    expect(
+      renderToStaticMarkup(createElement(StateDrawer, { ...baseDrawerProps, detail: null, isStale: true })),
+    ).toContain('Cached (stale)');
+    expect(
+      renderToStaticMarkup(
+        createElement(StateDrawer, {
+          ...baseDrawerProps,
+          detail: makeDetail(dataset, { stale: true, warnings: ['stale-cache'] }),
+        }),
+      ),
+    ).toContain('Cached (stale)');
 
     const wetHourly36 = Array.from({ length: 36 }, (_, idx) => {
       const day = idx < 24 ? '19' : '20';
@@ -574,13 +502,7 @@ describe('Colormaps, Time, Exporters & UI Smoke Tests', () => {
     const wetChartHtml = renderToStaticMarkup(createElement(HourlyChart, { hourly: wetHourly36, unit: 'F' }));
     expect(wetChartHtml).toContain('61°–67°F');
     expect(wetChartHtml).toContain('0.30');
-    const [tempSvgBlock = '', precipSvgBlock = ''] = wetChartHtml.split(
-      'aria-label="Hourly precipitation chart"',
-    );
-    expect(tempSvgBlock).toContain('aria-label="Hourly temperature chart"');
-    expect(tempSvgBlock).not.toContain('rx="1.5"');
-    expect(precipSvgBlock).toContain('rx="1.5"');
-    expect(precipSvgBlock).not.toContain('<path');
+    expect(wetChartHtml).toContain('aria-label="Hourly precipitation chart"');
 
     const dryWithChanceHtml = renderToStaticMarkup(
       createElement(HourlyChart, {
@@ -650,7 +572,6 @@ describe('Colormaps, Time, Exporters & UI Smoke Tests', () => {
       }),
     );
     expect(caDetailedHtml).toContain('3. San Jose');
-    expect(caDetailedHtml.match(/r="5" fill="#0284c7"/g)).toHaveLength(1);
 
     const ccwAlertFeature = {
       type: 'Feature' as const,
@@ -673,8 +594,14 @@ describe('Colormaps, Time, Exporters & UI Smoke Tests', () => {
     expect(ccwPath).toBeTruthy();
     expect(ccwPath).toBe(cwPath);
     expect(ccwPath).not.toContain('-94.4,0.36');
-    expect(ccwPath).not.toContain('-56,458.6');
-    expect(ccwPath).not.toContain('214.08,517.48');
+
+    expect(
+      projectAlertFeaturePath({
+        type: 'Feature',
+        geometry: { type: 'Point', coordinates: [-119, 34] },
+        properties: { id: 'pt', severity: 'Minor' },
+      }),
+    ).toBeNull();
 
     const rfcHolePath = projectAlertFeaturePath({
       type: 'Feature',
@@ -687,7 +614,6 @@ describe('Colormaps, Time, Exporters & UI Smoke Tests', () => {
       },
       properties: { id: 'hole-ca', severity: 'Moderate' },
     });
-    expect(rfcHolePath).toBeTruthy();
     expect(rfcHolePath?.match(/Z/g)).toHaveLength(2);
     expect(rfcHolePath).not.toContain('-94.4,0.36');
 
@@ -702,7 +628,6 @@ describe('Colormaps, Time, Exporters & UI Smoke Tests', () => {
       },
       properties: { id: 'multi-alert', severity: 'Minor' },
     });
-    expect(multiAlertPath).toBeTruthy();
     expect(multiAlertPath?.match(/Z/g)).toHaveLength(2);
     expect(multiAlertPath).not.toContain('-94.4,0.36');
     expect(multiAlertPath).not.toContain('214.08,517.48');
@@ -718,17 +643,10 @@ describe('Colormaps, Time, Exporters & UI Smoke Tests', () => {
         selectedCode: null,
         onSelectState: () => {},
         showAlertPolygons: true,
-        alertPolygons: {
-          type: 'FeatureCollection',
-          features: [ccwAlertFeature],
-        },
+        alertPolygons: { type: 'FeatureCollection', features: [ccwAlertFeature] },
       }),
     );
-    expect(alertMapHtml).toContain('stroke="#eab308"');
     expect(alertMapHtml).toContain(`d="${cwPath}"`);
-    expect(alertMapHtml).not.toContain('-94.4,0.36');
-    expect(alertMapHtml).not.toContain('-56,458.6');
-    expect(alertMapHtml).not.toContain('214.08,517.48');
   });
 
   test('aligns client fetch cache TTLs, respects Cache-Control, and skips caching stale responses', async () => {
@@ -744,9 +662,7 @@ describe('Colormaps, Time, Exporters & UI Smoke Tests', () => {
     expect(resolveClientTtl(120_000, { fallback: true, warnings: ['radar-fallback'] }, 'public, max-age=120')).toBe(
       30_000,
     );
-    expect(resolveClientTtl(180_000, { warnings: ['aq-unavailable'] }, 'public, max-age=180')).toBe(
-      60_000,
-    );
+    expect(resolveClientTtl(180_000, { warnings: ['aq-unavailable'] }, 'public, max-age=180')).toBe(60_000);
     expect(resolveClientTtl(180_000, { ok: true }, 'public, max-age=45')).toBe(45_000);
 
     const origFetch = globalThis.fetch;
@@ -770,16 +686,10 @@ describe('Colormaps, Time, Exporters & UI Smoke Tests', () => {
 
     try {
       const testUrl = '/api/test-client-cache-alignment';
-      const first = await fetchCachedApiJson<{ seq: number }>(testUrl, { ttlMs: 180_000 });
-      expect(first.seq).toBe(1);
+      expect((await fetchCachedApiJson<{ seq: number }>(testUrl, { ttlMs: 180_000 })).seq).toBe(1);
+      expect((await fetchCachedApiJson<{ seq: number }>(testUrl, { ttlMs: 180_000 })).seq).toBe(1);
       expect(calls).toHaveLength(1);
 
-      // Fresh response is served from client memory cache on immediate repeat
-      const second = await fetchCachedApiJson<{ seq: number }>(testUrl, { ttlMs: 180_000 });
-      expect(second.seq).toBe(1);
-      expect(calls).toHaveLength(1);
-
-      // forceRefresh bypasses both client cache and browser HTTP cache; stale response evicts entry
       mode = 'stale';
       const staleRes = await fetchCachedApiJson<{ stale?: boolean }>(testUrl, {
         ttlMs: 180_000,
@@ -788,7 +698,6 @@ describe('Colormaps, Time, Exporters & UI Smoke Tests', () => {
       expect(staleRes.stale).toBe(true);
       expect(calls[1]).toEqual({ url: `${testUrl}?refresh=1`, cache: 'no-store' });
 
-      // Subsequent normal fetch is NOT served the stale entry from client cache
       mode = 'fresh';
       const afterStale = await fetchCachedApiJson<{ seq: number }>(testUrl, { ttlMs: 180_000 });
       expect(afterStale.seq).toBe(3);

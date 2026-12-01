@@ -59,6 +59,16 @@ function makeLocationPayload(
   };
 }
 
+async function withMutedWarn<T>(fn: () => Promise<T>): Promise<T> {
+  const origWarn = console.warn;
+  console.warn = () => {};
+  try {
+    return await fn();
+  } finally {
+    console.warn = origWarn;
+  }
+}
+
 describe('50-State & Top-10 City Registry', () => {
   test('contains 50 unique US states and 10 ranked cities inside each state boundary', () => {
     expect(US_STATES).toHaveLength(50);
@@ -144,8 +154,14 @@ describe('Providers & Shared Utilities', () => {
         {
           id: 'a1',
           type: 'Feature',
-          geometry: null,
-          properties: { id: 'a1', event: 'Wind Advisory', severity: 'Minor', geocode: { UGC: ['CAZ006', 'PKZ999'] } },
+          geometry: { type: 'Point', coordinates: [-122, 37] },
+          properties: {
+            id: 'a1',
+            event: 'Wind Advisory',
+            severity: 'Minor',
+            description: 'x'.repeat(5000),
+            geocode: { UGC: ['CAZ006', 'PKZ999'] },
+          },
         },
         {
           id: 'a2',
@@ -157,10 +173,11 @@ describe('Providers & Shared Utilities', () => {
     });
     expect(parsed.totalActive).toBe(2);
     expect(parsed.byState.CA?.map((a) => a.event)).toEqual(['Tornado Warning', 'Wind Advisory']);
+    expect(parsed.byState.CA?.[1]?.description.length).toBe(4000);
     expect(parsed.byState.OK).toHaveLength(1);
     expect(parsed.featuresGeoJson.features).toHaveLength(1);
 
-    const xml = '<Dimension name="time">2026-11-25T01:00:00Z,2026-11-25T01:15:00Z</Dimension>';
+    const xml = '<Dimension name="time">2026-11-25T01:00:00Z,not-a-ts,2026-11-25T01:15:00Z</Dimension>';
     expect(parseNoaaCapabilitiesTimes(xml, 2)).toEqual(['2026-11-25T01:00:00Z', '2026-11-25T01:15:00Z']);
     const hist = buildHistoricalRadarFrames('2024-01-14T18:00:00Z', 6);
     expect(hist.frames).toHaveLength(6);
@@ -186,62 +203,64 @@ describe('Providers & Shared Utilities', () => {
 
   test('retries transient HTTP 429/503 responses but refuses redirects and 4xx errors', async () => {
     const origFetch = globalThis.fetch;
-    try {
-      let calls = 0;
-      globalThis.fetch = (() => {
-        calls += 1;
-        if (calls === 1) {
-          return Promise.resolve(new Response('rate limited', { status: 429, headers: { 'Retry-After': '0' } }));
-        }
-        if (calls === 2) {
-          return Promise.resolve(new Response('unavailable', { status: 503 }));
-        }
-        return Promise.resolve(new Response(JSON.stringify({ ok: true }), { status: 200 }));
-      }) as unknown as typeof fetch;
+    await withMutedWarn(async () => {
+      try {
+        let calls = 0;
+        globalThis.fetch = (() => {
+          calls += 1;
+          if (calls === 1) {
+            return Promise.resolve(new Response('rate limited', { status: 429, headers: { 'Retry-After': '0' } }));
+          }
+          if (calls === 2) {
+            return Promise.resolve(new Response('unavailable', { status: 503 }));
+          }
+          return Promise.resolve(new Response(JSON.stringify({ ok: true }), { status: 200 }));
+        }) as unknown as typeof fetch;
 
-      const ok = await fetchBoundedJson<{ ok: boolean }>('https://example.test/weather', {
-        timeoutMs: 2000,
-        maxBytes: 1024,
-        label: 'Test',
-        retries: 2,
-        retryBaseDelayMs: 5,
-      });
-      expect(ok.ok).toBe(true);
-      expect(calls).toBe(3);
-
-      let redirCalls = 0;
-      globalThis.fetch = (() => {
-        redirCalls += 1;
-        return Promise.resolve(new Response(null, { status: 302, headers: { Location: 'https://evil.test/' } }));
-      }) as unknown as typeof fetch;
-      await expect(
-        fetchNoRedirect('https://example.test/redir', {
-          timeoutMs: 2000,
-          label: 'Test',
-          retries: 2,
-          retryBaseDelayMs: 5,
-        }),
-      ).rejects.toThrow(/redirect/i);
-      expect(redirCalls).toBe(1);
-
-      let badReqCalls = 0;
-      globalThis.fetch = (() => {
-        badReqCalls += 1;
-        return Promise.resolve(new Response('bad input', { status: 400 }));
-      }) as unknown as typeof fetch;
-      await expect(
-        fetchBoundedJson('https://example.test/bad', {
+        const ok = await fetchBoundedJson<{ ok: boolean }>('https://example.test/weather', {
           timeoutMs: 2000,
           maxBytes: 1024,
           label: 'Test',
           retries: 2,
           retryBaseDelayMs: 5,
-        }),
-      ).rejects.toThrow(/HTTP 400/);
-      expect(badReqCalls).toBe(1);
-    } finally {
-      globalThis.fetch = origFetch;
-    }
+        });
+        expect(ok.ok).toBe(true);
+        expect(calls).toBe(3);
+
+        let redirCalls = 0;
+        globalThis.fetch = (() => {
+          redirCalls += 1;
+          return Promise.resolve(new Response(null, { status: 302, headers: { Location: 'https://evil.test/' } }));
+        }) as unknown as typeof fetch;
+        await expect(
+          fetchNoRedirect('https://example.test/redir', {
+            timeoutMs: 2000,
+            label: 'Test',
+            retries: 2,
+            retryBaseDelayMs: 5,
+          }),
+        ).rejects.toThrow(/redirect/i);
+        expect(redirCalls).toBe(1);
+
+        let badReqCalls = 0;
+        globalThis.fetch = (() => {
+          badReqCalls += 1;
+          return Promise.resolve(new Response('bad input', { status: 400 }));
+        }) as unknown as typeof fetch;
+        await expect(
+          fetchBoundedJson('https://example.test/bad', {
+            timeoutMs: 2000,
+            maxBytes: 1024,
+            label: 'Test',
+            retries: 2,
+            retryBaseDelayMs: 5,
+          }),
+        ).rejects.toThrow(/HTTP 400/);
+        expect(badReqCalls).toBe(1);
+      } finally {
+        globalThis.fetch = origFetch;
+      }
+    });
   });
 
   test('falls back to hourly temp, omits invalid zero-temp payloads, and aligns AQ by timestamp', () => {
@@ -322,38 +341,40 @@ describe('Providers & Shared Utilities', () => {
       { mode: 'live', source: 'open-meteo-forecast', startDate: '2026-11-15', endDate: '2026-11-17' },
     );
 
-    try {
-      globalThis.fetch = ((input: RequestInfo | URL) => {
-        const url = String(input);
-        const parsed = new URL(url);
-        const lats = (parsed.searchParams.get('latitude') ?? '').split(',').filter(Boolean);
-        if (url.includes('air-quality-api.open-meteo.com')) {
-          return Promise.resolve(new Response('aq down', { status: 400 }));
-        }
-        // Fail only the 3rd chunk (16 states), succeed on chunks 1 & 2 (17 + 17 states)
-        if (lats.length === 16) {
-          return Promise.resolve(new Response('chunk bad', { status: 400 }));
-        }
-        const batch = lats.map((latStr, idx) =>
-          makeLocationPayload(Number(latStr), -90 - idx, [71, 72, 73], {
-            current: { time: '2026-11-15T01:00', temperature_2m: 71, wind_speed_10m: 5 },
-          }),
-        );
-        return Promise.resolve(
-          new Response(JSON.stringify(batch), {
-            status: 200,
-            headers: { 'Content-Type': 'application/json' },
-          }),
-        );
-      }) as unknown as typeof fetch;
+    await withMutedWarn(async () => {
+      try {
+        globalThis.fetch = ((input: RequestInfo | URL) => {
+          const url = String(input);
+          const parsed = new URL(url);
+          const lats = (parsed.searchParams.get('latitude') ?? '').split(',').filter(Boolean);
+          if (url.includes('air-quality-api.open-meteo.com')) {
+            return Promise.resolve(new Response('aq down', { status: 400 }));
+          }
+          // Fail only the 3rd chunk (16 states), succeed on chunks 1 & 2 (17 + 17 states)
+          if (lats.length === 16) {
+            return Promise.resolve(new Response('chunk bad', { status: 400 }));
+          }
+          const batch = lats.map((latStr, idx) =>
+            makeLocationPayload(Number(latStr), -90 - idx, [71, 72, 73], {
+              current: { time: '2026-11-15T01:00', temperature_2m: 71, wind_speed_10m: 5 },
+            }),
+          );
+          return Promise.resolve(
+            new Response(JSON.stringify(batch), {
+              status: 200,
+              headers: { 'Content-Type': 'application/json' },
+            }),
+          );
+        }) as unknown as typeof fetch;
 
-      const merged = await fetchAllStatesLive(prevDataset.states);
-      expect(Object.keys(merged.states)).toHaveLength(50);
-      expect(merged.states[US_STATES[0]!.code]?.current.temperatureF).toBe(71);
-      expect(merged.states[US_STATES[49]!.code]?.current.temperatureF).toBe(56);
-      expect(merged.warnings).toEqual(['partial-data', 'aq-unavailable']);
-    } finally {
-      globalThis.fetch = origFetch;
-    }
+        const merged = await fetchAllStatesLive(prevDataset.states);
+        expect(Object.keys(merged.states)).toHaveLength(50);
+        expect(merged.states[US_STATES[0]!.code]?.current.temperatureF).toBe(71);
+        expect(merged.states[US_STATES[49]!.code]?.current.temperatureF).toBe(56);
+        expect(merged.warnings).toEqual(['partial-data', 'aq-unavailable']);
+      } finally {
+        globalThis.fetch = origFetch;
+      }
+    });
   });
 });

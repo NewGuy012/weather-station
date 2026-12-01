@@ -237,10 +237,7 @@ function rectOverlapArea(a: PlacedRect, b: PlacedRect): number {
   return dx > 0 && dy > 0 ? dx * dy : 0;
 }
 
-/**
- * Greedily place city label pills around their true projected dots in rank order
- * to minimize label overlap in dense metropolitan clusters.
- */
+/** Greedily place city label pills around projected dots in rank order to reduce overlap. */
 export function layoutCityMarkerOffsets(
   items: CityMarkerLayoutInput[],
 ): Record<string, { ox: number; oy: number }> {
