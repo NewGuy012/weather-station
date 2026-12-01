@@ -532,6 +532,8 @@ describe('Colormaps, Time, Exporters & UI Smoke Tests', () => {
     );
     expect(wetChartHtml).toContain('Hourly Temp');
     expect(wetChartHtml).toContain('Hourly Precipitation');
+    expect(wetChartHtml).toContain('(in/h)');
+    expect(wetChartHtml).toContain('whitespace-nowrap');
     expect(wetChartHtml).toContain('61°–67°F');
     expect(wetChartHtml).toContain('0.30');
     expect(wetChartHtml).toContain('0.15');

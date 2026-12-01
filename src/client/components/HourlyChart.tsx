@@ -403,17 +403,17 @@ export function HourlyChart({
   return (
     <div className="space-y-2.5">
       <div className="rounded-xl border border-slate-200/60 bg-slate-50/50 px-3 py-2.5 dark:border-slate-800/70 dark:bg-slate-800/30">
-        <div className="mb-1 flex flex-wrap items-center justify-between gap-1 text-[11px]">
-          <span className="font-medium text-slate-600 dark:text-slate-300">
+        <div className="mb-1 flex items-center justify-between gap-2 whitespace-nowrap text-[11px]">
+          <span className="min-w-0 truncate font-medium text-slate-600 dark:text-slate-300">
             Hourly Temp <span className="font-normal text-slate-400">({points.length}h)</span>
           </span>
           {active ? (
-            <span className="tabular-nums font-medium text-sky-600 dark:text-sky-400">
+            <span className="shrink-0 tabular-nums font-medium text-sky-600 dark:text-sky-400">
               {active.point.time.slice(5, 10)} {formatHourShort(active.point.time)} ·{' '}
               {formatTemp(active.point.temperatureF, unit, true)}
             </span>
           ) : (
-            <span className="tabular-nums font-medium text-slate-500 dark:text-slate-300">
+            <span className="shrink-0 tabular-nums font-medium text-slate-500 dark:text-slate-300">
               {tempRangeLabel}
             </span>
           )}
@@ -517,16 +517,16 @@ export function HourlyChart({
       </div>
 
       <div className={precipCardClass}>
-        <div className="mb-1 flex flex-wrap items-center justify-between gap-1 text-[11px]">
-          <span className="font-medium text-slate-600 dark:text-slate-300">
+        <div className="mb-1 flex items-center justify-between gap-2 whitespace-nowrap text-[11px]">
+          <span className="min-w-0 truncate font-medium text-slate-600 dark:text-slate-300">
             Hourly Precipitation{' '}
             <span className="font-normal text-slate-400">
-              ({points.length}h{hasMeasurablePrecip ? ` · ${unit === 'C' ? 'mm/h' : 'in/h'}` : ''})
+              ({hasMeasurablePrecip ? (unit === 'C' ? 'mm/h' : 'in/h') : `${points.length}h`})
             </span>
           </span>
           {hasMeasurablePrecip ? (
             active ? (
-              <span className="tabular-nums font-medium text-blue-600 dark:text-sky-300">
+              <span className="shrink-0 tabular-nums font-medium text-blue-600 dark:text-sky-300">
                 {active.point.time.slice(5, 10)} {formatHourShort(active.point.time)} ·{' '}
                 {active.point.precipitationMm >= 0.05
                   ? formatPrecipRate(active.point.precipitationMm, unit)
@@ -536,12 +536,14 @@ export function HourlyChart({
                 {activeProbLabel ? ` · ${activeProbLabel}` : ''}
               </span>
             ) : (
-              <span className="tabular-nums font-medium text-blue-600/90 dark:text-sky-400/90">
+              <span className="shrink-0 tabular-nums font-medium text-blue-600/90 dark:text-sky-400/90">
                 {formatPrecip(totalPrecipMm, unit)} total
               </span>
             )
           ) : (
-            <span className="tabular-nums text-slate-400">{unit === 'C' ? '0 mm' : '0 in'}</span>
+            <span className="shrink-0 tabular-nums text-slate-400">
+              {unit === 'C' ? '0 mm' : '0 in'}
+            </span>
           )}
         </div>
 
