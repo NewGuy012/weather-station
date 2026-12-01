@@ -417,6 +417,9 @@ describe('ExportModal & PrintSheet UI Smoke Tests', () => {
     expect(customPrintHtml).toContain('Filter: 2 selected states • 2 of 50 states included');
     expect(customPrintHtml).toContain('California (CA)');
     expect(customPrintHtml).not.toContain('Alabama (AL)');
+    expect(customPrintHtml).toContain('Hi/Lo');
+    expect(customPrintHtml).toContain('whitespace-nowrap');
+    expect(customPrintHtml).toContain('px-1.5');
 
     const emptyPrintHtml = renderToStaticMarkup(
       createElement(PrintSheet, {

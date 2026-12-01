@@ -654,7 +654,7 @@ export function App() {
       : 'Loading 50-state archive...';
 
   return (
-    <div className="relative h-full w-full overflow-hidden bg-[var(--bg-canvas)] text-[var(--text-primary)]">
+    <div className="relative h-full w-full overflow-hidden bg-[var(--bg-canvas)] text-[var(--text-primary)] print:h-auto print:overflow-visible print:bg-white print:text-slate-900">
       <TopBar
         mode={mode}
         onModeChange={handleModeChange}
@@ -716,7 +716,7 @@ export function App() {
       )}
 
       {errorMsg && (
-        <div className="fixed top-20 left-1/2 z-40 flex -translate-x-1/2 items-center gap-2.5 rounded-xl border border-rose-300 bg-rose-50 px-4 py-2 text-xs font-medium text-rose-700 shadow-md dark:border-rose-500/40 dark:bg-rose-950/90 dark:text-rose-200">
+        <div className="no-print fixed top-20 left-1/2 z-40 flex -translate-x-1/2 items-center gap-2.5 rounded-xl border border-rose-300 bg-rose-50 px-4 py-2 text-xs font-medium text-rose-700 shadow-md dark:border-rose-500/40 dark:bg-rose-950/90 dark:text-rose-200">
           <span>{errorMsg}</span>
           {mode === 'live' && (
             <button
@@ -730,7 +730,7 @@ export function App() {
         </div>
       )}
 
-      <main className="h-full w-full pt-16 pb-24">
+      <main className="no-print h-full w-full pt-16 pb-24">
         {dataset ? (
           <MapCanvas
             states={dataset.states}
