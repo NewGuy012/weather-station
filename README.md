@@ -25,7 +25,8 @@ An interactive 50-state US weather atlas with historical archives, live forecast
 - **Live & Historical Weather** — Opens directly on **Live** current observations and active NWS severe alerts, or switch to **Historical** for curated US weather events, custom dates back to 1940, and archive timeline playback.
 - **State Details & Top 10 Cities** — Click any state for a dedicated precipitation summary, hourly temperature & precipitation charts, daily forecasts, and a city selector dropdown, or toggle **Top 10** (`D`) to zoom in on its 10 most populated cities.
 - **Radar, Wind & Weather FX** — Overlay animated Doppler radar loops, live wind flow lines, and procedural **Weather FX** (`A`, enabled by default in **Live** mode), using the bottom dock for radar/FX controls and Historical timeline scrubbing.
-- **Settings & Controls** — Configure units (`°F`/`°C`), light/dark theme, colormaps (`C` / `Shift+C`), and briefings (PDF, PNG, CSV, or JSON) from the top-right Settings menu, plus pan (drag or hold `Space`) and zoom (`+`/`-`/`0` or scroll).
+- **Export & Printable Reports** — Open **Export Weather Report** from the top-right printer button or a state panel to export PDF briefings, high-res map PNGs, CSV spreadsheets, or JSON across **All 50 States**, region/search-filtered **Select States**, multi-condition `OR`/`AND` **Temperature Conditions**, or a selected state.
+- **Settings & Controls** — Configure units (`°F`/`°C`), light/dark theme, and colormaps (`C` / `Shift+C`) from the top-right Settings menu, plus pan (drag or hold `Space`) and zoom (`+`/`-`/`0` or scroll).
 
 [![Detailed State Mode — California Top 10 Populated Cities with Weather FX (Dark Mode)](docs/screenshot-detailed.png)](https://weather-station.juyoung-m-yoo.workers.dev/)
 
