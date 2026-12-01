@@ -236,11 +236,11 @@ describe('API Router & Security', () => {
       globalThis.fetch = origFetch;
     }
 
-    // Live NOAA MRMS timestamps (.000Z) pass validation
+    // Live NOAA MRMS timestamps (.000Z) canonicalize cleanly to ...Z cache keys
     const liveTs = new Date(Math.floor(Date.now() / 60_000) * 60_000 - 120_000).toISOString();
     expect(liveTs).toMatch(/\.000Z$/);
     const samplePng = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00]);
-    await cache.setBlob(`radar:live:conus:${liveTs}`, samplePng, 'image/png', 60_000);
+    await cache.setBlob(`radar:live:conus:${liveTs.replace(/\.000Z$/, 'Z')}`, samplePng, 'image/png', 60_000);
     const liveImgRes = await handleApiRequest(
       new Request(`http://localhost/api/radar/image?mode=live&region=conus&ts=${encodeURIComponent(liveTs)}`),
       cache,
@@ -325,7 +325,7 @@ describe('Cloudflare Worker Entrypoint & Cache', () => {
     const cache = new WorkerWeatherCache();
     const now = 2_000_000;
 
-    await cache.setJson('live:sample', { temp: 74 }, 5_000, now);
+    await cache.setJson('live:sample', { temp: 74 }, 5_000, now, 0);
     expect((await cache.getJson<{ temp: number }>('live:sample', now + 1000))?.value.temp).toBe(74);
     expect(await cache.getJson('live:sample', now + 6000)).toBeNull();
 

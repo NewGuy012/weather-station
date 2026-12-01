@@ -13,7 +13,7 @@ import type {
   WeatherDatasetResponse,
   WeatherMode,
 } from '../../shared/types';
-import { fToC } from '../../shared/units';
+import { clamp, fToC } from '../../shared/units';
 import { TOP_CITIES_BY_STATE, findStateCity } from '../../shared/topCities';
 import { fetchBoundedJson, logUpstreamWarning } from './http';
 
@@ -138,6 +138,10 @@ function optNum(val: number | null | undefined): number | null {
   return typeof val === 'number' && Number.isFinite(val) ? val : null;
 }
 
+function collectFinite(vals: (number | null)[] | undefined): number[] {
+  return (vals ?? []).filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
+}
+
 export function ensureUtcIso(timeStr: string): string {
   if (timeStr.endsWith('Z')) return timeStr;
   return timeStr.length === 16 ? `${timeStr}Z` : timeStr;
@@ -239,7 +243,7 @@ function extractHourlyPoint(
       hourly?.dew_point_2m?.[idx],
       estimateDewPointF(base.temperatureF, base.humidity),
     ),
-    precipitationProb: optNum(hourly?.precipitation_probability?.[idx]),
+    precipitationProb: base.precipitationProb ?? null,
     windGustMph: optNum(hourly?.wind_gusts_10m?.[idx]),
     pressureHpa: optNum(hourly?.surface_pressure?.[idx]),
     cloudCoverPct: optNum(hourly?.cloud_cover?.[idx]),
@@ -269,6 +273,47 @@ function resolveTimelineGrid(locations: OpenMeteoLocationPayload[]): {
   return { stride, timelineHours };
 }
 
+function summarizeDailyWindow(
+  daily: OpenMeteoLocationPayload['daily'],
+  isHistorical: boolean,
+  fallbackTemp: number,
+): {
+  tempHighF: number;
+  tempLowF: number;
+  precipitationTotalMm: number;
+  precipitationProbMax: number | null;
+  uvFallback: number | null;
+  sunrise?: string;
+  sunset?: string;
+} {
+  if (!isHistorical) {
+    return {
+      tempHighF: optNum(daily?.temperature_2m_max?.[0]) ?? fallbackTemp,
+      tempLowF: optNum(daily?.temperature_2m_min?.[0]) ?? fallbackTemp,
+      precipitationTotalMm: num(daily?.precipitation_sum?.[0], 0),
+      precipitationProbMax: optNum(daily?.precipitation_probability_max?.[0]),
+      uvFallback: optNum(daily?.uv_index_max?.[0]),
+      sunrise: daily?.sunrise?.[0] ?? undefined,
+      sunset: daily?.sunset?.[0] ?? undefined,
+    };
+  }
+  const highs = collectFinite(daily?.temperature_2m_max);
+  const lows = collectFinite(daily?.temperature_2m_min);
+  const precips = collectFinite(daily?.precipitation_sum);
+  return {
+    tempHighF: highs.length > 0 ? Math.max(...highs) : fallbackTemp,
+    tempLowF: lows.length > 0 ? Math.min(...lows) : fallbackTemp,
+    precipitationTotalMm:
+      precips.length > 0
+        ? Number(precips.reduce((acc, v) => acc + Math.max(0, v), 0).toFixed(2))
+        : 0,
+    precipitationProbMax: null,
+    uvFallback: null,
+    sunrise: daily?.sunrise?.[0] ?? undefined,
+    sunset: daily?.sunset?.[0] ?? undefined,
+  };
+}
+
 function buildCurrentMetrics(params: {
   mode: WeatherMode;
   temperatureF: number;
@@ -276,99 +321,41 @@ function buildCurrentMetrics(params: {
   aq: OpenMeteoAirQualityPayload | null;
   aqHourIdx: number;
   repHour?: Partial<HourlyPoint>;
-  tempHighF: number;
-  tempLowF: number;
-  precipitationTotalMm?: number;
-  precipitationProbMax?: number | null;
-  uvFallback?: number | null;
-  sunrise?: string;
-  sunset?: string;
+  dailySummary: ReturnType<typeof summarizeDailyWindow>;
 }): StateCurrentMetrics {
-  const {
-    mode,
-    temperatureF,
-    locCurrent,
-    aq,
-    aqHourIdx,
-    repHour,
-    tempHighF,
-    tempLowF,
-    precipitationTotalMm,
-    precipitationProbMax,
-    uvFallback,
-    sunrise,
-    sunset,
-  } = params;
+  const { mode, temperatureF, locCurrent, aq, aqHourIdx, repHour, dailySummary } = params;
   const useLiveCurrent = mode === 'live' && Boolean(locCurrent);
-  const humidity =
-    (useLiveCurrent ? optNum(locCurrent?.relative_humidity_2m) : null) ??
-    repHour?.humidity ??
-    50;
+  const liveNum = (val: number | null | undefined) => (useLiveCurrent ? optNum(val) : null);
+  const aqVal = (cur: number | null | undefined, hourlyArr: (number | null)[] | undefined) =>
+    mode === 'live' ? optNum(cur) : aqHourIdx >= 0 ? optNum(hourlyArr?.[aqHourIdx]) : null;
+  const humidity = liveNum(locCurrent?.relative_humidity_2m) ?? repHour?.humidity ?? 50;
 
   return {
     temperatureF,
     apparentTemperatureF:
-      (useLiveCurrent ? optNum(locCurrent?.apparent_temperature) : null) ??
-      repHour?.apparentTemperatureF ??
-      temperatureF,
+      liveNum(locCurrent?.apparent_temperature) ?? repHour?.apparentTemperatureF ?? temperatureF,
     humidity,
     dewPointF:
-      (useLiveCurrent ? optNum(locCurrent?.dew_point_2m) : null) ??
+      liveNum(locCurrent?.dew_point_2m) ??
       repHour?.dewPointF ??
       estimateDewPointF(temperatureF, humidity),
-    precipitationMm:
-      (useLiveCurrent ? optNum(locCurrent?.precipitation) : null) ??
-      repHour?.precipitationMm ??
-      0,
+    precipitationMm: liveNum(locCurrent?.precipitation) ?? repHour?.precipitationMm ?? 0,
     precipitationProb: repHour?.precipitationProb ?? null,
-    ...(precipitationTotalMm !== undefined ? { precipitationTotalMm } : {}),
-    ...(precipitationProbMax !== undefined ? { precipitationProbMax } : {}),
-    windSpeedMph:
-      (useLiveCurrent ? optNum(locCurrent?.wind_speed_10m) : null) ??
-      repHour?.windSpeedMph ??
-      0,
-    windGustMph:
-      (useLiveCurrent ? optNum(locCurrent?.wind_gusts_10m) : null) ??
-      repHour?.windGustMph ??
-      null,
-    windDirectionDeg:
-      (useLiveCurrent ? optNum(locCurrent?.wind_direction_10m) : null) ??
-      repHour?.windDirectionDeg ??
-      0,
-    pressureHpa:
-      (useLiveCurrent ? optNum(locCurrent?.surface_pressure) : null) ??
-      repHour?.pressureHpa ??
-      null,
-    cloudCoverPct:
-      (useLiveCurrent ? optNum(locCurrent?.cloud_cover) : null) ??
-      repHour?.cloudCoverPct ??
-      null,
-    weatherCode:
-      (useLiveCurrent ? optNum(locCurrent?.weather_code) : null) ??
-      repHour?.weatherCode ??
-      0,
-    uvIndex:
-      mode === 'live'
-        ? optNum(aq?.current?.uv_index) ?? uvFallback ?? null
-        : aqHourIdx >= 0
-          ? optNum(aq?.hourly?.uv_index?.[aqHourIdx]) ?? uvFallback ?? null
-          : uvFallback ?? null,
-    usAqi:
-      mode === 'live'
-        ? optNum(aq?.current?.us_aqi)
-        : aqHourIdx >= 0
-          ? optNum(aq?.hourly?.us_aqi?.[aqHourIdx])
-          : null,
-    pm25:
-      mode === 'live'
-        ? optNum(aq?.current?.pm2_5)
-        : aqHourIdx >= 0
-          ? optNum(aq?.hourly?.pm2_5?.[aqHourIdx])
-          : null,
-    tempHighF,
-    tempLowF,
-    sunrise,
-    sunset,
+    precipitationTotalMm: dailySummary.precipitationTotalMm,
+    precipitationProbMax: dailySummary.precipitationProbMax,
+    windSpeedMph: liveNum(locCurrent?.wind_speed_10m) ?? repHour?.windSpeedMph ?? 0,
+    windGustMph: liveNum(locCurrent?.wind_gusts_10m) ?? repHour?.windGustMph ?? null,
+    windDirectionDeg: liveNum(locCurrent?.wind_direction_10m) ?? repHour?.windDirectionDeg ?? 0,
+    pressureHpa: liveNum(locCurrent?.surface_pressure) ?? repHour?.pressureHpa ?? null,
+    cloudCoverPct: liveNum(locCurrent?.cloud_cover) ?? repHour?.cloudCoverPct ?? null,
+    weatherCode: liveNum(locCurrent?.weather_code) ?? repHour?.weatherCode ?? 0,
+    uvIndex: aqVal(aq?.current?.uv_index, aq?.hourly?.uv_index) ?? dailySummary.uvFallback ?? null,
+    usAqi: aqVal(aq?.current?.us_aqi, aq?.hourly?.us_aqi),
+    pm25: aqVal(aq?.current?.pm2_5, aq?.hourly?.pm2_5),
+    tempHighF: dailySummary.tempHighF,
+    tempLowF: dailySummary.tempLowF,
+    sunrise: dailySummary.sunrise,
+    sunset: dailySummary.sunset,
   };
 }
 
@@ -379,12 +366,11 @@ function extractLocationSnapshot(
   opts: { mode: WeatherMode; defaultFrameIndex?: number },
 ): { timezone: string; current: StateCurrentMetrics; timeline: TimelinePoint[] } | null {
   const hourly = loc.hourly;
-  const daily = loc.daily;
   const times = hourly?.time ?? [];
   const currentTemp = opts.mode === 'live' ? optNum(loc.current?.temperature_2m) : null;
   const firstHourlyTemp = findFirstValidTempF(hourly?.temperature_2m);
 
-  // Omit states/cities whose Open-Meteo payload lacks any valid temperature rather than faking 0°F
+  // Omit states/cities lacking any valid temperature rather than synthesizing 0°F
   if (currentTemp === null && firstHourlyTemp === null) {
     return null;
   }
@@ -402,8 +388,9 @@ function extractLocationSnapshot(
     opts.mode === 'live'
       ? findLiveHourIndex(times, loc.current?.time)
       : Math.min(
-          Math.min(
-            Math.max(0, opts.defaultFrameIndex ?? Math.floor(timeline.length / 2)),
+          clamp(
+            opts.defaultFrameIndex ?? Math.floor(timeline.length / 2),
+            0,
             Math.max(0, timeline.length - 1),
           ) * stride,
           Math.max(0, times.length - 1),
@@ -421,51 +408,21 @@ function extractLocationSnapshot(
       : undefined;
 
   const temperatureF = currentTemp ?? repHour?.temperatureF ?? seedTemp;
-  const dailyHighs = (daily?.temperature_2m_max ?? []).filter(
-    (v): v is number => typeof v === 'number' && Number.isFinite(v),
-  );
-  const dailyLows = (daily?.temperature_2m_min ?? []).filter(
-    (v): v is number => typeof v === 'number' && Number.isFinite(v),
-  );
-  const dailyPrecipSums = (daily?.precipitation_sum ?? []).filter(
-    (v): v is number => typeof v === 'number' && Number.isFinite(v),
-  );
-  const precipitationTotalMm =
-    opts.mode === 'live'
-      ? num(daily?.precipitation_sum?.[0], 0)
-      : dailyPrecipSums.length > 0
-        ? Number(dailyPrecipSums.reduce((acc, v) => acc + Math.max(0, v), 0).toFixed(2))
-        : 0;
-  const precipitationProbMax =
-    opts.mode === 'live' ? optNum(daily?.precipitation_probability_max?.[0]) : null;
+  const dailySummary = summarizeDailyWindow(loc.daily, opts.mode === 'historical', temperatureF);
 
-  const current = buildCurrentMetrics({
-    mode: opts.mode,
-    temperatureF,
-    locCurrent: loc.current,
-    aq,
-    aqHourIdx,
-    repHour,
-    tempHighF:
-      opts.mode === 'live'
-        ? optNum(daily?.temperature_2m_max?.[0]) ?? temperatureF
-        : dailyHighs.length > 0
-          ? Math.max(...dailyHighs)
-          : temperatureF,
-    tempLowF:
-      opts.mode === 'live'
-        ? optNum(daily?.temperature_2m_min?.[0]) ?? temperatureF
-        : dailyLows.length > 0
-          ? Math.min(...dailyLows)
-          : temperatureF,
-    precipitationTotalMm,
-    precipitationProbMax,
-    uvFallback: optNum(daily?.uv_index_max?.[0]),
-    sunrise: daily?.sunrise?.[0] ?? undefined,
-    sunset: daily?.sunset?.[0] ?? undefined,
-  });
-
-  return { timezone: loc.timezone ?? 'UTC', current, timeline };
+  return {
+    timezone: loc.timezone ?? 'UTC',
+    current: buildCurrentMetrics({
+      mode: opts.mode,
+      temperatureF,
+      locCurrent: loc.current,
+      aq,
+      aqHourIdx,
+      repHour,
+      dailySummary,
+    }),
+    timeline,
+  };
 }
 
 function extractBatchSnapshots<M>(
@@ -504,6 +461,87 @@ function extractBatchSnapshots<M>(
   return { timelineHours, droppedCount, entries };
 }
 
+interface StateChunkBatch {
+  items: StateMeta[];
+  locations: OpenMeteoLocationPayload[];
+  aqLocations: (OpenMeteoAirQualityPayload | null)[];
+}
+
+function assembleStatesDataset(
+  chunks: StateChunkBatch[],
+  opts: {
+    mode: WeatherMode;
+    source: WeatherDatasetResponse['source'];
+    startDate: string;
+    endDate: string;
+    presetId?: string;
+    presetLabel?: string;
+    defaultFrameIndex?: number;
+    warnings?: DataWarning[];
+    hasRejectedChunk?: boolean;
+    backfillStates?: Record<string, StateWeatherSnapshot>;
+    fullUsCoverage?: boolean;
+  },
+): WeatherDatasetResponse {
+  const states: Record<string, StateWeatherSnapshot> = {};
+  let timelineHours: string[] = [];
+  let droppedLocations = 0;
+  let freshCount = 0;
+
+  for (const chunk of chunks) {
+    const extracted = extractBatchSnapshots(chunk.items, chunk.locations, chunk.aqLocations, opts);
+    droppedLocations += extracted.droppedCount;
+    if (timelineHours.length === 0 && extracted.timelineHours.length > 0) {
+      timelineHours = extracted.timelineHours;
+    }
+    for (const { item: meta, extracted: stateData } of extracted.entries) {
+      states[meta.code] = {
+        code: meta.code,
+        name: meta.name,
+        city: meta.primaryCity,
+        lat: meta.lat,
+        lon: meta.lon,
+        ...stateData,
+      };
+      freshCount += 1;
+    }
+  }
+
+  if (opts.fullUsCoverage && freshCount === 0) {
+    throw new Error('All Open-Meteo state batches failed');
+  }
+
+  let backfilledMissing = false;
+  if (opts.fullUsCoverage) {
+    for (const meta of US_STATES) {
+      if (states[meta.code]) continue;
+      backfilledMissing = true;
+      const prev = opts.backfillStates?.[meta.code];
+      if (prev) states[meta.code] = prev;
+    }
+  }
+
+  const warningList = new Set<DataWarning>();
+  if (opts.hasRejectedChunk || backfilledMissing || droppedLocations > 0) {
+    warningList.add('partial-data');
+  }
+  for (const w of opts.warnings ?? []) warningList.add(w);
+
+  return {
+    mode: opts.mode,
+    source: opts.source,
+    cached: false,
+    ...(warningList.size > 0 ? { warnings: Array.from(warningList) } : {}),
+    fetchedAt: new Date().toISOString(),
+    startDate: opts.startDate,
+    endDate: opts.endDate,
+    presetId: opts.presetId,
+    presetLabel: opts.presetLabel,
+    timelineHours,
+    states,
+  };
+}
+
 export function buildBatchDataset(
   locations: OpenMeteoLocationPayload[],
   aqLocations: (OpenMeteoAirQualityPayload | null)[],
@@ -519,39 +557,7 @@ export function buildBatchDataset(
     warnings?: DataWarning[];
   },
 ): WeatherDatasetResponse {
-  const { timelineHours, droppedCount, entries } = extractBatchSnapshots(
-    statesList,
-    locations,
-    aqLocations,
-    opts,
-  );
-  const states: Record<string, StateWeatherSnapshot> = {};
-  for (const { item: meta, extracted } of entries) {
-    states[meta.code] = {
-      code: meta.code,
-      name: meta.name,
-      city: meta.primaryCity,
-      lat: meta.lat,
-      lon: meta.lon,
-      ...extracted,
-    };
-  }
-  const warningList = new Set<DataWarning>(opts.warnings ?? []);
-  if (droppedCount > 0) warningList.add('partial-data');
-
-  return {
-    mode: opts.mode,
-    source: opts.source,
-    cached: false,
-    ...(warningList.size > 0 ? { warnings: Array.from(warningList) } : {}),
-    fetchedAt: new Date().toISOString(),
-    startDate: opts.startDate,
-    endDate: opts.endDate,
-    presetId: opts.presetId,
-    presetLabel: opts.presetLabel,
-    timelineHours,
-    states,
-  };
+  return assembleStatesDataset([{ items: statesList, locations, aqLocations }], opts);
 }
 
 export function buildCityBatchDataset(
@@ -794,14 +800,11 @@ async function fetchChunkedStatesBatch(opts: {
     ),
   );
 
-  const states: Record<string, StateWeatherSnapshot> = {};
-  let timelineHours: string[] = [];
+  const goodChunks: StateChunkBatch[] = [];
   let resolvedStartDate = opts.startDate ?? isoDateDaysAgo(opts.mode === 'historical' ? 5 : 0);
   let resolvedEndDate = opts.endDate ?? isoDateDaysAgo(opts.mode === 'historical' ? 1 : -2);
-  let freshCount = 0;
   let hasRejectedChunk = false;
   let anyAqUnavailable = false;
-  let droppedLocations = 0;
 
   for (let i = 0; i < settled.length; i += 1) {
     const result = settled[i]!;
@@ -820,64 +823,22 @@ async function fetchChunkedStatesBatch(opts: {
     if (batch.aqUnavailable) anyAqUnavailable = true;
     resolvedStartDate = batch.startDate;
     resolvedEndDate = batch.endDate;
-
-    const extracted = extractBatchSnapshots(chunkMeta, batch.locations, batch.aqLocations, {
-      mode: opts.mode,
-      defaultFrameIndex: opts.defaultFrameIndex,
+    goodChunks.push({
+      items: chunkMeta,
+      locations: batch.locations,
+      aqLocations: batch.aqLocations,
     });
-    droppedLocations += extracted.droppedCount;
-    if (timelineHours.length === 0 && extracted.timelineHours.length > 0) {
-      timelineHours = extracted.timelineHours;
-    }
-
-    for (const { item: meta, extracted: stateData } of extracted.entries) {
-      states[meta.code] = {
-        code: meta.code,
-        name: meta.name,
-        city: meta.primaryCity,
-        lat: meta.lat,
-        lon: meta.lon,
-        ...stateData,
-      };
-      freshCount += 1;
-    }
   }
 
-  if (freshCount === 0) {
-    throw new Error('All Open-Meteo state batches failed');
-  }
-
-  let backfilledMissing = false;
-  for (const meta of US_STATES) {
-    if (states[meta.code]) continue;
-    backfilledMissing = true;
-    const prev = opts.previousStates?.[meta.code];
-    if (prev) {
-      states[meta.code] = prev;
-    }
-  }
-
-  const warnings: DataWarning[] = [];
-  if (hasRejectedChunk || backfilledMissing || droppedLocations > 0) {
-    warnings.push('partial-data');
-  }
-  if (anyAqUnavailable) {
-    warnings.push('aq-unavailable');
-  }
-
-  return {
-    mode: opts.mode,
-    source: opts.source,
-    cached: false,
-    ...(warnings.length > 0 ? { warnings } : {}),
-    fetchedAt: new Date().toISOString(),
+  return assembleStatesDataset(goodChunks, {
+    ...opts,
     startDate: resolvedStartDate,
     endDate: resolvedEndDate,
-    presetId: opts.presetId,
-    presetLabel: opts.presetLabel,
-    timelineHours,
-    states,
-  };
+    warnings: anyAqUnavailable ? ['aq-unavailable'] : undefined,
+    hasRejectedChunk,
+    backfillStates: opts.previousStates,
+    fullUsCoverage: true,
+  });
 }
 
 export async function fetchAllStatesLive(
@@ -901,12 +862,7 @@ export async function fetchAllStatesHistorical(opts: {
   return fetchChunkedStatesBatch({
     mode: 'historical',
     source: 'open-meteo-archive',
-    startDate: opts.startDate,
-    endDate: opts.endDate,
-    presetId: opts.presetId,
-    presetLabel: opts.presetLabel,
-    defaultFrameIndex: opts.defaultFrameIndex,
-    previousStates: opts.previousStates,
+    ...opts,
   });
 }
 
@@ -918,10 +874,8 @@ export async function fetchStateTopCitiesWeather(opts: {
   defaultFrameIndex?: number;
 }): Promise<StateCitiesWeatherResponse> {
   const upperCode = opts.code.toUpperCase();
-  const meta = Object.hasOwn(STATE_BY_CODE, upperCode) ? STATE_BY_CODE[upperCode] : undefined;
-  const citiesList = Object.hasOwn(TOP_CITIES_BY_STATE, upperCode)
-    ? TOP_CITIES_BY_STATE[upperCode]
-    : undefined;
+  const meta = STATE_BY_CODE[upperCode];
+  const citiesList = TOP_CITIES_BY_STATE[upperCode];
   if (!meta || !citiesList?.length) {
     throw new Error(`Unknown state code: ${opts.code}`);
   }
@@ -999,15 +953,11 @@ export function buildStateDetailFromPayloads(
     ? Math.min(Math.floor(hourly.length / 2), Math.max(0, hourly.length - 1))
     : findLiveHourIndex(hTimes, weatherData.current?.time);
   const repHour = hourly[repHourIdx];
-  const repDay = daily[0];
   const temperatureF = currentTemp ?? repHour?.temperatureF ?? seedTemp;
-
-  const precipitationTotalMm = opts.isHistorical
-    ? Number(daily.reduce((acc, d) => acc + Math.max(0, d.precipitationSumMm), 0).toFixed(2))
-    : repDay?.precipitationSumMm ?? 0;
 
   const repTimeStr = hTimes[repHourIdx];
   const aqHourIdx = repTimeStr ? (aqTimesMap.get(normalizeAqTimeKey(repTimeStr)) ?? -1) : -1;
+  const dailySummary = summarizeDailyWindow(dailyRaw, opts.isHistorical, temperatureF);
 
   const current = buildCurrentMetrics({
     mode: opts.isHistorical ? 'historical' : 'live',
@@ -1016,13 +966,7 @@ export function buildStateDetailFromPayloads(
     aq: validAq,
     aqHourIdx,
     repHour,
-    tempHighF: repDay?.tempMaxF ?? temperatureF,
-    tempLowF: repDay?.tempMinF ?? temperatureF,
-    precipitationTotalMm,
-    precipitationProbMax: opts.isHistorical ? null : repDay?.precipitationProbMax ?? null,
-    uvFallback: opts.isHistorical ? null : repDay?.uvIndexMax ?? null,
-    sunrise: repDay?.sunrise,
-    sunset: repDay?.sunset,
+    dailySummary,
   });
 
   const warnings: DataWarning[] = [];
@@ -1057,7 +1001,7 @@ export async function fetchStateDetail(opts: {
   endDate?: string;
 }): Promise<StateDetailResponse> {
   const upperCode = opts.code.toUpperCase();
-  const meta = Object.hasOwn(STATE_BY_CODE, upperCode) ? STATE_BY_CODE[upperCode] : undefined;
+  const meta = STATE_BY_CODE[upperCode];
   if (!meta) {
     throw new Error(`Unknown state code: ${opts.code}`);
   }

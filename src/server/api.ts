@@ -7,6 +7,7 @@ import {
 import { STATE_BY_CODE } from '../shared/states';
 import { findStateCity } from '../shared/topCities';
 import type {
+  AlertsResponse,
   DataWarning,
   HistoricalPreset,
   RadarFramesResponse,
@@ -29,9 +30,8 @@ import {
 } from './providers/openMeteo';
 import { fetchLiveRadarFrames, fetchRadarImagePng } from './providers/radar';
 
-const LIVE_STATES_TTL_MS = 15 * 60_000;
+const LIVE_WEATHER_TTL_MS = 15 * 60_000;
 const PARTIAL_LIVE_TTL_MS = 2 * 60_000;
-const LIVE_DETAIL_TTL_MS = 15 * 60_000;
 const ALERTS_TTL_MS = 5 * 60_000;
 const WEATHER_STALE_GRACE_MS = 6 * 60 * 60_000;
 const NO_STALE_GRACE_MS = 0;
@@ -44,10 +44,16 @@ const MIN_RADAR_MS = Date.UTC(1995, 0, 1);
 
 const inFlight = new Map<string, Promise<unknown>>();
 
-export const ASSET_SECURITY_HEADERS: Record<string, string> = {
+const BASE_SECURITY_HEADERS: Record<string, string> = {
   'X-Content-Type-Options': 'nosniff',
   'X-Frame-Options': 'DENY',
   'Referrer-Policy': 'strict-origin-when-cross-origin',
+  'Cross-Origin-Resource-Policy': 'same-origin',
+};
+
+export const ASSET_SECURITY_HEADERS: Record<string, string> = {
+  ...BASE_SECURITY_HEADERS,
+  'Cross-Origin-Opener-Policy': 'same-origin',
   'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
   'Content-Security-Policy':
     "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'none'",
@@ -55,9 +61,9 @@ export const ASSET_SECURITY_HEADERS: Record<string, string> = {
 
 function securityHeaders(cacheControl: string, extraHeaders?: HeadersInit): Headers {
   const headers = new Headers(extraHeaders);
-  headers.set('X-Content-Type-Options', 'nosniff');
-  headers.set('X-Frame-Options', 'DENY');
-  headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
+  for (const [k, v] of Object.entries(BASE_SECURITY_HEADERS)) {
+    headers.set(k, v);
+  }
   headers.set('Content-Security-Policy', "default-src 'none'; frame-ancestors 'none'");
   headers.set('Cache-Control', cacheControl);
   return headers;
@@ -76,9 +82,14 @@ export function jsonError(status: number, message: string, extraHeaders?: Header
   return jsonResponse({ error: message }, status, 'no-store', extraHeaders);
 }
 
-function pngResponse(bytes: Uint8Array, contentType: string, cacheStatus: 'hit' | 'miss'): Response {
-  return new Response(new Uint8Array(bytes), {
-    headers: securityHeaders('public, max-age=300', {
+function pngResponse(
+  bytes: Uint8Array,
+  contentType: string,
+  cacheStatus: 'hit' | 'miss',
+  mode: WeatherMode,
+): Response {
+  return new Response(bytes as Uint8Array<ArrayBuffer>, {
+    headers: securityHeaders(mode === 'historical' ? 'public, max-age=86400' : 'public, max-age=300', {
       'Content-Type': contentType,
       'X-Radar-Cache': cacheStatus,
     }),
@@ -97,15 +108,27 @@ function isValidIsoDate(value: string | null): value is string {
   return dt.getUTCFullYear() === y && dt.getUTCMonth() === m! - 1 && dt.getUTCDate() === d;
 }
 
-function isValidUtcTimestamp(value: string | null, liveWindowOnly = false): value is string {
-  if (typeof value !== 'string') return false;
-  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.000)?)?Z$/.test(value)) return false;
-  const ms = Date.parse(value);
-  if (Number.isNaN(ms)) return false;
+function parseUtcTimestamp(value: string | null, liveWindowOnly = false): string | null {
+  if (typeof value !== 'string') return null;
+  const m = value.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.000)?)?Z$/);
+  if (!m) return null;
+  const [y, mo, d, hh, mm, ss] = m.slice(1).map((v) => Number(v ?? '0'));
+  const dt = new Date(Date.UTC(y!, mo! - 1, d!, hh!, mm!, ss!));
+  if (
+    dt.getUTCFullYear() !== y ||
+    dt.getUTCMonth() !== mo! - 1 ||
+    dt.getUTCDate() !== d ||
+    dt.getUTCHours() !== hh ||
+    dt.getUTCMinutes() !== mm ||
+    dt.getUTCSeconds() !== ss
+  ) {
+    return null;
+  }
+  const ms = dt.getTime();
   const now = Date.now();
-  if (ms < MIN_RADAR_MS || ms > now + 10 * 60_000) return false;
-  if (liveWindowOnly && ms < now - 6 * 3_600_000) return false;
-  return true;
+  if (ms < MIN_RADAR_MS || ms > now + 10 * 60_000) return null;
+  if (liveWindowOnly && ms < now - 6 * 3_600_000) return null;
+  return dt.toISOString().replace(/\.\d{3}Z$/, 'Z');
 }
 
 function resolveHistoricalRange(url: URL):
@@ -158,7 +181,14 @@ interface CachePolicy<T> {
   staleGraceMs?: number;
   allowStale?: boolean;
   useBackgroundSwr?: boolean;
+  refreshCooldownMs?: number;
 }
+
+const ALERTS_CACHE_POLICY: CachePolicy<AlertsResponse> = {
+  ttlMs: ALERTS_TTL_MS,
+  staleGraceMs: NO_STALE_GRACE_MS,
+  allowStale: false,
+};
 
 function withWarnings(
   existing: DataWarning[] | undefined,
@@ -169,12 +199,11 @@ function withWarnings(
   return set.size > 0 ? Array.from(set) : undefined;
 }
 
-function liveWeatherTtl<T extends { warnings?: DataWarning[] }>(val: T): number {
-  const degraded = val.warnings?.some((w) => w === 'partial-data' || w === 'aq-unavailable');
-  return degraded ? PARTIAL_LIVE_TTL_MS : LIVE_STATES_TTL_MS;
-}
-
-function liveCacheControl(data: { stale?: boolean; warnings?: DataWarning[] }): string {
+function weatherCacheControl(
+  ttl: number | null,
+  data: { stale?: boolean; warnings?: DataWarning[] },
+): string {
+  if (ttl === null) return 'public, max-age=86400';
   if (
     data.stale ||
     data.warnings?.some(
@@ -191,7 +220,10 @@ function weatherCachePolicy<T extends { warnings?: DataWarning[] }>(
 ): CachePolicy<T> {
   if (ttl === null) return { ttlMs: null };
   return {
-    ttlMs: liveWeatherTtl,
+    ttlMs: (val) =>
+      val.warnings?.some((w) => w === 'partial-data' || w === 'aq-unavailable')
+        ? PARTIAL_LIVE_TTL_MS
+        : ttl,
     staleGraceMs: WEATHER_STALE_GRACE_MS,
     allowStale: true,
     useBackgroundSwr: true,
@@ -207,10 +239,11 @@ async function getOrCache<T>(
 ): Promise<{ value: T; fromCache: boolean; stale: boolean }> {
   const now = Date.now();
   const allowRefresh = forceRefresh && policy.ttlMs !== null;
+  const cooldownMs = policy.refreshCooldownMs ?? LIVE_REFRESH_COOLDOWN_MS;
   const allowStale = policy.allowStale !== false;
   const hit = await cache.getJson<T>(key, now, allowStale);
 
-  if (hit && !hit.stale && (!allowRefresh || now - hit.createdAt < LIVE_REFRESH_COOLDOWN_MS)) {
+  if (hit && !hit.stale && (!allowRefresh || now - hit.createdAt < cooldownMs)) {
     return { value: hit.value, fromCache: true, stale: false };
   }
 
@@ -264,7 +297,7 @@ async function cachedJson<T extends { cached?: boolean; stale?: boolean; warning
 }
 
 function historicalTtl(endDate: string): number | null {
-  return shouldUseArchiveEndpoint(endDate) ? null : LIVE_STATES_TTL_MS;
+  return shouldUseArchiveEndpoint(endDate) ? null : LIVE_WEATHER_TTL_MS;
 }
 
 export async function handleApiRequest(
@@ -295,11 +328,7 @@ async function dispatchApi(
 ): Promise<Response> {
   try {
     if (path === '/api/health') {
-      return jsonResponse({
-        ok: true,
-        cache: cache.stats(),
-        timestamp: new Date().toISOString(),
-      });
+      return jsonResponse({ ok: true, timestamp: new Date().toISOString() });
     }
 
     if (path === '/api/states') {
@@ -310,11 +339,11 @@ async function dispatchApi(
         const dataset = await cachedJson<WeatherDatasetResponse>(
           cache,
           'live:states',
-          weatherCachePolicy(LIVE_STATES_TTL_MS),
+          weatherCachePolicy(LIVE_WEATHER_TTL_MS),
           (previous) => fetchAllStatesLive(previous?.states),
           forceRefresh,
         );
-        return jsonResponse(dataset, 200, liveCacheControl(dataset));
+        return jsonResponse(dataset, 200, weatherCacheControl(LIVE_WEATHER_TTL_MS, dataset));
       }
 
       const range = resolveHistoricalRange(url);
@@ -346,18 +375,15 @@ async function dispatchApi(
             defaultFrameIndex: preset?.defaultFrameIndex,
             previousStates: previous?.states,
           }),
+        forceRefresh,
       );
-      return jsonResponse(
-        dataset,
-        200,
-        ttl === null ? 'public, max-age=86400' : liveCacheControl(dataset),
-      );
+      return jsonResponse(dataset, 200, weatherCacheControl(ttl, dataset));
     }
 
     if (path.startsWith('/api/state/')) {
       const segments = path.slice('/api/state/'.length).split('/').filter(Boolean);
       const code = (segments[0] ?? '').trim().toUpperCase();
-      if (!Object.hasOwn(STATE_BY_CODE, code) || segments.length > 2) {
+      if (!STATE_BY_CODE[code] || segments.length > 2) {
         return jsonError(404, 'Unknown state endpoint');
       }
 
@@ -365,7 +391,7 @@ async function dispatchApi(
       const forceRefresh = url.searchParams.get('refresh') === '1';
       const range = mode === 'historical' ? resolveHistoricalRange(url) : null;
       if (range && !range.ok) return range.error;
-      const ttl = mode === 'live' ? LIVE_DETAIL_TTL_MS : historicalTtl(range!.endDate);
+      const ttl = mode === 'live' ? LIVE_WEATHER_TTL_MS : historicalTtl(range!.endDate);
 
       if (segments.length === 2) {
         if (segments[1] !== 'cities') {
@@ -391,11 +417,7 @@ async function dispatchApi(
             }),
           forceRefresh,
         );
-        return jsonResponse(
-          citiesWeather,
-          200,
-          ttl === null ? 'public, max-age=86400' : liveCacheControl(citiesWeather),
-        );
+        return jsonResponse(citiesWeather, 200, weatherCacheControl(ttl, citiesWeather));
       }
 
       const city = findStateCity(code, url.searchParams.get('city'))?.name ?? null;
@@ -428,11 +450,7 @@ async function dispatchApi(
         const alerts = await cachedJson(
           cache,
           'live:alerts',
-          {
-            ttlMs: ALERTS_TTL_MS,
-            staleGraceMs: NO_STALE_GRACE_MS,
-            allowStale: false,
-          },
+          ALERTS_CACHE_POLICY,
           fetchActiveNwsAlerts,
         ).catch((err) => {
           alertsUnavailable = true;
@@ -451,17 +469,9 @@ async function dispatchApi(
           alerts: alerts?.byState[code] ?? [],
           ...(warnings ? { warnings } : {}),
         };
-        return jsonResponse(
-          payload,
-          200,
-          ttl === null ? 'public, max-age=86400' : liveCacheControl(payload),
-        );
+        return jsonResponse(payload, 200, weatherCacheControl(ttl, payload));
       }
-      return jsonResponse(
-        detail,
-        200,
-        ttl === null ? 'public, max-age=86400' : liveCacheControl(detail),
-      );
+      return jsonResponse(detail, 200, weatherCacheControl(ttl, detail));
     }
 
     if (path === '/api/alerts') {
@@ -469,11 +479,7 @@ async function dispatchApi(
       const alerts = await cachedJson(
         cache,
         'live:alerts',
-        {
-          ttlMs: ALERTS_TTL_MS,
-          staleGraceMs: NO_STALE_GRACE_MS,
-          allowStale: false,
-        },
+        ALERTS_CACHE_POLICY,
         fetchActiveNwsAlerts,
         forceRefresh,
       );
@@ -484,16 +490,18 @@ async function dispatchApi(
       const mode = parseMode(url);
       if (mode === 'historical') {
         const anchorParam = url.searchParams.get('anchor');
-        if (anchorParam !== null && !isValidUtcTimestamp(anchorParam)) {
+        const parsedAnchor = anchorParam !== null ? parseUtcTimestamp(anchorParam) : '2026-11-18T18:00:00Z';
+        if (!parsedAnchor) {
           return jsonError(400, 'Invalid anchor timestamp');
         }
         return jsonResponse(
-          buildHistoricalRadarFrames(anchorParam ?? '2026-11-18T18:00:00Z', 12),
+          buildHistoricalRadarFrames(parsedAnchor, 12),
           200,
           'public, max-age=3600',
         );
       }
 
+      const forceRefresh = url.searchParams.get('refresh') === '1';
       const { value: frames } = await getOrCache<RadarFramesResponse>(
         cache,
         'live:radar:frames',
@@ -501,8 +509,10 @@ async function dispatchApi(
           ttlMs: (val) => (val.fallback ? RADAR_FALLBACK_TTL_MS : RADAR_FRAMES_TTL_MS),
           staleGraceMs: NO_STALE_GRACE_MS,
           allowStale: false,
+          refreshCooldownMs: 0,
         },
-        async () => (await fetchLiveRadarFrames()).data,
+        fetchLiveRadarFrames,
+        forceRefresh,
       );
       return jsonResponse(
         frames,
@@ -514,19 +524,19 @@ async function dispatchApi(
     if (path === '/api/radar/image') {
       const mode = parseMode(url);
       const regionParam = url.searchParams.get('region') ?? 'conus';
-      if (!Object.hasOwn(RADAR_BBOX_4326, regionParam)) {
+      if (!RADAR_BBOX_4326[regionParam as RadarRegion]) {
         return jsonError(400, 'Invalid radar region');
       }
       const region = regionParam as RadarRegion;
-      const ts = url.searchParams.get('ts');
-      if (!isValidUtcTimestamp(ts, mode === 'live')) {
+      const ts = parseUtcTimestamp(url.searchParams.get('ts'), mode === 'live');
+      if (!ts) {
         return jsonError(400, 'Invalid ts query parameter');
       }
 
       const key = `radar:${mode}:${region}:${ts}`;
       const hit = await cache.getBlob(key);
       if (hit) {
-        return pngResponse(hit.data, hit.contentType, 'hit');
+        return pngResponse(hit.data, hit.contentType, 'hit', mode);
       }
 
       const png = await coalesce(key, async () => {
@@ -540,7 +550,7 @@ async function dispatchApi(
       if (!png) {
         return jsonError(404, 'Radar frame unavailable for region/timestamp');
       }
-      return pngResponse(png, 'image/png', 'miss');
+      return pngResponse(png, 'image/png', 'miss', mode);
     }
 
     return jsonError(404, 'Unknown endpoint');

@@ -52,7 +52,7 @@ function extractAlertStates(ugcList: string[] | undefined): string[] {
   const found = new Set<string>();
   for (const ugc of ugcList) {
     const prefix = String(ugc).slice(0, 2).toUpperCase();
-    if (Object.hasOwn(STATE_BY_CODE, prefix)) {
+    if (STATE_BY_CODE[prefix]) {
       found.add(prefix);
     }
   }

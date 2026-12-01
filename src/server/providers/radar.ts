@@ -37,10 +37,7 @@ export function parseNoaaCapabilitiesTimes(xml: string, maxFrames = 12): string[
   return selected;
 }
 
-export async function fetchLiveRadarFrames(): Promise<{
-  data: RadarFramesResponse;
-  isFallback: boolean;
-}> {
+export async function fetchLiveRadarFrames(): Promise<RadarFramesResponse> {
   try {
     const xml = await fetchBoundedText(NOAA_CAPS_URL, {
       timeoutMs: 10_000,
@@ -51,19 +48,16 @@ export async function fetchLiveRadarFrames(): Promise<{
     const times = parseNoaaCapabilitiesTimes(xml, 12);
     if (times.length > 0) {
       return {
-        isFallback: false,
-        data: {
-          mode: 'live',
+        mode: 'live',
+        source: 'noaa-mrms',
+        frames: times.map((ts, idx) => ({
+          id: `live-${idx}-${ts}`,
+          timestamp: ts,
+          label: formatRadarFrameLabel(ts),
           source: 'noaa-mrms',
-          frames: times.map((ts, idx) => ({
-            id: `live-${idx}-${ts}`,
-            timestamp: ts,
-            label: formatRadarFrameLabel(ts),
-            source: 'noaa-mrms',
-            hasAlaska: true,
-            hasHawaii: true,
-          })),
-        },
+          hasAlaska: true,
+          hasHawaii: true,
+        })),
       };
     }
   } catch (err) {
@@ -76,7 +70,7 @@ export async function fetchLiveRadarFrames(): Promise<{
   const now = Math.floor(Date.now() / 300_000) * 300_000 - 300_000;
   const frames: RadarFrame[] = [];
   for (let i = 11; i >= 0; i--) {
-    const ts = new Date(now - i * 300_000).toISOString();
+    const ts = new Date(now - i * 300_000).toISOString().replace(/\.\d{3}Z$/, 'Z');
     frames.push({
       id: `live-fallback-${i}`,
       timestamp: ts,
@@ -87,14 +81,11 @@ export async function fetchLiveRadarFrames(): Promise<{
     });
   }
   return {
-    isFallback: true,
-    data: {
-      mode: 'live',
-      source: 'noaa-mrms',
-      fallback: true,
-      warnings: ['radar-fallback'],
-      frames,
-    },
+    mode: 'live',
+    source: 'noaa-mrms',
+    fallback: true,
+    warnings: ['radar-fallback'],
+    frames,
   };
 }
 

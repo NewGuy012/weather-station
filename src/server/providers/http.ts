@@ -1,6 +1,12 @@
+import { clamp } from '../../shared/units';
+
 const DEFAULT_RETRIES = 2;
-const DEFAULT_RETRY_BASE_MS = 250;
 const MAX_RETRY_AFTER_MS = 2000;
+let defaultRetryBaseMs = 250;
+
+export function setRetryBaseDelayMs(ms: number): void {
+  defaultRetryBaseMs = Math.max(0, ms);
+}
 
 class NonRetryableError extends Error {}
 
@@ -13,7 +19,7 @@ class RetryableHttpError extends Error {
   }
 }
 
-export interface FetchRetryOptions {
+interface FetchRetryOptions {
   timeoutMs: number;
   headers?: HeadersInit;
   label: string;
@@ -84,18 +90,17 @@ function parseRetryAfterMs(headerValue: string | null): number | undefined {
   const trimmed = headerValue.trim();
   if (!trimmed) return undefined;
   if (/^\d+(\.\d+)?$/.test(trimmed)) {
-    return Math.min(MAX_RETRY_AFTER_MS, Math.max(0, Math.round(Number(trimmed) * 1000)));
+    return clamp(Math.round(Number(trimmed) * 1000), 0, MAX_RETRY_AFTER_MS);
   }
   const timestamp = Date.parse(trimmed);
   if (Number.isFinite(timestamp)) {
-    return Math.min(MAX_RETRY_AFTER_MS, Math.max(0, timestamp - Date.now()));
+    return clamp(timestamp - Date.now(), 0, MAX_RETRY_AFTER_MS);
   }
   return undefined;
 }
 
 async function delayMs(ms: number): Promise<void> {
-  if (ms <= 0) return;
-  await new Promise((resolve) => setTimeout(resolve, ms));
+  if (ms > 0) await new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 async function retryWithBackoff<T>(
@@ -103,7 +108,7 @@ async function retryWithBackoff<T>(
   fn: (attempt: number, maxRetries: number) => Promise<T>,
 ): Promise<T> {
   const maxRetries = Math.max(0, opts.retries ?? DEFAULT_RETRIES);
-  const baseMs = Math.max(0, opts.retryBaseDelayMs ?? DEFAULT_RETRY_BASE_MS);
+  const baseMs = Math.max(0, opts.retryBaseDelayMs ?? defaultRetryBaseMs);
 
   for (let attempt = 0; ; attempt += 1) {
     try {
@@ -130,7 +135,13 @@ async function retryWithBackoff<T>(
   }
 }
 
-async function fetchOnceNoRedirect(url: string, opts: FetchRetryOptions): Promise<Response> {
+async function fetchValidatedResponse(
+  url: string,
+  opts: FetchRetryOptions,
+  attempt: number,
+  maxRetries: number,
+  returnNonOk: boolean,
+): Promise<Response> {
   const res = await fetch(url, {
     headers: opts.headers,
     redirect: 'manual',
@@ -140,39 +151,34 @@ async function fetchOnceNoRedirect(url: string, opts: FetchRetryOptions): Promis
     await res.body?.cancel().catch(() => {});
     throw new NonRetryableError(`${opts.label} unexpected redirect (${res.status || 'opaque'})`);
   }
+  if (!res.ok) {
+    const retryable = isRetryableStatus(res.status);
+    if (returnNonOk && (!retryable || attempt >= maxRetries)) {
+      return res;
+    }
+    const retryAfterMs = parseRetryAfterMs(res.headers.get('retry-after'));
+    await res.body?.cancel().catch(() => {});
+    if (retryable) {
+      throw new RetryableHttpError(`${opts.label} HTTP ${res.status}`, retryAfterMs);
+    }
+    throw new NonRetryableError(`${opts.label} HTTP ${res.status}`);
+  }
   return res;
 }
 
-/**
- * Fetch an upstream URL with a timeout and bounded retries while refusing HTTP redirects.
- * Uses `redirect: 'manual'` because Cloudflare Workers rejects `redirect: 'error'`.
- */
+/** Fetch upstream with timeout/retries while refusing redirects (`redirect: 'manual'` for Workers compatibility). */
 export async function fetchNoRedirect(url: string, opts: FetchRetryOptions): Promise<Response> {
-  return retryWithBackoff(opts, async (attempt, maxRetries) => {
-    const res = await fetchOnceNoRedirect(url, opts);
-    if (!res.ok && isRetryableStatus(res.status) && attempt < maxRetries) {
-      const retryAfterMs = parseRetryAfterMs(res.headers.get('retry-after'));
-      await res.body?.cancel().catch(() => {});
-      throw new RetryableHttpError(`${opts.label} HTTP ${res.status}`, retryAfterMs);
-    }
-    return res;
-  });
+  return retryWithBackoff(opts, (attempt, maxRetries) =>
+    fetchValidatedResponse(url, opts, attempt, maxRetries, true),
+  );
 }
 
 export async function fetchBoundedText(
   url: string,
   opts: FetchRetryOptions & { maxBytes: number },
 ): Promise<string> {
-  return retryWithBackoff(opts, async () => {
-    const res = await fetchOnceNoRedirect(url, opts);
-    if (!res.ok) {
-      const retryAfterMs = parseRetryAfterMs(res.headers.get('retry-after'));
-      await res.body?.cancel().catch(() => {});
-      if (isRetryableStatus(res.status)) {
-        throw new RetryableHttpError(`${opts.label} HTTP ${res.status}`, retryAfterMs);
-      }
-      throw new NonRetryableError(`${opts.label} HTTP ${res.status}`);
-    }
+  return retryWithBackoff(opts, async (attempt, maxRetries) => {
+    const res = await fetchValidatedResponse(url, opts, attempt, maxRetries, false);
     return new TextDecoder().decode(await readBoundedBytes(res, opts.maxBytes));
   });
 }

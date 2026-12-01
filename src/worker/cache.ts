@@ -84,6 +84,13 @@ function makeCacheRequest(kind: 'json' | 'blob', key: string): Request {
   );
 }
 
+function parseNumHeader(res: Response, name: string): number | null {
+  const raw = res.headers.get(name);
+  if (!raw) return null;
+  const n = Number(raw);
+  return Number.isFinite(n) ? n : null;
+}
+
 export function clearWorkerMemoryCache(): void {
   memoryJsonCache.clear();
   memoryBlobCache.clear();
@@ -115,11 +122,12 @@ export class WorkerWeatherCache implements WeatherCacheStore {
         return { entry: memHit, stale: false };
       }
       const beyondStale = memHit.staleUntil !== null && memHit.staleUntil <= now;
-      if (includeStale && !beyondStale) {
+      if (beyondStale) {
+        map.delete(key);
+        onDeleteMemory?.(memHit);
+      } else if (includeStale) {
         return { entry: memHit, stale: true };
       }
-      map.delete(key);
-      onDeleteMemory?.(memHit);
     }
 
     const edgeCache = getDefaultEdgeCache();
@@ -129,19 +137,10 @@ export class WorkerWeatherCache implements WeatherCacheStore {
       const res = await edgeCache.match(makeCacheRequest(kind, key));
       if (!res) return null;
 
-      const createdAt = Number(res.headers.get('X-Cache-Created-At') ?? now);
-      const rawExpires = res.headers.get('X-Cache-Expires-At');
-      const parsedExpires = rawExpires ? Number(rawExpires) : null;
-      const expiresAt =
-        parsedExpires !== null && Number.isFinite(parsedExpires) ? parsedExpires : null;
-      const rawStaleUntil = res.headers.get('X-Cache-Stale-Until');
-      const parsedStaleUntil = rawStaleUntil ? Number(rawStaleUntil) : null;
+      const createdAt = parseNumHeader(res, 'X-Cache-Created-At') ?? now;
+      const expiresAt = parseNumHeader(res, 'X-Cache-Expires-At');
       const staleUntil =
-        expiresAt === null
-          ? null
-          : parsedStaleUntil !== null && Number.isFinite(parsedStaleUntil)
-            ? parsedStaleUntil
-            : expiresAt;
+        expiresAt === null ? null : (parseNumHeader(res, 'X-Cache-Stale-Until') ?? expiresAt);
       const expired = expiresAt !== null && expiresAt <= now;
       const beyondStale = staleUntil !== null && staleUntil <= now;
 
@@ -150,7 +149,7 @@ export class WorkerWeatherCache implements WeatherCacheStore {
       const entry: MemoryEntry<T> = {
         value: await decode(res),
         contentType: res.headers.get('Content-Type') ?? 'application/octet-stream',
-        createdAt: Number.isFinite(createdAt) ? createdAt : now,
+        createdAt,
         expiresAt,
         staleUntil,
       };
