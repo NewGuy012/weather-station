@@ -12,7 +12,7 @@ import type {
   TopCityMeta,
   WeatherAlert,
 } from '../../shared/types';
-import { TRACE_PRECIP_MM } from '../../shared/units';
+import { TRACE_PRECIP_MM, clamp } from '../../shared/units';
 import {
   MAP_HEIGHT,
   MAP_WIDTH,
@@ -23,7 +23,6 @@ import {
 } from '../utils/mapGeometry';
 import {
   DEFAULT_ZOOM,
-  DRAG_THRESHOLD_PX,
   INITIAL_MAP_VIEW,
   type MapViewState,
   type StageSize,
@@ -105,12 +104,10 @@ interface MapCanvasProps {
   onSelectCity?: (cityName: string) => void;
   overlays?: ReactNode;
   showWeatherFx?: boolean;
-  fxShowcase?: boolean;
   statePhenomena?: Record<string, StatePhenomenon>;
   onZoomChange?: (zoom: number) => void;
   onViewModifiedChange?: (modified: boolean) => void;
   resetSignal?: number;
-  initialView?: MapViewState;
   mapContainerRef?: React.RefObject<HTMLDivElement | null>;
 }
 
@@ -137,12 +134,10 @@ export function MapCanvas({
   onSelectCity,
   overlays,
   showWeatherFx = false,
-  fxShowcase = false,
   statePhenomena,
   onZoomChange,
   onViewModifiedChange,
   resetSignal = 0,
-  initialView = INITIAL_MAP_VIEW,
   mapContainerRef,
 }: MapCanvasProps) {
   const geometries = useMemo(() => getUsStateGeometries(), []);
@@ -154,14 +149,7 @@ export function MapCanvas({
   const stateVisuals = useMemo(() => {
     const resolvedPhenomena =
       statePhenomena ??
-      classifyStatesPhenomena(
-        states,
-        timelineIndex,
-        useTimeline,
-        alertsByState,
-        metric,
-        showWeatherFx && fxShowcase,
-      );
+      classifyStatesPhenomena(states, timelineIndex, useTimeline, alertsByState, metric, false);
     const byCode: Record<
       string,
       {
@@ -202,29 +190,18 @@ export function MapCanvas({
     isDark,
     calmZero,
     showWeatherFx,
-    fxShowcase,
     alertsByState,
     metric,
     precipView,
   ]);
 
   const [hovered, setHovered] = useState<{ code: string; x: number; y: number } | null>(null);
-  const [view, setView] = useState<MapViewState>(initialView);
+  const [view, setView] = useState<MapViewState>(INITIAL_MAP_VIEW);
   const [spaceHeld, setSpaceHeld] = useState(false);
-  const [dragActive, setDragActive] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
 
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const stageElRef = useRef<HTMLDivElement | null>(null);
-  const dragRef = useRef<{
-    pointerId: number;
-    startX: number;
-    startY: number;
-    origX: number;
-    origY: number;
-    moved: boolean;
-    startedInPanMode: boolean;
-  } | null>(null);
   const spacePanAnchorRef = useRef<{ x: number; y: number } | null>(null);
   const suppressClickRef = useRef(false);
   const spaceHeldRef = useRef(spaceHeld);
@@ -305,68 +282,29 @@ export function MapCanvas({
     [getStageSize],
   );
 
-  const handlePointerDown = useCallback(
-    (e: React.PointerEvent<HTMLDivElement>) => {
-      const isMiddleButton = e.button === 1;
-      const canStartLeftDrag = e.button === 0;
-      if (!isMiddleButton && !canStartLeftDrag) return;
-      if (isInteractiveTarget(e.target)) return;
-
-      const startedInPanMode = spaceHeldRef.current || isMiddleButton;
-      if (startedInPanMode) {
-        e.preventDefault();
-      }
-
-      suppressClickRef.current = startedInPanMode;
-      dragRef.current = {
-        pointerId: e.pointerId,
-        startX: e.clientX,
-        startY: e.clientY,
-        origX: viewRef.current.pan.x,
-        origY: viewRef.current.pan.y,
-        moved: false,
-        startedInPanMode,
-      };
-      setDragActive(true);
-      if (startedInPanMode) {
-        setIsDragging(true);
-        setHovered(null);
-      }
-    },
-    [],
-  );
-
-  usePointerDrag(
-    dragActive,
-    (e) => {
-      const drag = dragRef.current;
-      if (!drag || e.pointerId !== drag.pointerId) return;
-
-      const dx = e.clientX - drag.startX;
-      const dy = e.clientY - drag.startY;
-      if (!drag.moved && Math.hypot(dx, dy) > DRAG_THRESHOLD_PX) {
-        drag.moved = true;
+  const { active: dragActive, start: startPanDrag } = usePointerDrag<{
+    origX: number;
+    origY: number;
+    startedInPanMode: boolean;
+  }>(
+    (dx, dy, session) => {
+      if (session.moved) {
         suppressClickRef.current = true;
         setIsDragging(true);
         setHovered(null);
       }
-
-      if (drag.moved || drag.startedInPanMode) {
+      if (session.moved || session.meta.startedInPanMode) {
         const stageSize = getStageSize();
         setView((prev) => ({
           zoom: prev.zoom,
-          pan: clampPan({ x: drag.origX + dx, y: drag.origY + dy }, prev.zoom, stageSize),
+          pan: clampPan({ x: session.meta.origX + dx, y: session.meta.origY + dy }, prev.zoom, stageSize),
         }));
       }
     },
-    (e) => {
-      const drag = dragRef.current;
-      if (e && (!drag || e.pointerId !== drag.pointerId)) return;
-      const shouldSuppress = Boolean(e && drag && (drag.moved || drag.startedInPanMode));
-      dragRef.current = null;
+    (session, canceled) => {
+      const shouldSuppress = Boolean(!canceled && session && (session.moved || session.meta.startedInPanMode));
       setIsDragging(false);
-      setDragActive(false);
-      if (!e) {
+      if (canceled) {
         suppressClickRef.current = false;
       } else if (shouldSuppress) {
         window.setTimeout(() => {
@@ -374,6 +312,30 @@ export function MapCanvas({
         }, 0);
       }
     },
+  );
+  const dragActiveRef = useRef(dragActive);
+  dragActiveRef.current = dragActive;
+
+  const handlePointerDown = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      const isMiddleButton = e.button === 1;
+      if (!isMiddleButton && e.button !== 0) return;
+      if (isInteractiveTarget(e.target)) return;
+
+      const startedInPanMode = spaceHeldRef.current || isMiddleButton;
+      if (startedInPanMode) {
+        e.preventDefault();
+        setIsDragging(true);
+        setHovered(null);
+      }
+      suppressClickRef.current = startedInPanMode;
+      startPanDrag(e.pointerId, e.clientX, e.clientY, {
+        origX: viewRef.current.pan.x,
+        origY: viewRef.current.pan.y,
+        startedInPanMode,
+      });
+    },
+    [startPanDrag],
   );
 
   useEffect(() => {
@@ -383,7 +345,7 @@ export function MapCanvas({
     }
 
     const handleSpaceMove = (e: PointerEvent) => {
-      if (dragRef.current) {
+      if (dragActiveRef.current) {
         spacePanAnchorRef.current = null;
         return;
       }
@@ -551,7 +513,7 @@ export function MapCanvas({
             displayVal,
             fill: interpolateColor(rawMetric, activeStops, isDark, calmZero),
             isDryPrecip: isDryPrecipValue(metric, rawMetric, precipView),
-            boxWidth: Math.max(76, Math.min(138, label.length * 5.6 + 22)),
+            boxWidth: clamp(label.length * 5.6 + 22, 76, 138),
             boxHeight: 20,
           };
         }
@@ -563,7 +525,7 @@ export function MapCanvas({
           displayVal: '…',
           fill: isDark ? '#38bdf8' : '#0284c7',
           isDryPrecip: false,
-          boxWidth: Math.max(66, Math.min(120, c.name.length * 5.6 + 18)),
+          boxWidth: clamp(c.name.length * 5.6 + 18, 66, 120),
           boxHeight: 18,
         };
       })
@@ -605,6 +567,9 @@ export function MapCanvas({
   const hoveredSnap = hovered ? states[hovered.code] : undefined;
   const hoveredVisual = hovered ? stateVisuals[hovered.code] : undefined;
   const isPanning = isDragging || spaceHeld;
+  const handleStateHover = (code: string, e: React.MouseEvent<SVGPathElement>) => {
+    if (!isPanning) setHovered({ code, x: e.clientX, y: e.clientY });
+  };
 
   return (
     <div
@@ -697,12 +662,8 @@ export function MapCanvas({
                   className={`${
                     isDragging ? 'cursor-grabbing' : spaceHeld ? 'cursor-grab' : 'cursor-pointer'
                   } transition-[fill,fill-opacity,stroke-width] duration-300`}
-                  onMouseEnter={(e) => {
-                    if (!isPanning) setHovered({ code: item.meta.code, x: e.clientX, y: e.clientY });
-                  }}
-                  onMouseMove={(e) => {
-                    if (!isPanning) setHovered({ code: item.meta.code, x: e.clientX, y: e.clientY });
-                  }}
+                  onMouseEnter={(e) => handleStateHover(item.meta.code, e)}
+                  onMouseMove={(e) => handleStateHover(item.meta.code, e)}
                   onMouseLeave={() => setHovered((prev) => (prev?.code === item.meta.code ? null : prev))}
                   onClick={(e) => {
                     e.stopPropagation();

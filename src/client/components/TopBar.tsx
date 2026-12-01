@@ -59,7 +59,6 @@ interface TopBarProps {
   onResetView?: () => void;
   canResetView?: boolean;
   onOpenExport: () => void;
-  initialSettingsOpen?: boolean;
   isLoading: boolean;
   sourceLabel: string;
   liveTimestamp?: string;
@@ -136,7 +135,6 @@ export function TopBar({
   onResetView,
   canResetView = false,
   onOpenExport,
-  initialSettingsOpen = false,
   isLoading,
   sourceLabel,
   liveTimestamp,
@@ -148,9 +146,8 @@ export function TopBar({
   onTimeZoneModeChange,
 }: TopBarProps) {
   const [searchQuery, setSearchQuery] = useState('');
-  const [searchOpen, setSearchOpen] = useState(false);
-  const [dateMenuOpen, setDateMenuOpen] = useState(false);
-  const [settingsOpen, setSettingsOpen] = useState(initialSettingsOpen);
+  const [openMenu, setOpenMenu] = useState<'date' | 'search' | 'settings' | null>(null);
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const [customStart, setCustomStart] = useState(startDate);
   const [customEnd, setCustomEnd] = useState(endDate);
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -163,9 +160,14 @@ export function TopBar({
     setCustomEnd(endDate);
   }, [startDate, endDate]);
 
-  useDismiss(dateMenuOpen, () => setDateMenuOpen(false), dateMenuRef);
-  useDismiss(searchOpen, () => setSearchOpen(false), searchRef);
-  useDismiss(settingsOpen, () => setSettingsOpen(false), settingsRef);
+  useEffect(() => {
+    if (mode !== 'live' || !liveTimestamp) return;
+    setNowMs(Date.now());
+    const id = window.setInterval(() => setNowMs(Date.now()), 30_000);
+    return () => window.clearInterval(id);
+  }, [mode, liveTimestamp]);
+
+  useDismiss(openMenu !== null, () => setOpenMenu(null), [dateMenuRef, searchRef, settingsRef]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -174,9 +176,7 @@ export function TopBar({
         (e.key === '/' && !isEditableTarget(e.target));
       if (!openSearch) return;
       e.preventDefault();
-      setDateMenuOpen(false);
-      setSettingsOpen(false);
-      setSearchOpen(true);
+      setOpenMenu('search');
       requestAnimationFrame(() => searchInputRef.current?.focus());
     };
     window.addEventListener('keydown', onKey);
@@ -199,10 +199,15 @@ export function TopBar({
 
   const localTzAbbr = useMemo(() => getLocalTimeZoneAbbr(), []);
   const liveLabel = liveTimestamp ? formatTimestampLabel(liveTimestamp, timeZoneMode) : null;
+  const liveAge = mode === 'live' && liveTimestamp ? formatRelativeAge(liveTimestamp, nowMs) : null;
+  const datedSourceLabel =
+    (isStale || (isCached && !isPartialData)) && liveAge && liveAge !== 'just now'
+      ? `${sourceLabel} (${liveAge})`
+      : sourceLabel;
   const isDegraded = isStale || isPartialData || alertsUnavailable;
-  const displaySourceLabel = alertsUnavailable ? `${sourceLabel} • Alerts N/A` : sourceLabel;
+  const displaySourceLabel = alertsUnavailable ? `${datedSourceLabel} • Alerts N/A` : datedSourceLabel;
   const sourceTooltip = [
-    sourceLabel,
+    datedSourceLabel,
     'Weather & Air Quality: Open-Meteo',
     mode === 'live' ? 'Alerts & Radar: NOAA/NWS' : 'Historical Radar: Iowa State IEM NEXRAD',
     isStale ? 'Open-Meteo unavailable — serving cached weather within 6h fallback window' : null,
@@ -218,7 +223,7 @@ export function TopBar({
           const utcStr = formatTimestampLabel(liveTimestamp, 'utc');
           return localStr === utcStr ? utcStr : `${localStr} (${utcStr})`;
         })()}`,
-        formatRelativeAge(liveTimestamp),
+        liveAge,
         isStale ? 'Stale cache' : isCached ? 'Cached' : 'Fresh',
         onTimeZoneModeChange ? 'Click to switch Local / UTC' : null,
       ]
@@ -327,11 +332,7 @@ export function TopBar({
             <div ref={dateMenuRef} className="relative shrink-0">
               <button
                 type="button"
-                onClick={() => {
-                  setSettingsOpen(false);
-                  setSearchOpen(false);
-                  setDateMenuOpen((v) => !v);
-                }}
+                onClick={() => setOpenMenu((m) => (m === 'date' ? null : 'date'))}
                 className="flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-1.5 py-1.5 text-xs font-medium whitespace-nowrap text-slate-700 hover:bg-slate-50 sm:px-2 lg:px-2.5 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-200 dark:hover:bg-slate-800"
               >
                 <Calendar size={13} className="shrink-0 text-sky-500" />
@@ -340,7 +341,7 @@ export function TopBar({
                 </span>
               </button>
 
-              {dateMenuOpen && (
+              {openMenu === 'date' && (
                 <div className="absolute top-11 -left-16 z-50 w-[min(20rem,calc(100vw-2rem))] rounded-2xl border border-slate-200 bg-white p-3 shadow-xl sm:left-0 dark:border-slate-700 dark:bg-slate-900">
                   <div className="text-[11px] font-semibold tracking-wider text-slate-400 uppercase">
                     Curated Archive Events
@@ -352,7 +353,7 @@ export function TopBar({
                         type="button"
                         onClick={() => {
                           onSelectPreset(p.id);
-                          setDateMenuOpen(false);
+                          setOpenMenu(null);
                         }}
                         className={`rounded-xl px-2.5 py-2 text-left transition ${
                           activePresetId === p.id
@@ -392,7 +393,7 @@ export function TopBar({
                       type="button"
                       onClick={() => {
                         onSelectCustomDates(customStart, customEnd);
-                        setDateMenuOpen(false);
+                        setOpenMenu(null);
                       }}
                       className="mt-2 w-full rounded-lg bg-slate-900 py-1.5 text-xs font-medium text-white hover:bg-slate-800 dark:bg-sky-500 dark:text-slate-950 dark:hover:bg-sky-400"
                     >
@@ -408,9 +409,7 @@ export function TopBar({
             <button
               type="button"
               onClick={() => {
-                setDateMenuOpen(false);
-                setSearchOpen(false);
-                setSettingsOpen(false);
+                setOpenMenu(null);
                 onResetView();
               }}
               aria-label="Reset map view"
@@ -431,14 +430,10 @@ export function TopBar({
                 ref={searchInputRef}
                 type="text"
                 value={searchQuery}
-                onFocus={() => {
-                  setDateMenuOpen(false);
-                  setSettingsOpen(false);
-                  setSearchOpen(true);
-                }}
+                onFocus={() => setOpenMenu('search')}
                 onChange={(e) => {
                   setSearchQuery(e.target.value);
-                  setSearchOpen(true);
+                  setOpenMenu('search');
                 }}
                 placeholder="Find state or city..."
                 className="w-full min-w-0 shrink bg-transparent text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none md:w-24 md:min-w-20 lg:w-28 xl:w-32 min-[1440px]:w-36 dark:text-slate-100"
@@ -448,7 +443,7 @@ export function TopBar({
               </kbd>
             </div>
 
-            {searchOpen && searchResults.length > 0 && (
+            {openMenu === 'search' && searchResults.length > 0 && (
               <div className="absolute top-10 right-0 z-50 w-64 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl dark:border-slate-700 dark:bg-slate-900">
                 {searchResults.map((s) => (
                   <button
@@ -457,7 +452,7 @@ export function TopBar({
                     onClick={() => {
                       onSelectState(s.code);
                       setSearchQuery('');
-                      setSearchOpen(false);
+                      setOpenMenu(null);
                     }}
                     className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs hover:bg-slate-100 dark:hover:bg-slate-800"
                   >
@@ -477,17 +472,13 @@ export function TopBar({
           <div ref={settingsRef} className="relative order-2 shrink-0 md:order-none">
             <button
               type="button"
-              onClick={() => {
-                setDateMenuOpen(false);
-                setSearchOpen(false);
-                setSettingsOpen((v) => !v);
-              }}
+              onClick={() => setOpenMenu((m) => (m === 'settings' ? null : 'settings'))}
               aria-label="Settings"
-              aria-expanded={settingsOpen}
+              aria-expanded={openMenu === 'settings'}
               aria-haspopup="dialog"
               title="Display, Colormap, Refresh & Export Settings"
               className={`flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-xl border transition ${
-                settingsOpen
+                openMenu === 'settings'
                   ? 'border-sky-500 bg-sky-50 text-sky-700 dark:border-sky-400 dark:bg-sky-500/20 dark:text-sky-300'
                   : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700'
               }`}
@@ -495,7 +486,7 @@ export function TopBar({
               <Settings size={15} />
             </button>
 
-            {settingsOpen && (
+            {openMenu === 'settings' && (
               <div
                 role="dialog"
                 aria-label="Display, colormap, refresh, and export settings"
@@ -658,7 +649,7 @@ export function TopBar({
                     <button
                       type="button"
                       onClick={() => {
-                        setSettingsOpen(false);
+                        setOpenMenu(null);
                         onOpenExport();
                       }}
                       className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-slate-900 px-3 py-2 text-xs font-medium text-white transition hover:bg-slate-800 dark:bg-sky-500 dark:text-slate-950 dark:hover:bg-sky-400"

@@ -170,7 +170,7 @@ function getRegionsMap(): Record<string, StateRegionGeom> {
     const maxY = g.bounds[1][1];
     const width = Math.max(10, maxX - minX);
     const height = Math.max(10, maxY - minY);
-    const span = Math.max(14, Math.min(width, height));
+    const span = clamp(Math.min(width, height), 14, Number.POSITIVE_INFINITY);
 
     const anchors: [number, number][] = [];
     const cloudAnchors: [number, number][] = [];
@@ -239,9 +239,8 @@ function pickCloudPositions(
   const anchors = zone.cloudAnchors;
   const out: Array<{ x: number; y: number; width: number }> = [];
   const step = Math.max(1, Math.floor(anchors.length / count));
-  const cloudW = zone.isCityCell
-    ? Math.max(16, Math.min(28, zone.span * 0.65)) * scale
-    : Math.max(14, Math.min(38, zone.span * 0.48)) * scale;
+  const cloudW =
+    (zone.isCityCell ? clamp(zone.span * 0.65, 16, 28) : clamp(zone.span * 0.48, 14, 38)) * scale;
   const driftDir = -Math.sin(windAngleRad) || 1;
   const driftRate = 0.25 + Math.min(0.4, windSpeedMph * 0.012);
 
@@ -468,7 +467,7 @@ export function WeatherEffectsOverlay({
               ? generateLightningSegments(
                   zone.cloudAnchors[0]![0],
                   zone.cloudAnchors[0]![1],
-                  Math.max(18, Math.min(48, zone.height * 0.48)),
+                  clamp(zone.height * 0.48, 18, 48),
                   4,
                 )
               : [],
@@ -527,7 +526,7 @@ export function WeatherEffectsOverlay({
         const clouds = hasClouds
           ? pickCloudPositions(zone, cloudCount, timeSec, windAngleRad, windSpeedMph, zoomScale)
           : [];
-        const zoneFallH = Math.max(22, Math.min(48, zone.height * 0.42)) * zoomScale;
+        const zoneFallH = clamp(zone.height * 0.42, 22, 48) * zoomScale;
 
         ctx.save();
         if (zone.clipPath) {
@@ -535,7 +534,6 @@ export function WeatherEffectsOverlay({
         }
         ctx.globalAlpha = zoneAlpha;
 
-        // 1. Lightning updates & sheet flash (underneath clouds & rain)
         let flashAlpha = 0;
         if (
           phenomenon === 'thunderstorm' ||
@@ -558,8 +556,7 @@ export function WeatherEffectsOverlay({
                 const cloudPick = clouds[Math.floor(Math.random() * clouds.length)];
                 const originX = cloudPick ? cloudPick.x : zone.centroid[0];
                 const originY = cloudPick ? cloudPick.y + cloudPick.width * 0.08 : zone.centroid[1];
-                const boltLen =
-                  Math.max(16, Math.min(54, zone.height * 0.48)) * zoomScale;
+                const boltLen = clamp(zone.height * 0.48, 16, 54) * zoomScale;
                 lt.segments = generateLightningSegments(
                   originX,
                   originY,
@@ -583,7 +580,6 @@ export function WeatherEffectsOverlay({
           }
         }
 
-        // 2. Heat thermal base glow
         if (phenomenon === 'heat') {
           ctx.save();
           const pulse = 0.75 + 0.25 * Math.sin(timeSec * 1.8 + zone.centroid[0]);
@@ -593,9 +589,8 @@ export function WeatherEffectsOverlay({
           ctx.restore();
         }
 
-        // 3. Cyclone spiral rainbands
         if (phenomenon === 'cyclone') {
-          const vortexR = Math.max(18, Math.min(52, zone.span * 0.56)) * zoomScale;
+          const vortexR = clamp(zone.span * 0.56, 18, 52) * zoomScale;
           drawCycloneVortex(
             ctx,
             zone.centroid[0],
@@ -607,13 +602,11 @@ export function WeatherEffectsOverlay({
           );
         }
 
-        // 4. UV solar corona
         if (phenomenon === 'uv') {
-          const uvR = Math.max(12, Math.min(30, zone.span * 0.34)) * zoomScale;
+          const uvR = clamp(zone.span * 0.34, 12, 30) * zoomScale;
           drawUvCorona(ctx, zone.centroid[0], zone.centroid[1], uvR, timeSec, strength, palette);
         }
 
-        // 5. Particles & phenomenon motion
         const drawFallStreak = (
           p: FxParticle,
           tilt: number,
@@ -635,7 +628,7 @@ export function WeatherEffectsOverlay({
 
         if (phenomenon === 'rain' || phenomenon === 'drizzle' || phenomenon === 'thunderstorm') {
           const isDrizzle = phenomenon === 'drizzle';
-          const tilt = Math.min(24, Math.max(3, windSpeedMph * 0.75)) * windX;
+          const tilt = clamp(windSpeedMph * 0.75, 3, 24) * windX;
           const fallH = isDrizzle ? zoneFallH * 0.72 : zoneFallH;
           const streakLen = isDrizzle ? 4.5 : 8.5;
           const strokeColor = isDrizzle ? palette.drizzleStroke : palette.rainStroke;
@@ -671,7 +664,7 @@ export function WeatherEffectsOverlay({
             drawSplashRipple(ctx, sp.x, sp.y, sp.progress, sp.radius, palette.rainSplash);
           }
         } else if (phenomenon === 'hail') {
-          const tilt = Math.min(18, Math.max(4, windSpeedMph * 0.55)) * windX;
+          const tilt = clamp(windSpeedMph * 0.55, 4, 18) * windX;
           const impactThreshold = 0.72;
           stepParticles(rt, zone, dt, reducedMotion, 1.75, (p, i) => {
             if (p.life < impactThreshold) {
@@ -732,7 +725,7 @@ export function WeatherEffectsOverlay({
             }
           });
         } else if (phenomenon === 'freezing-rain') {
-          const tilt = Math.min(20, Math.max(4, windSpeedMph * 0.65)) * windX;
+          const tilt = clamp(windSpeedMph * 0.65, 4, 20) * windX;
           const fallH = zoneFallH * 0.92;
           stepParticles(rt, zone, dt, reducedMotion, 1.35, (p, i) => {
             if (i % 3 === 0) {
@@ -752,13 +745,13 @@ export function WeatherEffectsOverlay({
         } else if (phenomenon === 'fog') {
           for (const p of rt.particles) {
             const drift = Math.sin(timeSec * 0.45 + p.phase) * Math.min(14, zone.width * 0.16) * zoomScale;
-            const ribW = Math.max(18, Math.min(54, zone.width * 0.56)) * p.size * zoomScale;
-            const ribH = Math.max(5.5, Math.min(11, zone.height * 0.14)) * zoomScale;
+            const ribW = clamp(zone.width * 0.56, 18, 54) * p.size * zoomScale;
+            const ribH = clamp(zone.height * 0.14, 5.5, 11) * zoomScale;
             const alpha = 0.55 + 0.35 * Math.cos(timeSec * 0.6 + p.phase);
             drawFogRibbon(ctx, p.x + drift, p.y, ribW, ribH, alpha, palette);
           }
         } else if (phenomenon === 'cyclone') {
-          const vortexR = Math.max(16, Math.min(44, zone.span * 0.48)) * zoomScale;
+          const vortexR = clamp(zone.span * 0.48, 16, 44) * zoomScale;
           for (let i = 0; i < rt.particles.length; i++) {
             const p = rt.particles[i]!;
             if (!reducedMotion) {
@@ -818,7 +811,6 @@ export function WeatherEffectsOverlay({
           });
         }
 
-        // 6. Clouds drawn over upper precipitation origin
         if (hasClouds) {
           ctx.save();
           if (phenomenon === 'cloudy') ctx.globalAlpha *= 0.36;

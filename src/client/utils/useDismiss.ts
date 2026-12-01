@@ -1,24 +1,31 @@
-import { type RefObject, useEffect } from 'react';
+import { type RefObject, useEffect, useRef } from 'react';
+
+type DismissRefs = RefObject<HTMLElement | null> | ReadonlyArray<RefObject<HTMLElement | null>>;
 
 /** Close an open popover/modal on Escape and optionally on pointerdown outside `ref`. */
-export function useDismiss(
-  open: boolean,
-  onClose: () => void,
-  ref?: RefObject<HTMLElement | null>,
-): void {
+export function useDismiss(open: boolean, onClose: () => void, ref?: DismissRefs): void {
+  const onCloseRef = useRef(onClose);
+  const refTarget = useRef(ref);
+  onCloseRef.current = onClose;
+  refTarget.current = ref;
+
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') onCloseRef.current();
     };
     const onPointerDown = (e: PointerEvent) => {
-      if (ref?.current && !ref.current.contains(e.target as Node)) onClose();
+      const current = refTarget.current;
+      if (!current) return;
+      const refs = Array.isArray(current) ? current : [current];
+      const target = e.target as Node;
+      if (refs.every((r) => !r.current?.contains(target))) onCloseRef.current();
     };
     window.addEventListener('keydown', onKey);
-    if (ref) window.addEventListener('pointerdown', onPointerDown);
+    if (refTarget.current) window.addEventListener('pointerdown', onPointerDown);
     return () => {
       window.removeEventListener('keydown', onKey);
-      if (ref) window.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('pointerdown', onPointerDown);
     };
-  }, [open, onClose, ref]);
+  }, [open]);
 }

@@ -218,7 +218,7 @@ describe('Weather FX & App Smoke Tests', () => {
         detailedStateMode: true,
         onSelectState: () => {},
         showWeatherFx: true,
-        fxShowcase: true,
+        statePhenomena: buildShowcasePhenomena(dataset.states),
       }),
     );
     expect(mapHtml).toContain('ws-anim-vortex');

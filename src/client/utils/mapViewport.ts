@@ -4,7 +4,6 @@ export const MIN_ZOOM = 0.5;
 export const DEFAULT_ZOOM = 1;
 export const MAX_ZOOM = 12;
 export const ZOOM_BUTTON_STEP = 0.25;
-export const DRAG_THRESHOLD_PX = 4;
 const KEYBOARD_PAN_STEP_PX = 40;
 export const KEYBOARD_PAN_FAST_STEP_PX = 100;
 

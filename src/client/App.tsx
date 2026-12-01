@@ -22,7 +22,6 @@ import type {
 import { classifyStatesPhenomena, hasActiveMapFx } from '../shared/weatherPhenomena';
 import { isEditableTarget } from './utils/mapViewport';
 import { COLORMAP_BY_ID, getNextColormapId } from './utils/scales';
-import { formatRelativeAge } from './utils/time';
 import { BroadcastDock } from './components/BroadcastDock';
 import { DopplerRadarOverlay } from './components/DopplerRadarOverlay';
 import { ExportModal } from './components/ExportModal';
@@ -191,9 +190,11 @@ function useWeatherEndpoint<T extends { code: string }>(
       ttlMs: mode === 'live' ? LIVE_CLIENT_TTL_MS : null,
       forceRefresh,
     })
-      .then(setData)
+      .then((res) => {
+        if (!controller.signal.aborted) setData(res);
+      })
       .catch((err) => {
-        if (isAbortError(err)) return;
+        if (isAbortError(err) || controller.signal.aborted) return;
         setData(null);
         setError(err instanceof Error ? err.message : fallbackError);
       })
@@ -233,7 +234,6 @@ export function App() {
   const [unit, setUnit] = useState<TempUnit>('F');
   const [metric, setMetric] = useState<MetricLayer>('temperature');
   const [precipView, setPrecipView] = useState<PrecipView>('rate');
-  const [nowMs, setNowMs] = useState(() => Date.now());
 
   const [startDate, setStartDate] = useState(DEFAULT_HISTORICAL_PRESET.startDate);
   const [endDate, setEndDate] = useState(DEFAULT_HISTORICAL_PRESET.endDate);
@@ -286,13 +286,6 @@ export function App() {
   useEffect(() => {
     document.documentElement.classList.toggle('dark', theme === 'dark');
   }, [theme]);
-
-  useEffect(() => {
-    if (mode !== 'live') return;
-    setNowMs(Date.now());
-    const id = window.setInterval(() => setNowMs(Date.now()), 30_000);
-    return () => window.clearInterval(id);
-  }, [mode, dataset?.fetchedAt]);
 
   useEffect(() => {
     if (exportOpen) return;
@@ -365,6 +358,7 @@ export function App() {
           `/api/states?${params.toString()}`,
           { signal: controller.signal, ttlMs, forceRefresh: opts.refresh },
         );
+        if (controller.signal.aborted) return;
         setDataset(json);
 
         if (opts.targetMode === 'historical') {
@@ -417,7 +411,12 @@ export function App() {
     return `${ts.slice(0, 11)}${String(bucketHour).padStart(2, '0')}:00:00Z`;
   }, [mode, dataset, timelineIndex, startDate]);
 
+  const prevRadarRetryRef = useRef(radarRetryTick);
+
   useEffect(() => {
+    const forceRefresh = radarRetryTick !== prevRadarRetryRef.current;
+    prevRadarRetryRef.current = radarRetryTick;
+
     if (!showRadar) {
       setRadarFramesLoading(false);
       setRadarUnavailable(false);
@@ -441,7 +440,7 @@ export function App() {
     fetchCachedApiJson<RadarFramesResponse>('/api/radar/frames?mode=live', {
       signal: controller.signal,
       ttlMs: RADAR_FRAMES_CLIENT_TTL_MS,
-      forceRefresh: radarRetryTick > 0,
+      forceRefresh,
     })
       .then((res) => {
         if (controller.signal.aborted) return;
@@ -589,6 +588,10 @@ export function App() {
   const useTimeline = mode === 'historical';
   const activeAlertsByState = mode === 'live' ? alertsData?.byState : undefined;
   const activeDetail = stateDetail?.code === selectedCode ? stateDetail : null;
+  const activeCitiesWeather =
+    detailedStateMode && selectedCode && stateCitiesWeather?.code === selectedCode
+      ? stateCitiesWeather
+      : null;
   const selectedAlerts = selectedCode ? activeAlertsByState?.[selectedCode] ?? [] : [];
 
   const statePhenomena = useMemo(
@@ -618,7 +621,6 @@ export function App() {
   const datasetMatch = dataset && dataset.mode === mode ? dataset : null;
   const liveDataset = dataset && dataset.mode === 'live' ? dataset : null;
   const activeLiveTimestamp = liveDataset?.fetchedAt;
-  const liveAge = liveDataset ? formatRelativeAge(liveDataset.fetchedAt, nowMs) : null;
   const isStale = Boolean(datasetMatch?.stale || datasetMatch?.warnings?.includes('stale-cache'));
   const isPartialData = Boolean(datasetMatch?.warnings?.includes('partial-data'));
   const aqUnavailable = Boolean(
@@ -631,11 +633,11 @@ export function App() {
     ? mode === 'historical'
       ? datasetMatch.presetLabel ?? 'Historical Archive'
       : isStale
-        ? `Live Open-Meteo • Stale${liveAge && liveAge !== 'just now' ? ` (${liveAge})` : ''}`
+        ? 'Live Open-Meteo • Stale'
         : isPartialData
           ? 'Live Open-Meteo • Partial'
           : datasetMatch.cached
-            ? `Live Open-Meteo • Cached${liveAge && liveAge !== 'just now' ? ` (${liveAge})` : ''}`
+            ? 'Live Open-Meteo • Cached'
             : 'Live Open-Meteo • Fresh'
     : mode === 'live'
       ? 'Loading live 50-state weather...'
@@ -737,7 +739,7 @@ export function App() {
             showAlertPolygons={mode === 'live' && showAlertPolygons}
             shortcutsEnabled={!exportOpen}
             detailedStateMode={detailedStateMode}
-            stateCitiesWeather={stateCitiesWeather}
+            stateCitiesWeather={activeCitiesWeather}
             citiesLoading={citiesLoading}
             selectedCity={selectedCity || selectedMeta?.primaryCity || ''}
             onSelectCity={setSelectedCity}
@@ -745,7 +747,6 @@ export function App() {
             onViewModifiedChange={setMapViewModified}
             resetSignal={mapResetTick}
             showWeatherFx={showWeatherFx}
-            fxShowcase={fxShowcase}
             statePhenomena={statePhenomena}
             mapContainerRef={mapContainerRef}
             overlays={
@@ -773,7 +774,7 @@ export function App() {
                   alertsByState={activeAlertsByState}
                   detailedStateMode={detailedStateMode}
                   selectedCode={selectedCode}
-                  stateCitiesWeather={stateCitiesWeather}
+                  stateCitiesWeather={activeCitiesWeather}
                   zoom={mapZoom}
                 />
                 <WindOverlay
@@ -841,7 +842,7 @@ export function App() {
           onClose={() => handleSelectState(null)}
           detailedStateMode={detailedStateMode}
           onToggleDetailedStateMode={() => setDetailedStateMode((v) => !v)}
-          citiesWeather={stateCitiesWeather}
+          citiesWeather={activeCitiesWeather}
           citiesLoading={citiesLoading}
           citiesError={citiesError}
         />

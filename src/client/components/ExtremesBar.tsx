@@ -64,7 +64,7 @@ export function ExtremesBar({
       if ((item.slice.precipitationProb ?? -1) > (wettestChance.slice.precipitationProb ?? -1)) {
         wettestChance = item;
       }
-      if (item.slice.precipitationMm >= 0.1) wetStateCount++;
+      if (item.slice.precipitationMm >= TRACE_PRECIP_MM) wetStateCount++;
     }
     return { warmest, coldest, windiest, wettestRate, wettestTotal, wettestChance, wetStateCount };
   }, [states, timelineIndex, useTimeline]);

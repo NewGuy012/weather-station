@@ -42,6 +42,7 @@ import type {
 import {
   TRACE_PRECIP_MM,
   aqiCategory,
+  clamp,
   degToCompass,
   formatPrecip,
   formatPrecipCompact,
@@ -54,7 +55,6 @@ import {
 import { getWmoInfo } from '../../shared/wmoCodes';
 import { classifySnapshotPhenomenon } from '../../shared/weatherPhenomena';
 import {
-  DRAWER_DRAG_THRESHOLD_PX,
   type DrawerOffset,
   type DrawerRect,
   clampDrawerOffset,
@@ -136,17 +136,9 @@ function ConditionCell({
   );
 }
 
-function renderDayPrecip(
-  mode: WeatherMode,
-  precipSumMm: number,
-  unit: TempUnit,
-  dayProb: string | null,
-  hasDayPrecip: boolean,
-  hasDayProb: boolean,
-): ReactNode {
-  if (mode !== 'live') return hasDayPrecip ? formatPrecipCompact(precipSumMm, unit) : null;
-  if (hasDayProb) return dayProb;
-  return hasDayPrecip ? formatPrecipCompact(precipSumMm, unit) : null;
+function formatSunTime(iso: string | undefined): string {
+  if (!iso) return '—';
+  return iso.slice(11, 16) || iso;
 }
 
 type SectionAccent = 'emerald' | 'sky' | 'rose';
@@ -182,6 +174,14 @@ type AlertSeverityStyle = {
   divider: string;
 };
 
+const LOW_SEVERITY_ALERT_STYLE: Omit<AlertSeverityStyle, 'dot'> = {
+  row: 'bg-rose-500/6 hover:bg-rose-500/10 dark:bg-rose-400/7 dark:hover:bg-rose-400/12',
+  expandedRow:
+    'bg-rose-500/10 dark:bg-rose-400/12 ring-1 ring-inset ring-rose-300/40 dark:ring-rose-400/20',
+  badge: 'bg-slate-500/10 text-slate-600 dark:bg-slate-400/15 dark:text-slate-300',
+  divider: 'border-rose-300/35 dark:border-rose-400/15',
+};
+
 const ALERT_SEVERITY_STYLES: Record<WeatherAlert['severity'], AlertSeverityStyle> = {
   Extreme: {
     row: 'bg-rose-500/8 hover:bg-rose-500/14 dark:bg-rose-400/10 dark:hover:bg-rose-400/15',
@@ -207,22 +207,8 @@ const ALERT_SEVERITY_STYLES: Record<WeatherAlert['severity'], AlertSeverityStyle
     badge: 'bg-amber-500/15 text-amber-800 dark:bg-amber-400/15 dark:text-amber-300',
     divider: 'border-amber-300/40 dark:border-amber-400/15',
   },
-  Minor: {
-    row: 'bg-rose-500/6 hover:bg-rose-500/10 dark:bg-rose-400/7 dark:hover:bg-rose-400/12',
-    expandedRow:
-      'bg-rose-500/10 dark:bg-rose-400/12 ring-1 ring-inset ring-rose-300/40 dark:ring-rose-400/20',
-    dot: 'bg-amber-400 dark:bg-amber-300',
-    badge: 'bg-slate-500/10 text-slate-600 dark:bg-slate-400/15 dark:text-slate-300',
-    divider: 'border-rose-300/35 dark:border-rose-400/15',
-  },
-  Unknown: {
-    row: 'bg-rose-500/6 hover:bg-rose-500/10 dark:bg-rose-400/7 dark:hover:bg-rose-400/12',
-    expandedRow:
-      'bg-rose-500/10 dark:bg-rose-400/12 ring-1 ring-inset ring-rose-300/40 dark:ring-rose-400/20',
-    dot: 'bg-slate-400',
-    badge: 'bg-slate-500/10 text-slate-600 dark:bg-slate-400/15 dark:text-slate-300',
-    divider: 'border-rose-300/35 dark:border-rose-400/15',
-  },
+  Minor: { ...LOW_SEVERITY_ALERT_STYLE, dot: 'bg-amber-400 dark:bg-amber-300' },
+  Unknown: { ...LOW_SEVERITY_ALERT_STYLE, dot: 'bg-slate-400' },
 };
 
 interface CollapsibleSectionProps {
@@ -238,7 +224,6 @@ interface CollapsibleSectionProps {
   children: ReactNode;
 }
 
-/** Accordion card shell shared by collapsible sections in StateDrawer. */
 function CollapsibleSection({
   sectionRef,
   accent,
@@ -291,15 +276,8 @@ function CollapsibleSection({
   );
 }
 
-/** Collapsible NWS alerts section in StateDrawer, collapsed by default. */
-export function AlertsSection({
-  alerts,
-  defaultOpen = false,
-}: {
-  alerts: WeatherAlert[];
-  defaultOpen?: boolean;
-}) {
-  const [isOpen, setIsOpen] = useState(defaultOpen);
+function AlertsSection({ alerts }: { alerts: WeatherAlert[] }) {
+  const [isOpen, setIsOpen] = useState(false);
   const [expandedAlertId, setExpandedAlertId] = useState<string | null>(null);
 
   return (
@@ -417,48 +395,27 @@ export function StateDrawer({
   const [isCompareOpen, setIsCompareOpen] = useState(compareCodes.length > 0);
   const asideRef = useRef<HTMLElement | null>(null);
   const [dragOffset, setDragOffset] = useState<DrawerOffset>({ x: 0, y: 0 });
-  const [dragActive, setDragActive] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
   const dragOffsetRef = useRef(dragOffset);
   dragOffsetRef.current = dragOffset;
-  const dragSessionRef = useRef<{
-    pointerId: number;
-    startX: number;
-    startY: number;
-    origOffset: DrawerOffset;
-    baseRect: DrawerRect;
-    moved: boolean;
-  } | null>(null);
   const isMoved = dragOffset.x !== 0 || dragOffset.y !== 0;
 
-  usePointerDrag(
-    dragActive,
-    (e) => {
-      const session = dragSessionRef.current;
-      if (!session || e.pointerId !== session.pointerId) return;
-      const dx = e.clientX - session.startX;
-      const dy = e.clientY - session.startY;
-      if (!session.moved && Math.hypot(dx, dy) > DRAWER_DRAG_THRESHOLD_PX) {
-        session.moved = true;
-        setIsDragging(true);
-      }
-      if (session.moved) {
-        setDragOffset(
-          clampDrawerOffset(
-            { x: session.origOffset.x + dx, y: session.origOffset.y + dy },
-            session.baseRect,
-            { width: window.innerWidth, height: window.innerHeight },
-          ),
-        );
-      }
+  const { start: startDrawerDrag } = usePointerDrag<{
+    origOffset: DrawerOffset;
+    baseRect: DrawerRect;
+  }>(
+    (dx, dy, session) => {
+      if (!session.moved) return;
+      setIsDragging(true);
+      setDragOffset(
+        clampDrawerOffset(
+          { x: session.meta.origOffset.x + dx, y: session.meta.origOffset.y + dy },
+          session.meta.baseRect,
+          { width: window.innerWidth, height: window.innerHeight },
+        ),
+      );
     },
-    (e) => {
-      const session = dragSessionRef.current;
-      if (e && (!session || e.pointerId !== session.pointerId)) return;
-      dragSessionRef.current = null;
-      setIsDragging(false);
-      setDragActive(false);
-    },
+    () => setIsDragging(false),
   );
 
   useEffect(() => {
@@ -497,18 +454,13 @@ export function StateDrawer({
     e.preventDefault();
     const rect = aside.getBoundingClientRect();
     const currentOffset = dragOffsetRef.current;
-    dragSessionRef.current = {
-      pointerId: e.pointerId,
-      startX: e.clientX,
-      startY: e.clientY,
+    startDrawerDrag(e.pointerId, e.clientX, e.clientY, {
       origOffset: currentOffset,
       baseRect: getBaseRectFromRendered(
         { left: rect.left, top: rect.top, width: rect.width, height: rect.height },
         currentOffset,
       ),
-      moved: false,
-    };
-    setDragActive(true);
+    });
   };
 
   const handleHeaderDoubleClick = (e: ReactMouseEvent<HTMLDivElement>) => {
@@ -539,7 +491,7 @@ export function StateDrawer({
     const hourly = activeDetail?.hourly;
     if (!hourly?.length || !timelineActive) return null;
     const denom = Math.max(1, (timelineTotal || snapshot.timeline.length) - 1);
-    return Math.min(hourly.length - 1, Math.max(0, Math.round((timelineIndex / denom) * (hourly.length - 1))));
+    return clamp(Math.round((timelineIndex / denom) * (hourly.length - 1)), 0, hourly.length - 1);
   }, [activeDetail?.hourly, timelineActive, timelineIndex, timelineTotal, snapshot.timeline.length]);
 
   const matchedHour =
@@ -680,12 +632,6 @@ export function StateDrawer({
   const weekMin = daily.length > 0 ? Math.min(...daily.map((d) => d.tempMinF)) : current.tempLowF;
   const weekMax = daily.length > 0 ? Math.max(...daily.map((d) => d.tempMaxF)) : current.tempHighF;
   const weekSpan = Math.max(1, weekMax - weekMin);
-
-  const formatSunTime = (iso: string | undefined) => {
-    if (!iso) return '—';
-    const timePart = iso.slice(11, 16);
-    return timePart || iso;
-  };
 
   const fallbackTopCities = useMemo(() => TOP_CITIES_BY_STATE[meta.code] ?? [], [meta.code]);
   const cityOptions = useMemo(() => {
@@ -1092,14 +1038,11 @@ export function StateDrawer({
                           }
                           className="text-right tabular-nums text-[10px] font-medium text-blue-600/90 dark:text-sky-400/90"
                         >
-                          {renderDayPrecip(
-                            mode,
-                            d.precipitationSumMm,
-                            unit,
-                            dayProb,
-                            hasDayPrecip,
-                            hasDayProb,
-                          )}
+                          {mode === 'live' && hasDayProb
+                            ? dayProb
+                            : hasDayPrecip
+                              ? formatPrecipCompact(d.precipitationSumMm, unit)
+                              : null}
                         </span>
                         <span className="text-right tabular-nums text-[11px] text-slate-400">
                           {formatTemp(d.tempMinF, unit)}

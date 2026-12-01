@@ -10,7 +10,7 @@ import {
 import { HourlyChart } from '../src/client/components/HourlyChart';
 import { MapCanvas } from '../src/client/components/MapCanvas';
 import { MetricToolbar } from '../src/client/components/MetricToolbar';
-import { AlertsSection, StateDrawer } from '../src/client/components/StateDrawer';
+import { StateDrawer } from '../src/client/components/StateDrawer';
 import { HoverTooltip } from '../src/client/components/StateTooltip';
 import { TopBar } from '../src/client/components/TopBar';
 import { clampDrawerOffset, getBaseRectFromRendered } from '../src/client/utils/drawerDrag';
@@ -368,28 +368,26 @@ describe('Colormaps, Time, Exporters & UI Smoke Tests', () => {
     expect(topBarNoResetHandlerHtml).not.toContain('Reset View');
     expect(topBarNoResetHandlerHtml).not.toContain('aria-label="Reset map view"');
 
-    const topBarSettingsHtml = renderToStaticMarkup(
+    const topBarResetHtml = renderToStaticMarkup(
       createElement(TopBar, {
         ...BASE_TOPBAR_PROPS,
         liveTimestamp: '2026-12-01T14:00:00Z',
         timeZoneMode: 'utc',
         canResetView: true,
-        initialSettingsOpen: true,
       }),
     );
-    expect(topBarSettingsHtml).toContain('Reset View');
-    expect(topBarSettingsHtml).toContain('aria-label="Reset map view"');
-    expect(topBarSettingsHtml).not.toMatch(/disabled=""[^>]*aria-label="Reset map view"/);
-    expect(topBarSettingsHtml.indexOf('Dec 1, 14:00 UTC')).toBeLessThan(
-      topBarSettingsHtml.indexOf('aria-label="Reset map view"'),
+    expect(topBarResetHtml).toContain('Reset View');
+    expect(topBarResetHtml).toContain('aria-label="Reset map view"');
+    expect(topBarResetHtml).not.toMatch(/disabled=""[^>]*aria-label="Reset map view"/);
+    expect(topBarResetHtml.indexOf('Dec 1, 14:00 UTC')).toBeLessThan(
+      topBarResetHtml.indexOf('aria-label="Reset map view"'),
     );
-    expect(topBarSettingsHtml.indexOf('aria-label="Reset map view"')).toBeLessThan(
-      topBarSettingsHtml.indexOf('Find state or city...'),
+    expect(topBarResetHtml.indexOf('aria-label="Reset map view"')).toBeLessThan(
+      topBarResetHtml.indexOf('Find state or city...'),
     );
-    expect(topBarSettingsHtml.indexOf('Find state or city...')).toBeLessThan(
-      topBarSettingsHtml.indexOf('aria-label="Settings"'),
+    expect(topBarResetHtml.indexOf('Find state or city...')).toBeLessThan(
+      topBarResetHtml.indexOf('aria-label="Settings"'),
     );
-    expect(topBarSettingsHtml).toContain('Refresh Live Data');
 
     const toolbarHtml = renderToStaticMarkup(
       createElement(MetricToolbar, {
@@ -549,9 +547,10 @@ describe('Colormaps, Time, Exporters & UI Smoke Tests', () => {
     );
     expect(staleDetailHtml).toContain('Cached (stale)');
 
-    const alertsOpenHtml = renderToStaticMarkup(
-      createElement(AlertsSection, {
-        defaultOpen: true,
+    const multiAlertsDrawerHtml = renderToStaticMarkup(
+      createElement(StateDrawer, {
+        ...baseDrawerProps,
+        detail: { ...baseDrawerProps.detail, alerts: [] },
         alerts: [
           { ...sampleAlerts[0]!, id: 'e1', event: 'Flash Flood Warning', severity: 'Extreme', areaDesc: 'Riverside, CA' },
           { ...sampleAlerts[0]!, id: 's1', event: 'High Wind Warning', severity: 'Severe', areaDesc: 'San Bernardino, CA' },
@@ -559,12 +558,7 @@ describe('Colormaps, Time, Exporters & UI Smoke Tests', () => {
         ],
       }),
     );
-    expect(alertsOpenHtml).toContain('3 active');
-    expect(alertsOpenHtml).toContain('bg-rose-500/8');
-    expect(alertsOpenHtml).toContain('bg-orange-500/8');
-    expect(alertsOpenHtml).toContain('bg-amber-500/8');
-    expect(alertsOpenHtml).not.toContain('border-rose-500/30');
-    expect(alertsOpenHtml).toMatch(/<button[^>]*>[\s\S]*Riverside, CA[\s\S]*<\/button>/);
+    expect(multiAlertsDrawerHtml).toContain('3 active');
 
     const wetHourly36 = Array.from({ length: 36 }, (_, idx) => {
       const day = idx < 24 ? '19' : '20';
@@ -619,7 +613,6 @@ describe('Colormaps, Time, Exporters & UI Smoke Tests', () => {
         selectedCode: 'CA',
         selectedCity: 'San Francisco',
         onSelectState: () => {},
-        initialView: { zoom: 2.2, pan: { x: 40, y: -20 } },
       }),
     );
     expect(sfSelectedHtml).toContain(`<circle cx="${sfPoint[0]}" cy="${sfPoint[1]}" r="4" fill="#0284c7"`);

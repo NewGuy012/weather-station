@@ -17,7 +17,6 @@ interface ViewportBounds {
   height: number;
 }
 
-export const DRAWER_DRAG_THRESHOLD_PX = 4;
 const DRAWER_VIEWPORT_MARGIN_PX = 8;
 
 function cleanZero(n: number): number {

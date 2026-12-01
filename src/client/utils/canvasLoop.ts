@@ -1,3 +1,5 @@
+import { clamp } from '../../shared/units';
+
 /** Run a visibility-aware requestAnimationFrame loop (pauses when tab is hidden, or runs static fallback under reduced motion). */
 export function startCanvasLoop(
   onFrame: (now: number, dt: number) => void,
@@ -15,7 +17,7 @@ export function startCanvasLoop(
   const tick = (now: number) => {
     rafId = 0;
     if (document.hidden) return;
-    const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
+    const dt = clamp((now - lastTime) / 1000, 0.001, 0.05);
     lastTime = now;
     onFrame(now, dt);
     if (!document.hidden) {

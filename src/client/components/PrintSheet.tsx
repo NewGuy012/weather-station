@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import type {
   StateDetailResponse,
   TempUnit,
@@ -30,7 +31,7 @@ interface PrintSheetProps {
   timeZoneMode?: TimeZoneMode;
 }
 
-export function PrintSheet({
+export const PrintSheet = memo(function PrintSheet({
   scope,
   dataset,
   detail,
@@ -283,4 +284,4 @@ export function PrintSheet({
       </div>
     </div>
   );
-}
+});

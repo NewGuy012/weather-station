@@ -8,7 +8,7 @@ export const MAP_WIDTH = 975;
 export const MAP_HEIGHT = 610;
 
 export const usProjection = geoAlbersUsa().scale(1280).translate([488, 305]);
-export const usPathGen = geoPath(usProjection);
+const usPathGen = geoPath(usProjection);
 
 interface StateFeature {
   type: 'Feature';
@@ -281,7 +281,7 @@ function normalizeGeoGeometryForD3(geom: unknown): GeoPermissibleObjects | null 
       : null;
   }
 
-  return geom as GeoPermissibleObjects;
+  return null;
 }
 
 /** Project a GeoJSON alert feature into an SVG path string with d3-geo winding normalization. */

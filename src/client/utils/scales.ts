@@ -89,8 +89,9 @@ const fmtNull = (val: number | null, fn: (n: number) => string): string =>
 const fmtPrecipMm = (v: number | null, u: TempUnit): string =>
   v === null || !Number.isFinite(v) ? '—' : formatPrecipDisplay(v, u);
 
-const PRECIP_SPECS: Record<PrecipView, Omit<ScaleSpec, 'id'>> = {
+const PRECIP_SCALES: Record<PrecipView, ScaleSpec> = {
   rate: {
+    id: 'precipitation',
     label: 'Precipitation',
     unitLabel: (u) => (u === 'C' ? 'mm/h' : 'in/h'),
     stops: PRECIP_RATE_STOPS,
@@ -100,6 +101,7 @@ const PRECIP_SPECS: Record<PrecipView, Omit<ScaleSpec, 'id'>> = {
     extract: (s) => s.precipitationMm,
   },
   total: {
+    id: 'precipitation',
     label: 'Precipitation',
     unitLabel: (u) => (u === 'C' ? 'mm' : 'in'),
     stops: PRECIP_TOTAL_STOPS,
@@ -109,6 +111,7 @@ const PRECIP_SPECS: Record<PrecipView, Omit<ScaleSpec, 'id'>> = {
     extract: (s) => s.precipitationTotalMm,
   },
   chance: {
+    id: 'precipitation',
     label: 'Precip Chance',
     unitLabel: () => '%',
     stops: PRECIP_CHANCE_STOPS,
@@ -137,7 +140,7 @@ const METRIC_SCALES: Record<MetricLayer, ScaleSpec> = {
     formatStopLabel: (v, u, s) => `${convertTemp(v, u)}°${s}`,
     extract: (s) => s.apparentTemperatureF,
   },
-  precipitation: { id: 'precipitation', ...PRECIP_SPECS.rate },
+  precipitation: PRECIP_SCALES.rate,
   windSpeed: {
     id: 'windSpeed',
     label: 'Wind Speed',
@@ -297,9 +300,7 @@ export function resolveStateSlice(
 }
 
 function getScaleSpec(metric: MetricLayer, precipView: PrecipView = 'rate'): ScaleSpec {
-  return metric === 'precipitation'
-    ? { id: 'precipitation', ...PRECIP_SPECS[precipView] }
-    : METRIC_SCALES[metric];
+  return metric === 'precipitation' ? PRECIP_SCALES[precipView] : METRIC_SCALES[metric];
 }
 
 export function extractMetricValue(

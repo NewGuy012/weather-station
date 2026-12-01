@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { setBoundedLru, touchLru } from '../../shared/lru';
 import { RADAR_BBOX_4326, type RadarRegion } from '../../shared/radar';
 import type { RadarFrame, WeatherMode } from '../../shared/types';
+import { clamp } from '../../shared/units';
 import { MAP_HEIGHT, MAP_WIDTH, getUsClipPath, usProjection } from '../utils/mapGeometry';
 
 // Work at 650x407 (~264k pixels) for <40ms one-time LUT build & <2ms frame reprojection
@@ -60,8 +61,8 @@ function getRadarLut(): RadarLut {
       const box = RADAR_BBOX_4326[region];
       const u = (lon - box.minLon) / (box.maxLon - box.minLon);
       const v = (box.maxLat - lat) / (box.maxLat - box.minLat);
-      const sx = Math.min(box.width - 1, Math.max(0, Math.floor(u * box.width)));
-      const sy = Math.min(box.height - 1, Math.max(0, Math.floor(v * box.height)));
+      const sx = clamp(Math.floor(u * box.width), 0, box.width - 1);
+      const sy = clamp(Math.floor(v * box.height), 0, box.height - 1);
 
       const idx = y * WORK_W + x;
       regions[idx] = regionCode;
@@ -78,7 +79,14 @@ type WorkCanvas = {
   ctx: OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D | null;
 };
 
-const scratchPool: Record<'tile' | 'out', WorkCanvas | null> = { tile: null, out: null };
+type ScratchSlot = RadarRegion | 'out';
+
+const scratchPool: Record<ScratchSlot, WorkCanvas | null> = {
+  conus: null,
+  alaska: null,
+  hawaii: null,
+  out: null,
+};
 
 function createWorkCanvas(w: number, h: number): WorkCanvas {
   if (typeof OffscreenCanvas !== 'undefined') {
@@ -91,7 +99,7 @@ function createWorkCanvas(w: number, h: number): WorkCanvas {
   return { canvas, ctx: canvas.getContext('2d') };
 }
 
-function getScratchCanvas(slot: 'tile' | 'out', w: number, h: number): WorkCanvas {
+function getScratchCanvas(slot: ScratchSlot, w: number, h: number): WorkCanvas {
   let entry = scratchPool[slot];
   if (!entry) {
     entry = createWorkCanvas(w, h);
@@ -104,6 +112,7 @@ function getScratchCanvas(slot: 'tile' | 'out', w: number, h: number): WorkCanva
 }
 
 async function loadImagePixels(
+  region: RadarRegion,
   url: string,
   w: number,
   h: number,
@@ -115,7 +124,7 @@ async function loadImagePixels(
     const blob = await res.blob();
     const bitmap = await createImageBitmap(blob);
     try {
-      const { ctx } = getScratchCanvas('tile', w, h);
+      const { ctx } = getScratchCanvas(region, w, h);
       if (!ctx) return null;
       ctx.clearRect(0, 0, w, h);
       ctx.drawImage(bitmap, 0, 0, w, h);
@@ -228,6 +237,7 @@ export function DopplerRadarOverlay({
     const loadRegion = (region: RadarRegion, ts: string) => {
       const { width, height } = RADAR_BBOX_4326[region];
       return loadImagePixels(
+        region,
         `/api/radar/image?mode=${mode}&region=${region}&ts=${encodeURIComponent(ts)}`,
         width,
         height,
