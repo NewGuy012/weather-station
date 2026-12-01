@@ -1,3 +1,5 @@
+import { toNullProto } from './units';
+
 type WeatherCategory =
   | 'clear'
   | 'partly-cloudy'
@@ -16,7 +18,7 @@ interface WmoInfo {
   category: WeatherCategory;
 }
 
-const WMO_TABLE: Record<number, Omit<WmoInfo, 'code'>> = {
+const WMO_TABLE: Record<number, Omit<WmoInfo, 'code'>> = toNullProto({
   0: { label: 'Clear Sky', shortLabel: 'Clear', category: 'clear' },
   1: { label: 'Mainly Clear', shortLabel: 'Mostly Clear', category: 'clear' },
   2: { label: 'Partly Cloudy', shortLabel: 'Partly Cloudy', category: 'partly-cloudy' },
@@ -45,11 +47,11 @@ const WMO_TABLE: Record<number, Omit<WmoInfo, 'code'>> = {
   95: { label: 'Thunderstorm', shortLabel: 'T-Storm', category: 'thunderstorm' },
   96: { label: 'Thunderstorm with Slight Hail', shortLabel: 'T-Storm/Hail', category: 'thunderstorm' },
   99: { label: 'Thunderstorm with Heavy Hail', shortLabel: 'Severe Storm', category: 'thunderstorm' },
-};
+});
 
 export function getWmoInfo(code: number | null | undefined): WmoInfo {
   const safeCode = typeof code === 'number' && Number.isFinite(code) ? Math.round(code) : 0;
-  const match = Object.hasOwn(WMO_TABLE, safeCode) ? WMO_TABLE[safeCode] : undefined;
+  const match = WMO_TABLE[safeCode];
   if (match) {
     return { code: safeCode, ...match };
   }

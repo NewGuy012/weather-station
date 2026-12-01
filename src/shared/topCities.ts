@@ -1,5 +1,6 @@
 import { STATE_BY_CODE } from './states';
 import type { CityLocation, TopCityMeta } from './types';
+import { toNullProto } from './units';
 
 type TopCityRow = readonly [name: string, population: number, lat: number, lon: number];
 
@@ -56,28 +57,29 @@ const TOP_CITY_ROWS: Record<string, readonly TopCityRow[]> = {
   WY: [["Cheyenne",65168,41.14,-104.8202],["Casper",58720,42.8501,-106.3252],["Gillette",33489,44.2911,-105.5022],["Laramie",32078,41.3114,-105.5911],["Rock Springs",22959,41.5875,-109.2029],["Sheridan",19402,44.7972,-106.9562],["Evanston",11807,41.2683,-110.9632],["Green River",11527,41.5286,-109.4662],["Riverton",10817,43.0249,-108.38],["Jackson",10631,43.4799,-110.7624]],
 };
 
-export const TOP_CITIES_BY_STATE: Record<string, TopCityMeta[]> = Object.fromEntries(
-  Object.entries(TOP_CITY_ROWS).map(([code, rows]) => [
-    code,
-    rows.map(([name, population, lat, lon], idx) => ({
-      rank: idx + 1,
-      name,
-      population,
-      lat,
-      lon,
-    })),
-  ]),
+export const TOP_CITIES_BY_STATE: Record<string, TopCityMeta[]> = toNullProto(
+  Object.fromEntries(
+    Object.entries(TOP_CITY_ROWS).map(([code, rows]) => [
+      code,
+      rows.map(([name, population, lat, lon], idx) => ({
+        rank: idx + 1,
+        name,
+        population,
+        lat,
+        lon,
+      })),
+    ]),
+  ),
 );
 
 export function findStateCity(code: string, cityName?: string | null): CityLocation | null {
-  const meta = Object.hasOwn(STATE_BY_CODE, code) ? STATE_BY_CODE[code] : undefined;
+  const meta = STATE_BY_CODE[code];
   if (!meta) return null;
   if (!cityName) return meta.cities[0] ?? null;
   const lower = cityName.trim().toLowerCase();
-  const topCities = Object.hasOwn(TOP_CITIES_BY_STATE, code) ? TOP_CITIES_BY_STATE[code] : undefined;
   return (
     meta.cities.find((c) => c.name.toLowerCase() === lower) ??
-    topCities?.find((c) => c.name.toLowerCase() === lower) ??
+    TOP_CITIES_BY_STATE[code]?.find((c) => c.name.toLowerCase() === lower) ??
     null
   );
 }

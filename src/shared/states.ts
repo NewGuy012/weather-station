@@ -1,4 +1,5 @@
 import type { StateMeta, USRegion } from './types';
+import { toNullProto } from './units';
 
 type CityRow = readonly [name: string, lat: number, lon: number];
 type StateRow = readonly [
@@ -81,10 +82,10 @@ export const US_STATES: StateMeta[] = STATE_ROWS.map(
   },
 );
 
-export const STATE_BY_CODE: Record<string, StateMeta> = Object.fromEntries(
-  US_STATES.map((s) => [s.code, s]),
+export const STATE_BY_CODE: Record<string, StateMeta> = toNullProto(
+  Object.fromEntries(US_STATES.map((s) => [s.code, s])),
 );
 
-export const STATE_BY_FIPS: Record<string, StateMeta> = Object.fromEntries(
-  US_STATES.map((s) => [s.fips, s]),
+export const STATE_BY_FIPS: Record<string, StateMeta> = toNullProto(
+  Object.fromEntries(US_STATES.map((s) => [s.fips, s])),
 );

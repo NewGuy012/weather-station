@@ -1,5 +1,15 @@
 import type { TempUnit } from './types';
 
+export const TRACE_PRECIP_MM = 0.05;
+
+export function clamp(val: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, val));
+}
+
+export function toNullProto<T extends object>(obj: T): T {
+  return Object.assign(Object.create(null), obj);
+}
+
 export function fToC(tempF: number): number {
   return ((tempF - 32) * 5) / 9;
 }
@@ -28,9 +38,9 @@ export function formatPrecipValue(mm: number, unit: TempUnit): string {
   return unit === 'C' ? safe.toFixed(1) : (safe / 25.4).toFixed(2);
 }
 
-/** Trace-safe display value for precipitation (avoids showing "0.00" for light rain in inches). */
+/** Trace-safe precipitation display (avoids "0.00" for light rain in inches). */
 export function formatPrecipDisplay(mm: number, unit: TempUnit): string {
-  if (!Number.isFinite(mm) || mm < 0.05) return '0';
+  if (!Number.isFinite(mm) || mm < TRACE_PRECIP_MM) return '0';
   if (unit === 'C') return mm >= 10 ? mm.toFixed(1).replace(/\.0$/, '') : mm.toFixed(1);
   const inches = mm / 25.4;
   return inches < 0.01 ? '<0.01' : inches.toFixed(2);
@@ -42,12 +52,11 @@ export function formatPrecip(mm: number, unit: TempUnit, includeUnit = true): st
 }
 
 export function formatPrecipRate(mm: number, unit: TempUnit, includeUnit = true): string {
-  const val = formatPrecipDisplay(mm, unit);
-  return includeUnit ? `${val} ${unit === 'C' ? 'mm/h' : 'in/h'}` : val;
+  return includeUnit ? `${formatPrecip(mm, unit)}/h` : formatPrecipDisplay(mm, unit);
 }
 
 export function formatPrecipCompact(mm: number, unit: TempUnit): string {
-  if (!Number.isFinite(mm) || mm < 0.05) return unit === 'C' ? '0mm' : '0"';
+  if (!Number.isFinite(mm) || mm < TRACE_PRECIP_MM) return unit === 'C' ? '0mm' : '0"';
   if (unit === 'C') return `${mm >= 10 ? Math.round(mm) : mm.toFixed(1)}mm`;
   const inches = mm / 25.4;
   return inches < 0.01 ? '<.01"' : `${inches.toFixed(2)}"`;
@@ -55,7 +64,7 @@ export function formatPrecipCompact(mm: number, unit: TempUnit): string {
 
 export function formatPrecipProb(prob: number | null | undefined): string | null {
   if (typeof prob !== 'number' || !Number.isFinite(prob)) return null;
-  return `${Math.round(Math.max(0, Math.min(100, prob)))}%`;
+  return `${Math.round(clamp(prob, 0, 100))}%`;
 }
 
 export function degToCompass(deg: number): string {

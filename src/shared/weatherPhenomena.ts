@@ -6,6 +6,7 @@ import type {
   TimelinePoint,
   WeatherAlert,
 } from './types';
+import { clamp } from './units';
 import { getWmoInfo } from './wmoCodes';
 
 export type WeatherPhenomenon =
@@ -84,10 +85,6 @@ const PRECIP_AND_STORM_SET = new Set<WeatherPhenomenon>([
   'cyclone',
 ]);
 
-function clamp01(val: number): number {
-  return Math.max(0, Math.min(1, val));
-}
-
 function makeStatePhenomenon(
   phenomenon: WeatherPhenomenon,
   strength: number,
@@ -98,7 +95,7 @@ function makeStatePhenomenon(
 ): StatePhenomenon {
   return {
     phenomenon,
-    strength: clamp01(strength),
+    strength: clamp(strength, 0, 1),
     windAngleRad: (windDirectionDeg * Math.PI) / 180,
     windSpeedMph: Math.max(0, windSpeedMph),
     precipitationMm: Math.max(0, precipitationMm),
@@ -156,10 +153,7 @@ function classifyFromAlerts(
   return thermalFallback;
 }
 
-/**
- * Classifies telemetry, WMO codes, and NWS alerts into a map phenomenon.
- * Augments ERA5 historical WMO subsets (omitting 95-99, 56-67, 45) via physical thresholds.
- */
+/** Classify telemetry, WMO codes, and NWS alerts into a map phenomenon (augmenting ERA5 WMO gaps). */
 export function classifyWeatherPhenomenon(
   telemetry: PhenomenonTelemetry,
   alerts?: WeatherAlert[],
