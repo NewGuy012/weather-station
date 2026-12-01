@@ -16,12 +16,19 @@ import {
   formatWind,
 } from '../../shared/units';
 import { getWmoInfo } from '../../shared/wmoCodes';
-import { getSortedStates, resolveActiveTimestamp } from '../utils/exporters';
+import {
+  DEFAULT_EXPORT_FILTER,
+  type ExportFilterConfig,
+  type ExportScope,
+  resolveActiveTimestamp,
+  resolveExportSelection,
+} from '../utils/exporters';
 import { resolveStateSlice } from '../utils/scales';
 import { formatTimestampLabel } from '../utils/time';
 
 interface PrintSheetProps {
-  scope: 'national' | 'state';
+  scope: ExportScope;
+  filter?: ExportFilterConfig;
   dataset: WeatherDatasetResponse | null;
   detail: StateDetailResponse | null;
   alerts?: WeatherAlert[];
@@ -33,6 +40,7 @@ interface PrintSheetProps {
 
 export const PrintSheet = memo(function PrintSheet({
   scope,
+  filter = DEFAULT_EXPORT_FILTER,
   dataset,
   detail,
   alerts = [],
@@ -45,8 +53,17 @@ export const PrintSheet = memo(function PrintSheet({
 
   const activeTime = resolveActiveTimestamp(dataset, timelineIndex, useTimeline);
   const formattedTime = formatTimestampLabel(activeTime, timeZoneMode);
-  const showState = scope === 'state' && detail !== null;
-  const sortedStates = getSortedStates(dataset.states);
+  const activeScope: ExportScope = scope === 'state' && !detail ? 'national' : scope;
+  const showState = activeScope === 'state' && detail !== null;
+  const selection = resolveExportSelection(
+    dataset,
+    activeScope,
+    filter,
+    unit,
+    timelineIndex,
+    useTimeline,
+  );
+  const totalStatesCount = Object.keys(dataset.states).length;
   const stateAlerts = detail?.alerts.length ? detail.alerts : alerts;
   const isLive = dataset.mode === 'live';
   const detailTotalPrecipMm = showState ? Math.max(0, detail.current.precipitationTotalMm ?? 0) : 0;
@@ -61,8 +78,17 @@ export const PrintSheet = memo(function PrintSheet({
           <h1 className="mt-0.5 text-2xl font-bold text-slate-900">
             {showState
               ? `${detail.name} (${detail.code}) — ${detail.city}`
-              : 'United States 50-State Weather Report'}
+              : selection.isFiltered
+                ? 'United States Custom Weather Report'
+                : 'United States 50-State Weather Report'}
           </h1>
+          {!showState && selection.isFiltered && (
+            <div className="mt-1 text-xs font-medium text-slate-600 tabular-nums">
+              {selection.filterSummary ? `Filter: ${selection.filterSummary} • ` : ''}
+              {selection.states.length} of {totalStatesCount}{' '}
+              {selection.states.length === 1 ? 'state' : 'states'} included
+            </div>
+          )}
         </div>
         <div className="text-right text-xs text-slate-600 tabular-nums">
           <div className="font-semibold">
@@ -222,6 +248,10 @@ export const PrintSheet = memo(function PrintSheet({
             </table>
           </div>
         </div>
+      ) : selection.states.length === 0 ? (
+        <div className="mt-6 rounded-lg border border-slate-300 p-6 text-center text-xs text-slate-600">
+          {selection.emptyReason ?? 'No states match the active export filter.'}
+        </div>
       ) : (
         <div className="mt-4">
           <table className="text-left text-[10.5px] tabular-nums">
@@ -241,7 +271,7 @@ export const PrintSheet = memo(function PrintSheet({
               </tr>
             </thead>
             <tbody>
-              {sortedStates.map((snap) => {
+              {selection.states.map((snap) => {
                 const s = resolveStateSlice(snap, timelineIndex, useTimeline);
                 return (
                   <tr key={snap.code} className="border-b border-slate-200">

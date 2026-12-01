@@ -20,6 +20,13 @@ import type {
   WeatherMode,
 } from '../shared/types';
 import { classifyStatesPhenomena, hasActiveMapFx } from '../shared/weatherPhenomena';
+import {
+  DEFAULT_EXPORT_FILTER,
+  type ExportFilterConfig,
+  type ExportFormat,
+  type ExportScope,
+  convertTempThresholdInput,
+} from './utils/exporters';
 import { isEditableTarget } from './utils/mapViewport';
 import { COLORMAP_BY_ID, getNextColormapId } from './utils/scales';
 import { BroadcastDock } from './components/BroadcastDock';
@@ -274,7 +281,9 @@ export function App() {
   const [mapResetTick, setMapResetTick] = useState(0);
   const [showAlertPolygons, setShowAlertPolygons] = useState(true);
   const [exportOpen, setExportOpen] = useState(false);
-  const [exportScope, setExportScope] = useState<'national' | 'state'>('national');
+  const [exportScope, setExportScope] = useState<ExportScope>('national');
+  const [exportFormat, setExportFormat] = useState<ExportFormat>('pdf');
+  const [exportFilter, setExportFilter] = useState<ExportFilterConfig>(DEFAULT_EXPORT_FILTER);
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const datasetAbortRef = useRef<AbortController | null>(null);
   const datasetRef = useRef<WeatherDatasetResponse | null>(null);
@@ -488,6 +497,18 @@ export function App() {
     radarFrames.length,
   ]);
 
+  const handleUnitChange = useCallback(
+    (nextUnit: TempUnit) => {
+      if (nextUnit === unit) return;
+      setUnit(nextUnit);
+      setExportFilter((prev) => ({
+        ...prev,
+        tempValue: convertTempThresholdInput(prev.tempValue, unit, nextUnit),
+      }));
+    },
+    [unit],
+  );
+
   const handleSelectState = useCallback((code: string | null) => {
     setSelectedCode(code);
     setSelectedCity(code ? (STATE_BY_CODE[code]?.primaryCity ?? '') : '');
@@ -641,7 +662,7 @@ export function App() {
         mode={mode}
         onModeChange={handleModeChange}
         unit={unit}
-        onUnitChange={setUnit}
+        onUnitChange={handleUnitChange}
         theme={theme}
         onThemeToggle={() => setTheme((t) => (t === 'light' ? 'dark' : 'light'))}
         metric={metric}
@@ -825,6 +846,7 @@ export function App() {
           onSelectCity={setSelectedCity}
           onPrintState={() => {
             setExportScope('state');
+            setExportFormat('pdf');
             setExportOpen(true);
           }}
           onClose={() => handleSelectState(null)}
@@ -908,6 +930,10 @@ export function App() {
         onClose={() => setExportOpen(false)}
         scope={exportScope}
         onScopeChange={setExportScope}
+        format={exportFormat}
+        onFormatChange={setExportFormat}
+        filter={exportFilter}
+        onFilterChange={setExportFilter}
         dataset={dataset}
         detail={activeDetail}
         alerts={selectedAlerts}
@@ -921,6 +947,7 @@ export function App() {
 
       <PrintSheet
         scope={exportScope}
+        filter={exportFilter}
         dataset={dataset}
         detail={activeDetail}
         alerts={selectedAlerts}
