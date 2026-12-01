@@ -1,6 +1,6 @@
 import { RADAR_BBOX_4326, type RadarRegion, formatRadarFrameLabel } from '../../shared/radar';
 import type { RadarFrame, RadarFramesResponse, WeatherMode } from '../../shared/types';
-import { fetchBoundedText, fetchNoRedirect, readBoundedBytes } from './http';
+import { fetchBoundedText, fetchNoRedirect, logUpstreamWarning, readBoundedBytes } from './http';
 
 const NOAA_CAPS_URL =
   'https://opengeo.ncep.noaa.gov/geoserver/conus/conus_bref_qcd/wms?service=WMS&request=GetCapabilities';
@@ -46,6 +46,7 @@ export async function fetchLiveRadarFrames(): Promise<{
       timeoutMs: 10_000,
       maxBytes: MAX_RADAR_BYTES,
       label: 'NOAA WMS',
+      retries: 1,
     });
     const times = parseNoaaCapabilitiesTimes(xml, 12);
     if (times.length > 0) {
@@ -65,8 +66,11 @@ export async function fetchLiveRadarFrames(): Promise<{
         },
       };
     }
-  } catch {
-    // Fall back to synthetic 5-minute UTC steps below
+  } catch (err) {
+    logUpstreamWarning(
+      'NOAA WMS',
+      err instanceof Error ? err.message : 'Capabilities unavailable; using fallback frames',
+    );
   }
 
   const now = Math.floor(Date.now() / 300_000) * 300_000 - 300_000;
@@ -82,7 +86,16 @@ export async function fetchLiveRadarFrames(): Promise<{
       hasHawaii: true,
     });
   }
-  return { isFallback: true, data: { mode: 'live', source: 'noaa-mrms', frames } };
+  return {
+    isFallback: true,
+    data: {
+      mode: 'live',
+      source: 'noaa-mrms',
+      fallback: true,
+      warnings: ['radar-fallback'],
+      frames,
+    },
+  };
 }
 
 function buildUpstreamRadarUrl(opts: {
@@ -141,7 +154,7 @@ export async function fetchRadarImagePng(opts: {
   const url = buildUpstreamRadarUrl(opts);
   if (!url) return null;
 
-  const res = await fetchNoRedirect(url, { timeoutMs: 14_000, label: 'Radar WMS' });
+  const res = await fetchNoRedirect(url, { timeoutMs: 14_000, label: 'Radar WMS', retries: 1 });
   if (!res.ok) {
     await res.body?.cancel().catch(() => {});
     return null;

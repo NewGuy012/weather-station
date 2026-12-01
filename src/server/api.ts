@@ -311,7 +311,7 @@ async function dispatchApi(
           cache,
           'live:states',
           weatherCachePolicy(LIVE_STATES_TTL_MS),
-          () => fetchAllStatesLive(),
+          (previous) => fetchAllStatesLive(previous?.states),
           forceRefresh,
         );
         return jsonResponse(dataset, 200, liveCacheControl(dataset));
@@ -337,13 +337,14 @@ async function dispatchApi(
         cache,
         `hist:states:${startDate}:${endDate}`,
         weatherCachePolicy(ttl),
-        () =>
+        (previous) =>
           fetchAllStatesHistorical({
             startDate,
             endDate,
             presetId: preset?.id,
             presetLabel: preset?.label,
             defaultFrameIndex: preset?.defaultFrameIndex,
+            previousStates: previous?.states,
           }),
       );
       return jsonResponse(
