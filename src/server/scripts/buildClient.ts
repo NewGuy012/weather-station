@@ -11,7 +11,6 @@ ${Object.entries(ASSET_SECURITY_HEADERS)
   .join('\n')}
 `;
 
-/** Clean stale assets and bundle the client app into `dist/client` for Cloudflare Assets. */
 async function buildClient(): Promise<void> {
   await rm(outDir, { recursive: true, force: true });
 
@@ -20,6 +19,7 @@ async function buildClient(): Promise<void> {
     outdir: outDir,
     publicPath: '/',
     minify: true,
+    define: { 'process.env.NODE_ENV': '"production"' },
     plugins: [tailwind],
   });
 

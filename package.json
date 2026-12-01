@@ -15,19 +15,19 @@
     "seed": "bun run src/server/scripts/generateSeed.ts"
   },
   "dependencies": {
-    "d3-geo": "^3.1.1",
-    "react": "^19.1.0",
-    "react-dom": "^19.1.0",
-    "us-atlas": "^3.0.1"
+    "d3-geo": "3.1.2",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "us-atlas": "3.0.1"
   },
   "devDependencies": {
-    "@types/bun": "^1.4.5",
-    "@types/d3-geo": "^3.1.0",
-    "@types/react": "^19.1.2",
-    "@types/react-dom": "^19.1.2",
-    "bun-plugin-tailwind": "^0.1.2",
-    "tailwindcss": "^4.1.0",
-    "typescript": "^5.8.3",
-    "wrangler": "^4.136.1"
+    "@types/bun": "1.4.5",
+    "@types/d3-geo": "3.1.1",
+    "@types/react": "19.3.1",
+    "@types/react-dom": "19.3.0",
+    "bun-plugin-tailwind": "0.1.2",
+    "tailwindcss": "4.3.5",
+    "typescript": "5.9.3",
+    "wrangler": "4.168.0"
   }
 }
