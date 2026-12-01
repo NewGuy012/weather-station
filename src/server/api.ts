@@ -7,6 +7,7 @@ import {
 import { STATE_BY_CODE } from '../shared/states';
 import { findStateCity } from '../shared/topCities';
 import type {
+  DataWarning,
   HistoricalPreset,
   RadarFramesResponse,
   StateCitiesWeatherResponse,
@@ -16,6 +17,7 @@ import type {
 } from '../shared/types';
 import type { WeatherCacheStore } from '../worker/cache';
 import seedHistorical from './data/seedHistorical.json';
+import { logUpstreamWarning } from './providers/http';
 import { fetchActiveNwsAlerts } from './providers/nws';
 import {
   fetchAllStatesHistorical,
@@ -28,8 +30,11 @@ import {
 import { fetchLiveRadarFrames, fetchRadarImagePng } from './providers/radar';
 
 const LIVE_STATES_TTL_MS = 15 * 60_000;
+const PARTIAL_LIVE_TTL_MS = 2 * 60_000;
 const LIVE_DETAIL_TTL_MS = 15 * 60_000;
 const ALERTS_TTL_MS = 5 * 60_000;
+const WEATHER_STALE_GRACE_MS = 6 * 60 * 60_000;
+const NO_STALE_GRACE_MS = 0;
 const RADAR_FRAMES_TTL_MS = 3 * 60_000;
 const RADAR_FALLBACK_TTL_MS = 30_000;
 const LIVE_RADAR_IMAGE_TTL_MS = 10 * 60_000;
@@ -148,42 +153,114 @@ function coalesce<T>(key: string, fn: () => Promise<T>): Promise<T> {
   return promise;
 }
 
+interface CachePolicy<T> {
+  ttlMs: number | null | ((val: T) => number | null);
+  staleGraceMs?: number;
+  allowStale?: boolean;
+  useBackgroundSwr?: boolean;
+}
+
+function withWarnings(
+  existing: DataWarning[] | undefined,
+  ...add: DataWarning[]
+): DataWarning[] | undefined {
+  const set = new Set<DataWarning>(existing ?? []);
+  for (const warning of add) set.add(warning);
+  return set.size > 0 ? Array.from(set) : undefined;
+}
+
+function liveWeatherTtl<T extends { warnings?: DataWarning[] }>(val: T): number {
+  const degraded = val.warnings?.some((w) => w === 'partial-data' || w === 'aq-unavailable');
+  return degraded ? PARTIAL_LIVE_TTL_MS : LIVE_STATES_TTL_MS;
+}
+
+function liveCacheControl(data: { stale?: boolean; warnings?: DataWarning[] }): string {
+  if (
+    data.stale ||
+    data.warnings?.some(
+      (w) => w === 'partial-data' || w === 'aq-unavailable' || w === 'alerts-unavailable',
+    )
+  ) {
+    return 'public, max-age=60';
+  }
+  return 'public, max-age=300';
+}
+
+function weatherCachePolicy<T extends { warnings?: DataWarning[] }>(
+  ttl: number | null,
+): CachePolicy<T> {
+  if (ttl === null) return { ttlMs: null };
+  return {
+    ttlMs: liveWeatherTtl,
+    staleGraceMs: WEATHER_STALE_GRACE_MS,
+    allowStale: true,
+    useBackgroundSwr: true,
+  };
+}
+
 async function getOrCache<T>(
   cache: WeatherCacheStore,
   key: string,
-  ttlMs: number | null | ((val: T) => number | null),
-  fetcher: () => Promise<T>,
+  policy: CachePolicy<T>,
+  fetcher: (previous?: T) => Promise<T>,
   forceRefresh = false,
-): Promise<{ value: T; fromCache: boolean }> {
+): Promise<{ value: T; fromCache: boolean; stale: boolean }> {
   const now = Date.now();
-  const allowRefresh = forceRefresh && ttlMs !== null;
-  const hit = await cache.getJson<T>(key, now, true);
+  const allowRefresh = forceRefresh && policy.ttlMs !== null;
+  const allowStale = policy.allowStale !== false;
+  const hit = await cache.getJson<T>(key, now, allowStale);
+
   if (hit && !hit.stale && (!allowRefresh || now - hit.createdAt < LIVE_REFRESH_COOLDOWN_MS)) {
-    return { value: hit.value, fromCache: true };
+    return { value: hit.value, fromCache: true, stale: false };
   }
 
-  return coalesce(key, async () => {
-    try {
-      const fresh = await fetcher();
-      const resolvedTtl = typeof ttlMs === 'function' ? ttlMs(fresh) : ttlMs;
-      await cache.setJson(key, fresh, resolvedTtl);
-      return { value: fresh, fromCache: false };
-    } catch (err) {
-      if (hit) return { value: hit.value, fromCache: true };
-      throw err;
+  const fetchAndStore = () =>
+    coalesce(key, async () => {
+      const fresh = await fetcher(hit?.value);
+      const resolvedTtl = typeof policy.ttlMs === 'function' ? policy.ttlMs(fresh) : policy.ttlMs;
+      await cache.setJson(key, fresh, resolvedTtl, Date.now(), policy.staleGraceMs);
+      return fresh;
+    });
+
+  if (hit && hit.stale && allowStale && !allowRefresh && policy.useBackgroundSwr) {
+    const bgRefresh = fetchAndStore().catch((err) => {
+      logUpstreamWarning('cache-swr', err instanceof Error ? err.message : String(err), { key });
+    });
+    cache.scheduleBackground?.(bgRefresh);
+    return { value: hit.value, fromCache: true, stale: true };
+  }
+
+  try {
+    const fresh = await fetchAndStore();
+    return { value: fresh, fromCache: false, stale: false };
+  } catch (err) {
+    if (hit && allowStale) {
+      logUpstreamWarning('cache-stale-fallback', err instanceof Error ? err.message : String(err), {
+        key,
+      });
+      return { value: hit.value, fromCache: true, stale: true };
     }
-  });
+    throw err;
+  }
 }
 
-async function cachedJson<T extends { cached?: boolean }>(
+async function cachedJson<T extends { cached?: boolean; stale?: boolean; warnings?: DataWarning[] }>(
   cache: WeatherCacheStore,
   key: string,
-  ttlMs: number | null,
-  fetcher: () => Promise<T>,
+  policy: CachePolicy<T>,
+  fetcher: (previous?: T) => Promise<T>,
   forceRefresh = false,
 ): Promise<T> {
-  const res = await getOrCache(cache, key, ttlMs, fetcher, forceRefresh);
-  return res.fromCache ? { ...res.value, cached: true } : res.value;
+  const res = await getOrCache(cache, key, policy, fetcher, forceRefresh);
+  if (!res.fromCache) return res.value;
+  if (!res.stale) return { ...res.value, cached: true };
+  const warnings = withWarnings(res.value.warnings, 'stale-cache');
+  return {
+    ...res.value,
+    cached: true,
+    stale: true,
+    ...(warnings ? { warnings } : {}),
+  };
 }
 
 function historicalTtl(endDate: string): number | null {
@@ -230,14 +307,14 @@ async function dispatchApi(
       const forceRefresh = url.searchParams.get('refresh') === '1';
 
       if (mode === 'live') {
-        const dataset = await cachedJson(
+        const dataset = await cachedJson<WeatherDatasetResponse>(
           cache,
           'live:states',
-          LIVE_STATES_TTL_MS,
-          fetchAllStatesLive,
+          weatherCachePolicy(LIVE_STATES_TTL_MS),
+          () => fetchAllStatesLive(),
           forceRefresh,
         );
-        return jsonResponse(dataset, 200, 'public, max-age=300');
+        return jsonResponse(dataset, 200, liveCacheControl(dataset));
       }
 
       const range = resolveHistoricalRange(url);
@@ -256,10 +333,10 @@ async function dispatchApi(
       }
 
       const ttl = historicalTtl(endDate);
-      const dataset = await cachedJson(
+      const dataset = await cachedJson<WeatherDatasetResponse>(
         cache,
         `hist:states:${startDate}:${endDate}`,
-        ttl,
+        weatherCachePolicy(ttl),
         () =>
           fetchAllStatesHistorical({
             startDate,
@@ -269,7 +346,11 @@ async function dispatchApi(
             defaultFrameIndex: preset?.defaultFrameIndex,
           }),
       );
-      return jsonResponse(dataset, 200, ttl === null ? 'public, max-age=86400' : 'public, max-age=300');
+      return jsonResponse(
+        dataset,
+        200,
+        ttl === null ? 'public, max-age=86400' : liveCacheControl(dataset),
+      );
     }
 
     if (path.startsWith('/api/state/')) {
@@ -284,7 +365,6 @@ async function dispatchApi(
       const range = mode === 'historical' ? resolveHistoricalRange(url) : null;
       if (range && !range.ok) return range.error;
       const ttl = mode === 'live' ? LIVE_DETAIL_TTL_MS : historicalTtl(range!.endDate);
-      const cacheCtrl = ttl === null ? 'public, max-age=86400' : 'public, max-age=300';
 
       if (segments.length === 2) {
         if (segments[1] !== 'cities') {
@@ -299,7 +379,7 @@ async function dispatchApi(
         const citiesWeather = await cachedJson<StateCitiesWeatherResponse>(
           cache,
           cacheKey,
-          ttl,
+          weatherCachePolicy(ttl),
           () =>
             fetchStateTopCitiesWeather({
               code,
@@ -310,7 +390,11 @@ async function dispatchApi(
             }),
           forceRefresh,
         );
-        return jsonResponse(citiesWeather, 200, cacheCtrl);
+        return jsonResponse(
+          citiesWeather,
+          200,
+          ttl === null ? 'public, max-age=86400' : liveCacheControl(citiesWeather),
+        );
       }
 
       const city = findStateCity(code, url.searchParams.get('city'))?.name ?? null;
@@ -326,7 +410,7 @@ async function dispatchApi(
       const detail = await cachedJson<StateDetailResponse>(
         cache,
         cacheKey,
-        ttl,
+        weatherCachePolicy(ttl),
         () =>
           fetchStateDetail({
             code,
@@ -339,15 +423,44 @@ async function dispatchApi(
       );
 
       if (mode === 'live' && url.searchParams.get('alerts') !== '0') {
+        let alertsUnavailable = false;
         const alerts = await cachedJson(
           cache,
           'live:alerts',
-          ALERTS_TTL_MS,
+          {
+            ttlMs: ALERTS_TTL_MS,
+            staleGraceMs: NO_STALE_GRACE_MS,
+            allowStale: false,
+          },
           fetchActiveNwsAlerts,
-        ).catch(() => null);
-        return jsonResponse({ ...detail, alerts: alerts?.byState[code] ?? [] }, 200, cacheCtrl);
+        ).catch((err) => {
+          alertsUnavailable = true;
+          logUpstreamWarning(
+            'state-detail-alerts',
+            err instanceof Error ? err.message : String(err),
+            { code },
+          );
+          return null;
+        });
+        const warnings = alertsUnavailable
+          ? withWarnings(detail.warnings, 'alerts-unavailable')
+          : detail.warnings;
+        const payload: StateDetailResponse = {
+          ...detail,
+          alerts: alerts?.byState[code] ?? [],
+          ...(warnings ? { warnings } : {}),
+        };
+        return jsonResponse(
+          payload,
+          200,
+          ttl === null ? 'public, max-age=86400' : liveCacheControl(payload),
+        );
       }
-      return jsonResponse(detail, 200, cacheCtrl);
+      return jsonResponse(
+        detail,
+        200,
+        ttl === null ? 'public, max-age=86400' : liveCacheControl(detail),
+      );
     }
 
     if (path === '/api/alerts') {
@@ -355,7 +468,11 @@ async function dispatchApi(
       const alerts = await cachedJson(
         cache,
         'live:alerts',
-        ALERTS_TTL_MS,
+        {
+          ttlMs: ALERTS_TTL_MS,
+          staleGraceMs: NO_STALE_GRACE_MS,
+          allowStale: false,
+        },
         fetchActiveNwsAlerts,
         forceRefresh,
       );
@@ -376,18 +493,21 @@ async function dispatchApi(
         );
       }
 
-      let isFallback = false;
       const { value: frames } = await getOrCache<RadarFramesResponse>(
         cache,
         'live:radar:frames',
-        () => (isFallback ? RADAR_FALLBACK_TTL_MS : RADAR_FRAMES_TTL_MS),
-        async () => {
-          const res = await fetchLiveRadarFrames();
-          isFallback = res.isFallback;
-          return res.data;
+        {
+          ttlMs: (val) => (val.fallback ? RADAR_FALLBACK_TTL_MS : RADAR_FRAMES_TTL_MS),
+          staleGraceMs: NO_STALE_GRACE_MS,
+          allowStale: false,
         },
+        async () => (await fetchLiveRadarFrames()).data,
       );
-      return jsonResponse(frames, 200, isFallback ? 'public, max-age=30' : 'public, max-age=180');
+      return jsonResponse(
+        frames,
+        200,
+        frames.fallback ? 'public, max-age=30' : 'public, max-age=180',
+      );
     }
 
     if (path === '/api/radar/image') {

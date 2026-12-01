@@ -133,10 +133,19 @@ export interface StateWeatherSnapshot {
   timeline: TimelinePoint[];
 }
 
+export type DataWarning =
+  | 'stale-cache'
+  | 'partial-data'
+  | 'aq-unavailable'
+  | 'alerts-unavailable'
+  | 'radar-fallback';
+
 export interface WeatherDatasetResponse {
   mode: WeatherMode;
   source: 'seed-archive' | 'open-meteo-archive' | 'open-meteo-forecast';
   cached: boolean;
+  stale?: boolean;
+  warnings?: DataWarning[];
   fetchedAt: string;
   startDate: string;
   endDate: string;
@@ -193,6 +202,8 @@ export interface StateDetailResponse {
   timezone: string;
   fetchedAt: string;
   cached: boolean;
+  stale?: boolean;
+  warnings?: DataWarning[];
   startDate: string;
   endDate: string;
   current: StateCurrentMetrics;
@@ -217,6 +228,8 @@ export interface StateCitiesWeatherResponse {
   code: string;
   name: string;
   cached: boolean;
+  stale?: boolean;
+  warnings?: DataWarning[];
   fetchedAt: string;
   startDate: string;
   endDate: string;
@@ -236,6 +249,8 @@ export interface RadarFrame {
 export interface RadarFramesResponse {
   mode: WeatherMode;
   source: 'noaa-mrms' | 'iem-historical';
+  fallback?: boolean;
+  warnings?: DataWarning[];
   frames: RadarFrame[];
 }
 

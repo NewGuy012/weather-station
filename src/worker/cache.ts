@@ -4,6 +4,7 @@ interface CacheHit<T> {
   value: T;
   createdAt: number;
   expiresAt: number | null;
+  staleUntil: number | null;
   stale?: boolean;
 }
 
@@ -21,7 +22,13 @@ interface CacheStats {
 
 export interface WeatherCacheStore {
   getJson<T>(key: string, now?: number, includeStale?: boolean): Promise<CacheHit<T> | null>;
-  setJson<T>(key: string, value: T, ttlMs: number | null, now?: number): Promise<void>;
+  setJson<T>(
+    key: string,
+    value: T,
+    ttlMs: number | null,
+    now?: number,
+    staleGraceMs?: number,
+  ): Promise<void>;
   getBlob(key: string, now?: number): Promise<BlobCacheHit | null>;
   setBlob(
     key: string,
@@ -30,6 +37,7 @@ export interface WeatherCacheStore {
     ttlMs: number | null,
     now?: number,
   ): Promise<void>;
+  scheduleBackground?(promise: Promise<unknown>): void;
   stats(): CacheStats;
 }
 
@@ -38,6 +46,7 @@ interface MemoryEntry<T> {
   contentType: string;
   createdAt: number;
   expiresAt: number | null;
+  staleUntil: number | null;
 }
 
 const MAX_MEMORY_ENTRIES = 32;
@@ -105,7 +114,8 @@ export class WorkerWeatherCache implements WeatherCacheStore {
         touchLru(map, key, memHit);
         return { entry: memHit, stale: false };
       }
-      if (includeStale) {
+      const beyondStale = memHit.staleUntil !== null && memHit.staleUntil <= now;
+      if (includeStale && !beyondStale) {
         return { entry: memHit, stale: true };
       }
       map.delete(key);
@@ -124,15 +134,25 @@ export class WorkerWeatherCache implements WeatherCacheStore {
       const parsedExpires = rawExpires ? Number(rawExpires) : null;
       const expiresAt =
         parsedExpires !== null && Number.isFinite(parsedExpires) ? parsedExpires : null;
+      const rawStaleUntil = res.headers.get('X-Cache-Stale-Until');
+      const parsedStaleUntil = rawStaleUntil ? Number(rawStaleUntil) : null;
+      const staleUntil =
+        expiresAt === null
+          ? null
+          : parsedStaleUntil !== null && Number.isFinite(parsedStaleUntil)
+            ? parsedStaleUntil
+            : expiresAt;
       const expired = expiresAt !== null && expiresAt <= now;
+      const beyondStale = staleUntil !== null && staleUntil <= now;
 
-      if (expired && !includeStale) return null;
+      if (expired && (!includeStale || beyondStale)) return null;
 
       const entry: MemoryEntry<T> = {
         value: await decode(res),
         contentType: res.headers.get('Content-Type') ?? 'application/octet-stream',
         createdAt: Number.isFinite(createdAt) ? createdAt : now,
         expiresAt,
+        staleUntil,
       };
       storeMemory(key, entry);
       return { entry, stale: expired };
@@ -150,19 +170,30 @@ export class WorkerWeatherCache implements WeatherCacheStore {
     body: BodyInit,
     ttlMs: number | null,
     now: number,
+    staleGraceMs?: number,
   ): Promise<void> {
     const expiresAt = ttlMs === null ? null : now + ttlMs;
-    storeMemory(key, { value, contentType, createdAt: now, expiresAt });
+    const resolvedGraceMs =
+      ttlMs === null
+        ? null
+        : kind === 'json'
+          ? staleGraceMs !== undefined
+            ? Math.max(0, staleGraceMs)
+            : Math.max(MIN_STALE_EDGE_GRACE_SECONDS * 1000, ttlMs * 3)
+          : 0;
+    const staleUntil =
+      expiresAt === null || resolvedGraceMs === null ? null : expiresAt + resolvedGraceMs;
+    storeMemory(key, { value, contentType, createdAt: now, expiresAt, staleUntil });
 
     const edgeCache = getDefaultEdgeCache();
     if (!edgeCache) return;
 
     const ttlSeconds =
       ttlMs === null ? HISTORICAL_EDGE_TTL_SECONDS : Math.max(1, Math.floor(ttlMs / 1000));
-    // Retain expired JSON at the edge for stale-on-error fallback; logical TTL stays in X-Cache-Expires-At
+    // Retain expired JSON at the edge within the configured stale grace window
     const maxAge =
-      kind === 'json' && ttlMs !== null
-        ? Math.max(MIN_STALE_EDGE_GRACE_SECONDS, ttlSeconds * 4)
+      kind === 'json' && ttlMs !== null && resolvedGraceMs !== null
+        ? Math.max(1, Math.ceil((ttlMs + resolvedGraceMs) / 1000))
         : ttlSeconds;
     const headers = new Headers({
       'Content-Type': contentType,
@@ -171,6 +202,9 @@ export class WorkerWeatherCache implements WeatherCacheStore {
     });
     if (expiresAt !== null) {
       headers.set('X-Cache-Expires-At', String(expiresAt));
+    }
+    if (staleUntil !== null) {
+      headers.set('X-Cache-Stale-Until', String(staleUntil));
     }
 
     const putOp = edgeCache
@@ -181,6 +215,13 @@ export class WorkerWeatherCache implements WeatherCacheStore {
       this.ctx.waitUntil(putOp);
     } else {
       await putOp;
+    }
+  }
+
+  scheduleBackground(promise: Promise<unknown>): void {
+    const safe = promise.catch(() => {});
+    if (this.ctx) {
+      this.ctx.waitUntil(safe);
     }
   }
 
@@ -200,11 +241,18 @@ export class WorkerWeatherCache implements WeatherCacheStore {
       value: hit.entry.value as T,
       createdAt: hit.entry.createdAt,
       expiresAt: hit.entry.expiresAt,
+      staleUntil: hit.entry.staleUntil,
       stale: hit.stale,
     };
   }
 
-  async setJson<T>(key: string, value: T, ttlMs: number | null, now = Date.now()): Promise<void> {
+  async setJson<T>(
+    key: string,
+    value: T,
+    ttlMs: number | null,
+    now = Date.now(),
+    staleGraceMs?: number,
+  ): Promise<void> {
     await this.setEntry(
       'json',
       (k, e) => setBoundedLru(memoryJsonCache, k, e, MAX_MEMORY_ENTRIES),
@@ -214,6 +262,7 @@ export class WorkerWeatherCache implements WeatherCacheStore {
       JSON.stringify(value),
       ttlMs,
       now,
+      staleGraceMs,
     );
   }
 
