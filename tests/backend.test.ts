@@ -1,17 +1,20 @@
 import { describe, expect, test } from 'bun:test';
 import { type GeoPermissibleObjects, geoContains } from 'd3-geo';
 import { getUsStateFeatures } from '../src/client/utils/mapGeometry';
+import { fetchBoundedJson, fetchNoRedirect } from '../src/server/providers/http';
 import { parseNwsAlerts } from '../src/server/providers/nws';
 import {
   type OpenMeteoLocationPayload,
   buildBatchDataset,
   buildCityBatchDataset,
+  buildStateDetailFromPayloads,
   computeTimelineStride,
   ensureUtcIso,
+  fetchAllStatesLive,
 } from '../src/server/providers/openMeteo';
+import { STATE_BY_CODE, US_STATES } from '../src/shared/states';
 import { isValidPngBytes, parseNoaaCapabilitiesTimes } from '../src/server/providers/radar';
 import { buildHistoricalRadarFrames } from '../src/shared/radar';
-import { US_STATES } from '../src/shared/states';
 import { TOP_CITIES_BY_STATE } from '../src/shared/topCities';
 import {
   degToCompass,
@@ -179,5 +182,168 @@ describe('Providers & Shared Utilities', () => {
     expect(formatPrecipProb(null)).toBeNull();
     expect(degToCompass(225)).toBe('SW');
     expect(getWmoInfo(95).category).toBe('thunderstorm');
+  });
+
+  test('retries transient HTTP 429/503 responses but refuses redirects and 4xx errors', async () => {
+    const origFetch = globalThis.fetch;
+    try {
+      let calls = 0;
+      globalThis.fetch = (() => {
+        calls += 1;
+        if (calls === 1) {
+          return Promise.resolve(new Response('rate limited', { status: 429, headers: { 'Retry-After': '0' } }));
+        }
+        if (calls === 2) {
+          return Promise.resolve(new Response('unavailable', { status: 503 }));
+        }
+        return Promise.resolve(new Response(JSON.stringify({ ok: true }), { status: 200 }));
+      }) as unknown as typeof fetch;
+
+      const ok = await fetchBoundedJson<{ ok: boolean }>('https://example.test/weather', {
+        timeoutMs: 2000,
+        maxBytes: 1024,
+        label: 'Test',
+        retries: 2,
+        retryBaseDelayMs: 5,
+      });
+      expect(ok.ok).toBe(true);
+      expect(calls).toBe(3);
+
+      let redirCalls = 0;
+      globalThis.fetch = (() => {
+        redirCalls += 1;
+        return Promise.resolve(new Response(null, { status: 302, headers: { Location: 'https://evil.test/' } }));
+      }) as unknown as typeof fetch;
+      await expect(
+        fetchNoRedirect('https://example.test/redir', {
+          timeoutMs: 2000,
+          label: 'Test',
+          retries: 2,
+          retryBaseDelayMs: 5,
+        }),
+      ).rejects.toThrow(/redirect/i);
+      expect(redirCalls).toBe(1);
+
+      let badReqCalls = 0;
+      globalThis.fetch = (() => {
+        badReqCalls += 1;
+        return Promise.resolve(new Response('bad input', { status: 400 }));
+      }) as unknown as typeof fetch;
+      await expect(
+        fetchBoundedJson('https://example.test/bad', {
+          timeoutMs: 2000,
+          maxBytes: 1024,
+          label: 'Test',
+          retries: 2,
+          retryBaseDelayMs: 5,
+        }),
+      ).rejects.toThrow(/HTTP 400/);
+      expect(badReqCalls).toBe(1);
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+  });
+
+  test('falls back to hourly temp, omits invalid zero-temp payloads, and aligns AQ by timestamp', () => {
+    // Null current.temperature_2m falls back to matching hourly temperature instead of faking 0°F
+    const alPayload = makeLocationPayload(33.52, -86.81, [58, 63, 66], {
+      current: {
+        time: '2026-11-15T01:15',
+        temperature_2m: null,
+        relative_humidity_2m: null,
+        wind_speed_10m: 8,
+      },
+    });
+    // Completely null temperatures (no current, all hourly null) must be omitted with partial-data warning
+    const invalidAk = makeLocationPayload(61.22, -149.9, [null as unknown as number, null as unknown as number, null as unknown as number], {
+      current: {
+        time: '2026-11-15T01:15',
+        temperature_2m: null,
+      },
+    });
+
+    const partial = buildBatchDataset(
+      [alPayload, invalidAk],
+      [null, null],
+      US_STATES.slice(0, 2),
+      { mode: 'live', source: 'open-meteo-forecast', startDate: '2026-11-15', endDate: '2026-11-17' },
+    );
+    expect(partial.states.AL?.current.temperatureF).toBe(63);
+    expect(partial.states.AL?.current.humidity).toBe(68);
+    expect(partial.states.AK).toBeUndefined();
+    expect(partial.warnings).toContain('partial-data');
+
+    // AQ hourly arrays aligned by timestamp string even when offset from weather hourly grid
+    const caMeta = STATE_BY_CODE.CA!;
+    const detailWeather = makeLocationPayload(caMeta.lat, caMeta.lon, [60, 62, 65]);
+    const offsetAq = {
+      hourly: {
+        time: ['2026-11-15T02:00', '2026-11-15T03:00'],
+        us_aqi: [92, 41],
+        pm2_5: [18.5, 8.1],
+        uv_index: [6.4, 2.0],
+      },
+    };
+    const detail = buildStateDetailFromPayloads(detailWeather, offsetAq, {
+      meta: caMeta,
+      city: { name: caMeta.primaryCity, lat: caMeta.lat, lon: caMeta.lon },
+      mode: 'historical',
+      isHistorical: true,
+      startDate: '2026-11-15',
+      endDate: '2026-11-15',
+      aqUnavailable: true,
+    });
+    expect(detail.hourly[0]?.uvIndex).toBeNull();
+    expect(detail.hourly[1]?.uvIndex).toBeNull();
+    expect(detail.hourly[2]?.uvIndex).toBe(6.4);
+    expect(detail.warnings).toContain('aq-unavailable');
+  });
+
+  test('merges partial 50-state batches against prior snapshots and surfaces warnings', async () => {
+    const origFetch = globalThis.fetch;
+    const prevDataset = buildBatchDataset(
+      US_STATES.map((s) =>
+        makeLocationPayload(s.lat, s.lon, [55, 56, 57], {
+          current: { time: '2026-11-15T01:00', temperature_2m: 56 },
+        }),
+      ),
+      US_STATES.map(() => null),
+      US_STATES,
+      { mode: 'live', source: 'open-meteo-forecast', startDate: '2026-11-15', endDate: '2026-11-17' },
+    );
+
+    try {
+      globalThis.fetch = ((input: RequestInfo | URL) => {
+        const url = String(input);
+        const parsed = new URL(url);
+        const lats = (parsed.searchParams.get('latitude') ?? '').split(',').filter(Boolean);
+        if (url.includes('air-quality-api.open-meteo.com')) {
+          return Promise.resolve(new Response('aq down', { status: 400 }));
+        }
+        // Fail only the 3rd chunk (16 states), succeed on chunks 1 & 2 (17 + 17 states)
+        if (lats.length === 16) {
+          return Promise.resolve(new Response('chunk bad', { status: 400 }));
+        }
+        const batch = lats.map((latStr, idx) =>
+          makeLocationPayload(Number(latStr), -90 - idx, [71, 72, 73], {
+            current: { time: '2026-11-15T01:00', temperature_2m: 71, wind_speed_10m: 5 },
+          }),
+        );
+        return Promise.resolve(
+          new Response(JSON.stringify(batch), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          }),
+        );
+      }) as unknown as typeof fetch;
+
+      const merged = await fetchAllStatesLive(prevDataset.states);
+      expect(Object.keys(merged.states)).toHaveLength(50);
+      expect(merged.states[US_STATES[0]!.code]?.current.temperatureF).toBe(71);
+      expect(merged.states[US_STATES[49]!.code]?.current.temperatureF).toBe(56);
+      expect(merged.warnings).toEqual(['partial-data', 'aq-unavailable']);
+    } finally {
+      globalThis.fetch = origFetch;
+    }
   });
 });

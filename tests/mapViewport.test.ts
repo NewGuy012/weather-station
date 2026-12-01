@@ -83,7 +83,7 @@ const BASE_TOPBAR_PROPS: ComponentProps<typeof TopBar> = {
   canResetView: false,
   onOpenExport: () => {},
   isLoading: false,
-  sourceLabel: 'Live NOAA/Open-Meteo • Fresh',
+  sourceLabel: 'Live Open-Meteo • Fresh',
 };
 
 describe('Map Viewport & Shortcut Helpers', () => {

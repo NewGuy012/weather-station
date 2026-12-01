@@ -1,6 +1,13 @@
 import { describe, expect, test } from 'bun:test';
 import { handleApiRequest } from '../src/server/api';
-import type { StateCitiesWeatherResponse, WeatherDatasetResponse } from '../src/shared/types';
+import type {
+  AlertsResponse,
+  RadarFramesResponse,
+  StateCitiesWeatherResponse,
+  StateDetailResponse,
+  WeatherDatasetResponse,
+} from '../src/shared/types';
+import seedHistorical from '../src/server/data/seedHistorical.json';
 import { WorkerWeatherCache, clearWorkerMemoryCache } from '../src/worker/cache';
 import workerApp from '../src/worker/index';
 
@@ -100,35 +107,131 @@ describe('API Router & Security', () => {
     expect(hitRes?.status).toBe(200);
     expect(((await hitRes?.json()) as StateCitiesWeatherResponse).cached).toBe(true);
 
-    // Stale-on-error: serve expired live entry when upstream fails
-    await cache.setJson(
+    // Weather SWR (6h grace + waitUntil) vs NWS alerts strict zero-stale policy
+    const seedDataset = seedHistorical as unknown as WeatherDatasetResponse;
+    const waitUntilOps: Promise<unknown>[] = [];
+    const swrCache = new WorkerWeatherCache({
+      waitUntil(promise) {
+        waitUntilOps.push(promise);
+      },
+    });
+    const staleStatesSnapshot: WeatherDatasetResponse = {
+      ...seedDataset,
+      mode: 'live',
+      source: 'open-meteo-forecast',
+      cached: false,
+      fetchedAt: 'stale-states-t',
+    };
+    await swrCache.setJson(
+      'live:states',
+      staleStatesSnapshot,
+      900_000,
+      Date.now() - 1_200_000,
+      6 * 60 * 60_000,
+    );
+
+    await swrCache.setJson(
       'live:alerts',
       {
         fetchedAt: 'stale-t',
         cached: false,
-        totalActive: 0,
-        byState: {},
+        totalActive: 1,
+        byState: { CA: [] },
         featuresGeoJson: { type: 'FeatureCollection', features: [] },
-      },
+      } satisfies AlertsResponse,
       300_000,
       Date.now() - 600_000,
+      0,
     );
+
     const origFetch = globalThis.fetch;
     globalThis.fetch = (() => Promise.reject(new Error('network down'))) as unknown as typeof fetch;
     try {
-      const staleRes = await handleApiRequest(new Request('http://localhost/api/alerts'), cache);
-      expect(staleRes?.status).toBe(200);
-      const staleBody = (await staleRes?.json()) as { fetchedAt: string; cached: boolean };
-      expect(staleBody.fetchedAt).toBe('stale-t');
-      expect(staleBody.cached).toBe(true);
+      // Weather returns 200 stale within 6h grace and schedules background SWR
+      const staleWeatherRes = await handleApiRequest(
+        new Request('http://localhost/api/states?mode=live'),
+        swrCache,
+      );
+      expect(staleWeatherRes?.status).toBe(200);
+      expect(staleWeatherRes?.headers.get('Cache-Control')).toBe('public, max-age=60');
+      const staleWeatherBody = (await staleWeatherRes?.json()) as WeatherDatasetResponse;
+      expect(staleWeatherBody.fetchedAt).toBe('stale-states-t');
+      expect(staleWeatherBody.cached).toBe(true);
+      expect(staleWeatherBody.stale).toBe(true);
+      expect(staleWeatherBody.warnings).toContain('stale-cache');
+      await Promise.allSettled(waitUntilOps);
 
-      // Failed NOAA capabilities fallback uses short 30s cache header
+      // Expired weather beyond 6h grace returns 502 on upstream failure
+      await swrCache.setJson(
+        'live:states',
+        staleStatesSnapshot,
+        900_000,
+        Date.now() - 7 * 60 * 60_000,
+        6 * 60 * 60_000,
+      );
+      const expiredWeatherRes = await handleApiRequest(
+        new Request('http://localhost/api/states?mode=live'),
+        swrCache,
+      );
+      expect(expiredWeatherRes?.status).toBe(502);
+
+      // NWS alerts NEVER serve stale when expired
+      const expiredAlertsRes = await handleApiRequest(
+        new Request('http://localhost/api/alerts'),
+        swrCache,
+      );
+      expect(expiredAlertsRes?.status).toBe(502);
+
+      // Live state detail keeps 200 response with alerts-unavailable warning when NWS fails
+      await swrCache.setJson(
+        'live:detail:CA:Los Angeles',
+        {
+          mode: 'live',
+          code: 'CA',
+          name: 'California',
+          city: 'Los Angeles',
+          lat: 34.05,
+          lon: -118.24,
+          elevationM: 87,
+          timezone: 'America/Los_Angeles',
+          fetchedAt: new Date().toISOString(),
+          cached: false,
+          startDate: '2026-11-30',
+          endDate: '2026-12-04',
+          current: seedDataset.states.CA!.current,
+          hourly: [],
+          daily: [],
+          alerts: [],
+        } satisfies StateDetailResponse,
+        900_000,
+      );
+      const detailRes = await handleApiRequest(
+        new Request('http://localhost/api/state/CA?mode=live'),
+        swrCache,
+      );
+      expect(detailRes?.status).toBe(200);
+      expect(detailRes?.headers.get('Cache-Control')).toBe('public, max-age=60');
+      const detailBody = (await detailRes?.json()) as StateDetailResponse;
+      expect(detailBody.alerts).toEqual([]);
+      expect(detailBody.warnings).toContain('alerts-unavailable');
+
+      // Failed NOAA capabilities fallback sets fallback metadata & short 30s Cache-Control (both miss & cache hit)
       const fallbackFrames = await handleApiRequest(
         new Request('http://localhost/api/radar/frames?mode=live'),
         cache,
       );
       expect(fallbackFrames?.status).toBe(200);
       expect(fallbackFrames?.headers.get('Cache-Control')).toBe('public, max-age=30');
+      const framesJson = (await fallbackFrames?.json()) as RadarFramesResponse;
+      expect(framesJson.fallback).toBe(true);
+      expect(framesJson.warnings).toContain('radar-fallback');
+
+      const cachedFallbackFrames = await handleApiRequest(
+        new Request('http://localhost/api/radar/frames?mode=live'),
+        cache,
+      );
+      expect(cachedFallbackFrames?.status).toBe(200);
+      expect(cachedFallbackFrames?.headers.get('Cache-Control')).toBe('public, max-age=30');
     } finally {
       globalThis.fetch = origFetch;
     }
