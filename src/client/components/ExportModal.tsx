@@ -4,9 +4,9 @@ import {
   FileJson,
   FileSpreadsheet,
   Image,
+  Plus,
   Printer,
   Search,
-  SlidersHorizontal,
   Thermometer,
   X,
 } from './Icons';
@@ -23,15 +23,19 @@ import type {
 import { formatTemp, formatWind } from '../../shared/units';
 import { getWmoInfo } from '../../shared/wmoCodes';
 import {
+  type CustomFilterMode,
   DEFAULT_EXPORT_FILTER,
   type ExportFilterConfig,
   type ExportFormat,
   type ExportScope,
   TEMP_OPERATOR_META,
+  type TempCondition,
+  type TempConditionCombinator,
   type TempConditionOperator,
   buildFilteredDatasetPayload,
   buildStateDetailCsv,
   buildStatesCsv,
+  createTempCondition,
   exportMapAsPng,
   getSortedStates,
   getStatesTempRange,
@@ -60,18 +64,18 @@ const REGION_STATE_CODES: Record<USRegion, string[]> = US_REGIONS.reduce(
   {} as Record<USRegion, string[]>,
 );
 
-const TEMP_OPERATORS: readonly TempConditionOperator[] = ['gt', 'eq', 'lt'];
+const TEMP_OPERATORS: readonly TempConditionOperator[] = ['gt', 'gte', 'eq', 'lte', 'lt'];
+const TEMP_COMBINATORS: readonly TempConditionCombinator[] = ['or', 'and'];
 
 const FORMAT_OPTIONS: ReadonlyArray<{
   id: ExportFormat;
   label: string;
-  actionLabel: string;
   iconClass: string;
 }> = [
-  { id: 'pdf', label: 'Print / PDF', actionLabel: 'Print / Save as PDF', iconClass: 'text-slate-600 dark:text-slate-300' },
-  { id: 'csv', label: 'CSV', actionLabel: 'Export CSV', iconClass: 'text-emerald-600 dark:text-emerald-400' },
-  { id: 'json', label: 'JSON', actionLabel: 'Export JSON', iconClass: 'text-amber-600 dark:text-amber-400' },
-  { id: 'png', label: 'Map PNG', actionLabel: 'Export Map PNG', iconClass: 'text-sky-600 dark:text-sky-400' },
+  { id: 'pdf', label: 'Print / PDF', iconClass: 'text-slate-600 dark:text-slate-300' },
+  { id: 'csv', label: 'CSV', iconClass: 'text-emerald-600 dark:text-emerald-400' },
+  { id: 'json', label: 'JSON', iconClass: 'text-amber-600 dark:text-amber-400' },
+  { id: 'png', label: 'Map PNG', iconClass: 'text-sky-600 dark:text-sky-400' },
 ];
 
 function FormatIcon({
@@ -245,6 +249,50 @@ export function ExportModal({
     updateFilter({ ...filter, selectedCodes: [] });
   };
 
+  const handleAddTempCondition = () => {
+    const existingIds = new Set(filter.tempConditions.map((c) => c.id));
+    updateFilter({
+      ...filter,
+      tempConditions: [...filter.tempConditions, createTempCondition('gt', '', existingIds)],
+    });
+  };
+
+  const handleUpdateTempCondition = (
+    id: string,
+    patch: Partial<Pick<TempCondition, 'operator' | 'value'>>,
+  ) => {
+    updateFilter({
+      ...filter,
+      tempConditions: filter.tempConditions.map((cond) =>
+        cond.id === id ? { ...cond, ...patch } : cond,
+      ),
+    });
+  };
+
+  const handleRemoveTempCondition = (id: string) => {
+    if (filter.tempConditions.length <= 1) return;
+    updateFilter({
+      ...filter,
+      tempConditions: filter.tempConditions.filter((cond) => cond.id !== id),
+    });
+  };
+
+  const handleClearTempConditions = () => {
+    const first = filter.tempConditions[0];
+    updateFilter({
+      ...filter,
+      tempConditions: [
+        first
+          ? {
+              id: first.id,
+              operator: filter.tempConditions.length > 1 ? 'gt' : first.operator,
+              value: '',
+            }
+          : createTempCondition('gt', ''),
+      ],
+    });
+  };
+
   const handleDownloadCsv = () => {
     if (activeScope === 'state' && detail) {
       const csv = buildStateDetailCsv(detail, unit);
@@ -321,12 +369,21 @@ export function ExportModal({
             : `High-res 1950×1330 map PNG • ${pngFilename}`;
 
   const previewRows = selection.states.slice(0, 15);
-  const customTabCount =
-    activeScope === 'custom'
-      ? selection.states.length
-      : filter.mode === 'states' && filter.selectedCodes.length > 0
-        ? filter.selectedCodes.length
-        : null;
+  const isSelectStates = activeScope === 'custom' && filter.mode === 'states';
+  const isTempConditions = activeScope === 'custom' && filter.mode === 'temperature';
+  const selectStatesCount = isSelectStates
+    ? selection.states.length
+    : filter.selectedCodes.length > 0
+      ? filter.selectedCodes.length
+      : null;
+  const tempConditionsCount = isTempConditions ? selection.states.length : null;
+
+  const handleSelectCustomScope = (mode: CustomFilterMode) => {
+    onScopeChange('custom');
+    if (filter.mode !== mode) {
+      updateFilter({ ...filter, mode });
+    }
+  };
 
   return (
     <div
@@ -341,7 +398,7 @@ export function ExportModal({
         <div className="flex items-center justify-between border-b border-slate-100 px-5 py-3.5 dark:border-slate-800">
           <div>
             <h2 className="text-base font-semibold text-slate-900 dark:text-white">
-              Print &amp; Export Weather Report
+              Export Weather Report
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400">
               Choose scope, optional state or temperature filters, and export format
@@ -379,25 +436,43 @@ export function ExportModal({
               </button>
               <button
                 type="button"
-                onClick={() => onScopeChange('custom')}
-                aria-pressed={activeScope === 'custom'}
+                onClick={() => handleSelectCustomScope('states')}
+                aria-pressed={isSelectStates}
                 className={`flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 transition ${
-                  activeScope === 'custom'
+                  isSelectStates
                     ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-700 dark:text-white'
                     : 'text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200'
                 }`}
               >
-                <SlidersHorizontal size={12} />
-                <span>Custom Subset</span>
-                {customTabCount !== null && (
+                <Check size={12} />
+                <span>Select States</span>
+                {selectStatesCount !== null && (
                   <span
                     className={`rounded-full px-1.5 py-0.5 text-[10px] leading-none font-semibold tabular-nums ${
-                      activeScope === 'custom'
+                      isSelectStates
                         ? 'bg-sky-100 text-sky-700 dark:bg-sky-500/25 dark:text-sky-300'
                         : 'bg-slate-200/80 text-slate-600 dark:bg-slate-700 dark:text-slate-300'
                     }`}
                   >
-                    {customTabCount}
+                    {selectStatesCount}
+                  </span>
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() => handleSelectCustomScope('temperature')}
+                aria-pressed={isTempConditions}
+                className={`flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 transition ${
+                  isTempConditions
+                    ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-700 dark:text-white'
+                    : 'text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200'
+                }`}
+              >
+                <Thermometer size={12} />
+                <span>Temperature Conditions</span>
+                {tempConditionsCount !== null && (
+                  <span className="rounded-full bg-sky-100 px-1.5 py-0.5 text-[10px] leading-none font-semibold text-sky-700 tabular-nums dark:bg-sky-500/25 dark:text-sky-300">
+                    {tempConditionsCount}
                   </span>
                 )}
               </button>
@@ -472,48 +547,9 @@ export function ExportModal({
 
         {/* Scrollable Body: Custom Filter Panel + Preview Area */}
         <div className="min-h-0 flex-1 overflow-y-auto">
-        {/* Custom Subset Filter Panel */}
+        {/* Custom Filter Panel */}
         {activeScope === 'custom' && (
           <div className="space-y-3 border-b border-slate-100 bg-slate-50/70 px-5 py-3 dark:border-slate-800 dark:bg-slate-900/60">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center rounded-xl bg-slate-200/70 p-0.5 text-xs font-medium dark:bg-slate-800">
-                <button
-                  type="button"
-                  onClick={() => updateFilter({ ...filter, mode: 'states' })}
-                  aria-pressed={filter.mode === 'states'}
-                  className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1 transition ${
-                    filter.mode === 'states'
-                      ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-700 dark:text-white'
-                      : 'text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200'
-                  }`}
-                >
-                  <Check size={12} />
-                  <span>Select States</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => updateFilter({ ...filter, mode: 'temperature' })}
-                  aria-pressed={filter.mode === 'temperature'}
-                  className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1 transition ${
-                    filter.mode === 'temperature'
-                      ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-700 dark:text-white'
-                      : 'text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200'
-                  }`}
-                >
-                  <Thermometer size={12} />
-                  <span>Temperature Condition</span>
-                </button>
-              </div>
-
-              <div className="text-[11px] font-medium text-slate-500 tabular-nums dark:text-slate-400">
-                <span className="font-semibold text-slate-800 dark:text-slate-200">
-                  {selection.states.length}
-                </span>{' '}
-                of {allSortedStates.length} states{' '}
-                {filter.mode === 'states' ? 'selected' : 'matched'}
-              </div>
-            </div>
-
             {filter.mode === 'states' ? (
               <div className="space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -591,6 +627,12 @@ export function ExportModal({
                       </button>
                     );
                   })}
+                  <span className="ml-auto text-[11px] font-medium text-slate-500 tabular-nums dark:text-slate-400">
+                    <span className="font-semibold text-slate-800 dark:text-slate-200">
+                      {selection.states.length}
+                    </span>{' '}
+                    of {allSortedStates.length} selected
+                  </span>
                 </div>
 
                 {/* 50-state toggle grid */}
@@ -644,84 +686,157 @@ export function ExportModal({
             ) : (
               /* Temperature Condition Builder */
               <div className="space-y-2.5">
-                <div className="flex flex-wrap items-center gap-2">
-                  <div
-                    role="group"
-                    aria-label="Temperature condition operator"
-                    className="flex items-center rounded-xl bg-slate-200/70 p-0.5 text-xs font-medium dark:bg-slate-800"
-                  >
-                    {TEMP_OPERATORS.map((op) => {
-                      const meta = TEMP_OPERATOR_META[op];
-                      const active = filter.tempOperator === op;
-                      return (
-                        <button
-                          key={op}
-                          type="button"
-                          onClick={() => updateFilter({ ...filter, tempOperator: op })}
-                          aria-pressed={active}
-                          className={`rounded-lg px-2.5 py-1.5 transition ${
-                            active
-                              ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-700 dark:text-white'
-                              : 'text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200'
-                          }`}
-                        >
-                          <span className="mr-1 font-mono font-bold text-sky-600 dark:text-sky-400">
-                            {meta.symbol}
-                          </span>
-                          <span>{meta.label}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-
-                  <div className="relative flex items-center">
-                    <input
-                      type="number"
-                      step="1"
-                      inputMode="numeric"
-                      value={filter.tempValue}
-                      onChange={(e) => updateFilter({ ...filter, tempValue: e.target.value })}
-                      placeholder={unit === 'C' ? 'e.g. 20' : 'e.g. 65'}
-                      aria-label={`Temperature threshold in degrees ${unit}`}
-                      className="w-28 rounded-xl border border-slate-200 bg-white py-1.5 pr-9 pl-3 text-xs font-semibold text-slate-900 tabular-nums placeholder:font-normal placeholder:text-slate-400 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
-                    />
-                    <span className="pointer-events-none absolute right-2.5 text-xs font-semibold text-slate-400">
-                      °{unit}
+                {/* Combinator + Add / Clear Controls */}
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                      Match
+                    </span>
+                    <div
+                      role="group"
+                      aria-label="Temperature condition combinator"
+                      className="flex items-center rounded-xl bg-slate-200/70 p-0.5 text-[11px] font-semibold dark:bg-slate-800"
+                    >
+                      {TEMP_COMBINATORS.map((comb) => {
+                        const active = filter.tempCombinator === comb;
+                        return (
+                          <button
+                            key={comb}
+                            type="button"
+                            onClick={() => updateFilter({ ...filter, tempCombinator: comb })}
+                            aria-pressed={active}
+                            title={
+                              comb === 'or'
+                                ? 'Match any temperature condition (OR)'
+                                : 'Match all temperature conditions (AND)'
+                            }
+                            className={`cursor-pointer rounded-lg px-2.5 py-1 uppercase transition ${
+                              active
+                                ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-700 dark:text-white'
+                                : 'text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200'
+                            }`}
+                          >
+                            {comb.toUpperCase()}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                      {filter.tempCombinator === 'or' ? 'any condition' : 'all conditions'}
                     </span>
                   </div>
 
-                  {filter.tempValue && (
+                  <div className="flex items-center gap-2 text-[11px]">
+                    <span className="font-medium text-slate-500 tabular-nums dark:text-slate-400">
+                      <span className="font-semibold text-slate-800 dark:text-slate-200">
+                        {selection.states.length}
+                      </span>{' '}
+                      of {allSortedStates.length} matched
+                    </span>
                     <button
                       type="button"
-                      onClick={() => updateFilter({ ...filter, tempValue: '' })}
-                      className="rounded-lg px-2 py-1 text-[11px] font-medium text-slate-500 hover:bg-slate-200/70 hover:text-slate-700 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+                      onClick={handleAddTempCondition}
+                      className="flex cursor-pointer items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
                     >
-                      Clear
+                      <Plus size={12} />
+                      <span>Add condition</span>
                     </button>
-                  )}
+                    {(filter.tempConditions.length > 1 ||
+                      filter.tempConditions.some((c) => c.value !== '')) && (
+                      <button
+                        type="button"
+                        onClick={handleClearTempConditions}
+                        className="cursor-pointer rounded-lg px-2 py-1 font-medium text-slate-500 hover:bg-slate-200/70 hover:text-slate-700 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+                      >
+                        Clear
+                      </button>
+                    )}
+                  </div>
                 </div>
 
-                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
-                  <span className="tabular-nums">
-                    {tempRange
-                      ? `Snapshot temperature range: ${tempRange.min}°${unit} – ${tempRange.max}°${unit} (compared against displayed rounded temp)`
-                      : 'Enter a temperature threshold to filter states.'}
-                  </span>
-                  {selection.states.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        updateFilter({
-                          ...filter,
-                          mode: 'states',
-                          selectedCodes: selection.states.map((s) => s.code),
-                        })
-                      }
-                      className="font-medium text-sky-600 hover:underline dark:text-sky-400"
-                    >
-                      Edit {selection.states.length} matched in state list →
-                    </button>
-                  )}
+                {/* Condition Rows */}
+                <div className="space-y-2">
+                  {filter.tempConditions.map((cond, idx) => (
+                    <div key={cond.id} className="space-y-2">
+                      {idx > 0 && (
+                        <div className="flex items-center gap-2">
+                          <div className="h-px flex-1 bg-slate-200/80 dark:bg-slate-800" />
+                          <span className="rounded-md bg-slate-200/70 px-1.5 py-0.5 text-[10px] font-bold tracking-wide text-slate-600 uppercase dark:bg-slate-800 dark:text-sky-400">
+                            {filter.tempCombinator.toUpperCase()}
+                          </span>
+                          <div className="h-px flex-1 bg-slate-200/80 dark:bg-slate-800" />
+                        </div>
+                      )}
+                      <div className="flex flex-wrap items-center gap-2">
+                        <div
+                          role="group"
+                          aria-label={`Temperature condition ${idx + 1} operator`}
+                          className="flex flex-wrap items-center rounded-xl bg-slate-200/70 p-0.5 text-[11px] font-medium dark:bg-slate-800"
+                        >
+                          {TEMP_OPERATORS.map((op) => {
+                            const meta = TEMP_OPERATOR_META[op];
+                            const active = cond.operator === op;
+                            return (
+                              <button
+                                key={op}
+                                type="button"
+                                onClick={() =>
+                                  handleUpdateTempCondition(cond.id, { operator: op })
+                                }
+                                aria-pressed={active}
+                                className={`cursor-pointer rounded-lg px-2 py-1 transition ${
+                                  active
+                                    ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-700 dark:text-white'
+                                    : 'text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200'
+                                }`}
+                              >
+                                <span className="mr-1 font-mono font-bold text-sky-600 dark:text-sky-400">
+                                  {meta.symbol}
+                                </span>
+                                <span>{meta.label}</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+
+                        <div className="relative flex items-center">
+                          <input
+                            type="number"
+                            step="1"
+                            inputMode="numeric"
+                            value={cond.value}
+                            onChange={(e) =>
+                              handleUpdateTempCondition(cond.id, { value: e.target.value })
+                            }
+                            placeholder={unit === 'C' ? 'e.g. 20' : 'e.g. 65'}
+                            aria-label={`Temperature condition ${idx + 1} threshold in degrees ${unit}`}
+                            className="w-28 rounded-xl border border-slate-200 bg-white py-1.5 pr-9 pl-3 text-xs font-semibold text-slate-900 tabular-nums placeholder:font-normal placeholder:text-slate-400 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white"
+                          />
+                          <span className="pointer-events-none absolute right-2.5 text-xs font-semibold text-slate-400">
+                            °{unit}
+                          </span>
+                        </div>
+
+                        {filter.tempConditions.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveTempCondition(cond.id)}
+                            aria-label={`Remove temperature condition ${idx + 1}`}
+                            title="Remove condition"
+                            className="cursor-pointer rounded-lg p-1.5 text-slate-400 hover:bg-slate-200/70 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+                          >
+                            <X size={13} />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="text-[11px] text-slate-500 tabular-nums dark:text-slate-400">
+                  {tempRange
+                    ? `Snapshot temperature range: ${tempRange.min}°${unit} – ${tempRange.max}°${unit} (compared against displayed rounded temp)`
+                    : 'Enter a temperature threshold to filter states.'}
                 </div>
               </div>
             )}
@@ -866,12 +981,15 @@ export function ExportModal({
         </div>
 
         {/* Footer */}
-        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-slate-100 px-5 py-3 dark:border-slate-800">
-          <span className="flex min-w-0 items-center gap-1.5 text-[11px] text-slate-400">
+        <div className="flex shrink-0 items-center justify-between gap-3 border-t border-slate-100 px-5 py-3 dark:border-slate-800">
+          <span
+            title={footerHint}
+            className="flex min-w-0 flex-1 items-center gap-1.5 text-[11px] text-slate-400"
+          >
             <Download size={12} className="shrink-0" />
             <span className={`truncate ${pngError ? 'text-rose-500' : ''}`}>{footerHint}</span>
           </span>
-          <div className="flex items-center gap-2">
+          <div className="ml-auto flex shrink-0 items-center gap-2">
             <button
               type="button"
               onClick={onClose}
@@ -886,9 +1004,7 @@ export function ExportModal({
               className="flex cursor-pointer items-center gap-1.5 rounded-xl bg-slate-900 px-4 py-1.5 text-xs font-semibold text-white hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-45 dark:bg-sky-500 dark:text-slate-950 dark:hover:bg-sky-400"
             >
               <FormatIcon format={format} size={14} />
-              <span>
-                {format === 'png' && pngBusy ? 'Saving PNG...' : activeFormatMeta.actionLabel}
-              </span>
+              <span>{format === 'png' && pngBusy ? 'Saving PNG...' : 'Export'}</span>
             </button>
           </div>
         </div>

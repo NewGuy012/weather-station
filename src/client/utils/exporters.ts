@@ -20,13 +20,25 @@ import { resolveStateSlice } from './scales';
 export type ExportScope = 'national' | 'custom' | 'state';
 export type ExportFormat = 'pdf' | 'csv' | 'json' | 'png';
 export type CustomFilterMode = 'states' | 'temperature';
-export type TempConditionOperator = 'gt' | 'eq' | 'lt';
+export type TempConditionOperator = 'gt' | 'gte' | 'eq' | 'lte' | 'lt';
+export type TempConditionCombinator = 'or' | 'and';
+
+export interface TempCondition {
+  id: string;
+  operator: TempConditionOperator;
+  value: string;
+}
+
+export interface ParsedTempCondition {
+  operator: TempConditionOperator;
+  threshold: number;
+}
 
 export interface ExportFilterConfig {
   mode: CustomFilterMode;
   selectedCodes: string[];
-  tempOperator: TempConditionOperator;
-  tempValue: string;
+  tempCombinator: TempConditionCombinator;
+  tempConditions: TempCondition[];
 }
 
 export interface ResolvedExportSelection {
@@ -43,10 +55,13 @@ export interface ExportFilterMetadata {
   matchedCount: number;
   totalStates: number;
   selectedCodes?: string[];
-  temperatureCondition?: {
-    operator: TempConditionOperator;
-    value: number;
-    unit: TempUnit;
+  temperatureFilter?: {
+    combinator: TempConditionCombinator;
+    conditions: Array<{
+      operator: TempConditionOperator;
+      value: number;
+      unit: TempUnit;
+    }>;
   };
 }
 
@@ -59,11 +74,26 @@ export interface ExportMapPngOptions {
   filename?: string;
 }
 
+let tempConditionSeq = 1;
+
+/** Creates a unique temperature condition row with a non-colliding id. */
+export function createTempCondition(
+  operator: TempConditionOperator = 'gt',
+  value = '',
+  existingIds?: ReadonlySet<string>,
+): TempCondition {
+  let id = `tc-${++tempConditionSeq}`;
+  while (existingIds?.has(id)) {
+    id = `tc-${++tempConditionSeq}`;
+  }
+  return { id, operator, value };
+}
+
 export const DEFAULT_EXPORT_FILTER: ExportFilterConfig = {
   mode: 'states',
   selectedCodes: [],
-  tempOperator: 'gt',
-  tempValue: '',
+  tempCombinator: 'or',
+  tempConditions: [{ id: 'tc-1', operator: 'gt', value: '' }],
 };
 
 export const TEMP_OPERATOR_META: Record<
@@ -71,7 +101,9 @@ export const TEMP_OPERATOR_META: Record<
   { symbol: string; label: string; slug: string }
 > = {
   gt: { symbol: '>', label: 'Greater than', slug: 'gt' },
+  gte: { symbol: '≥', label: 'Greater than or equal to', slug: 'gte' },
   eq: { symbol: '=', label: 'Equal to', slug: 'eq' },
+  lte: { symbol: '≤', label: 'Less than or equal to', slug: 'lte' },
   lt: { symbol: '<', label: 'Less than', slug: 'lt' },
 };
 
@@ -124,6 +156,21 @@ export function convertTempThresholdInput(
   return String(Math.round(converted));
 }
 
+export function convertExportFilterUnit(
+  filter: ExportFilterConfig,
+  fromUnit: TempUnit,
+  toUnit: TempUnit,
+): ExportFilterConfig {
+  if (fromUnit === toUnit) return filter;
+  return {
+    ...filter,
+    tempConditions: filter.tempConditions.map((cond) => ({
+      ...cond,
+      value: convertTempThresholdInput(cond.value, fromUnit, toUnit),
+    })),
+  };
+}
+
 export function matchesTempCondition(
   temperatureF: number,
   unit: TempUnit,
@@ -134,11 +181,41 @@ export function matchesTempCondition(
   switch (operator) {
     case 'gt':
       return displayed > threshold;
+    case 'gte':
+      return displayed >= threshold;
     case 'eq':
       return displayed === threshold;
+    case 'lte':
+      return displayed <= threshold;
     case 'lt':
       return displayed < threshold;
   }
+}
+
+export function getActiveTempConditions(
+  conditions: readonly TempCondition[],
+): ParsedTempCondition[] {
+  const active: ParsedTempCondition[] = [];
+  for (const cond of conditions) {
+    const threshold = parseTempThreshold(cond.value);
+    if (threshold !== null) {
+      active.push({ operator: cond.operator, threshold });
+    }
+  }
+  return active;
+}
+
+export function matchesTempConditions(
+  temperatureF: number,
+  unit: TempUnit,
+  conditions: readonly ParsedTempCondition[],
+  combinator: TempConditionCombinator,
+): boolean {
+  if (conditions.length === 0) return false;
+  if (combinator === 'and') {
+    return conditions.every((c) => matchesTempCondition(temperatureF, unit, c.operator, c.threshold));
+  }
+  return conditions.some((c) => matchesTempCondition(temperatureF, unit, c.operator, c.threshold));
 }
 
 export function getStatesTempRange(
@@ -196,8 +273,8 @@ export function resolveExportSelection(
     };
   }
 
-  const threshold = parseTempThreshold(filter.tempValue);
-  if (threshold === null) {
+  const activeConditions = getActiveTempConditions(filter.tempConditions);
+  if (activeConditions.length === 0) {
     return {
       states: [],
       isFiltered: true,
@@ -207,21 +284,33 @@ export function resolveExportSelection(
     };
   }
 
+  const combinator = filter.tempCombinator;
   const states = allSorted.filter((snap) => {
     const slice = resolveStateSlice(snap, timelineIndex, useTimeline);
-    return matchesTempCondition(slice.temperatureF, unit, filter.tempOperator, threshold);
+    return matchesTempConditions(slice.temperatureF, unit, activeConditions, combinator);
   });
-  const op = TEMP_OPERATOR_META[filter.tempOperator];
-  const thresholdSlug = String(threshold).replace(/^-/, 'neg').replace(/\./g, '_');
+
+  const joinerSymbol = combinator === 'and' ? ' AND ' : ' OR ';
+  const joinerWords = combinator === 'and' ? ' and ' : ' or ';
+  const summaryParts = activeConditions.map(
+    (c) => `${TEMP_OPERATOR_META[c.operator].symbol} ${c.threshold}°${unit}`,
+  );
+  const slugParts = activeConditions.map((c) => {
+    const slug = String(c.threshold).replace(/^-/, 'neg').replace(/\./g, '_');
+    return `${TEMP_OPERATOR_META[c.operator].slug}-${slug}`;
+  });
+  const reasonParts = activeConditions.map(
+    (c) => `${TEMP_OPERATOR_META[c.operator].label.toLowerCase()} ${c.threshold}°${unit}`,
+  );
 
   return {
     states,
     isFiltered: true,
-    filterSummary: `Temp ${op.symbol} ${threshold}°${unit}`,
-    filenameBase: `us-states-temp-${op.slug}-${thresholdSlug}${unit.toLowerCase()}`,
+    filterSummary: `Temp ${summaryParts.join(joinerSymbol)}`,
+    filenameBase: `us-states-temp-${slugParts.join(`-${combinator}-`)}${unit.toLowerCase()}`,
     emptyReason:
       states.length === 0
-        ? `No states have a temperature ${op.label.toLowerCase()} ${threshold}°${unit} for this snapshot.`
+        ? `No states have a temperature ${reasonParts.join(joinerWords)} for this snapshot.`
         : null,
   };
 }
@@ -239,7 +328,7 @@ export function buildFilteredDatasetPayload(
     states[snap.code] = snap;
   }
 
-  const threshold = parseTempThreshold(filter.tempValue);
+  const activeConditions = getActiveTempConditions(filter.tempConditions);
   const exportFilter: ExportFilterMetadata = {
     mode: filter.mode,
     summary: selection.filterSummary,
@@ -247,12 +336,15 @@ export function buildFilteredDatasetPayload(
     totalStates: Object.keys(dataset.states).length,
     ...(filter.mode === 'states'
       ? { selectedCodes: selection.states.map((s) => s.code) }
-      : threshold !== null
+      : activeConditions.length > 0
         ? {
-            temperatureCondition: {
-              operator: filter.tempOperator,
-              value: threshold,
-              unit,
+            temperatureFilter: {
+              combinator: filter.tempCombinator,
+              conditions: activeConditions.map((c) => ({
+                operator: c.operator,
+                value: c.threshold,
+                unit,
+              })),
             },
           }
         : {}),

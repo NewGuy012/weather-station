@@ -8,9 +8,13 @@ import {
   type ExportFilterConfig,
   buildFilteredDatasetPayload,
   buildStatesCsv,
+  convertExportFilterUnit,
   convertTempThresholdInput,
+  createTempCondition,
+  getActiveTempConditions,
   getStatesTempRange,
   matchesTempCondition,
+  matchesTempConditions,
   parseTempThreshold,
   resolveExportSelection,
 } from '../src/client/utils/exporters';
@@ -70,18 +74,67 @@ describe('Export Filtering & Unit Helpers', () => {
     // 61.8°F displays as 62°F
     expect(matchesTempCondition(61.8, 'F', 'eq', 62)).toBe(true);
     expect(matchesTempCondition(61.8, 'F', 'gt', 62)).toBe(false);
+    expect(matchesTempCondition(61.8, 'F', 'gte', 62)).toBe(true);
+    expect(matchesTempCondition(61.8, 'F', 'gte', 63)).toBe(false);
     expect(matchesTempCondition(61.8, 'F', 'lt', 62)).toBe(false);
+    expect(matchesTempCondition(61.8, 'F', 'lte', 62)).toBe(true);
+    expect(matchesTempCondition(61.8, 'F', 'lte', 61)).toBe(false);
     expect(matchesTempCondition(61.8, 'F', 'gt', 61)).toBe(true);
     expect(matchesTempCondition(61.8, 'F', 'lt', 63)).toBe(true);
 
     // 68°F displays as 20°C
     expect(matchesTempCondition(68, 'C', 'eq', 20)).toBe(true);
     expect(matchesTempCondition(68, 'C', 'gt', 19)).toBe(true);
+    expect(matchesTempCondition(68, 'C', 'gte', 20)).toBe(true);
     expect(matchesTempCondition(68, 'C', 'lt', 21)).toBe(true);
+    expect(matchesTempCondition(68, 'C', 'lte', 20)).toBe(true);
 
     // Sub-zero temperatures
     expect(matchesTempCondition(-4.6, 'F', 'eq', -5)).toBe(true);
     expect(matchesTempCondition(-4.6, 'F', 'lt', -4)).toBe(true);
+
+    // Default combinator is OR and unit conversion applies across all conditions
+    expect(DEFAULT_EXPORT_FILTER.tempCombinator).toBe('or');
+    const converted = convertExportFilterUnit(
+      {
+        mode: 'temperature',
+        selectedCodes: [],
+        tempCombinator: 'and',
+        tempConditions: [
+          { id: 'c1', operator: 'gt', value: '32' },
+          { id: 'c2', operator: 'lt', value: '68' },
+          { id: 'c3', operator: 'eq', value: '' },
+        ],
+      },
+      'F',
+      'C',
+    );
+    expect(converted.tempCombinator).toBe('and');
+    expect(converted.tempConditions.map((c) => c.value)).toEqual(['0', '20', '']);
+
+    // Multi-condition boolean combinators (OR vs AND) & blank-row skipping
+    const active = getActiveTempConditions([
+      { id: '1', operator: 'gt', value: '70' },
+      { id: '2', operator: 'lt', value: '40' },
+      { id: '3', operator: 'eq', value: '   ' },
+    ]);
+    expect(active).toEqual([
+      { operator: 'gt', threshold: 70 },
+      { operator: 'lt', threshold: 40 },
+    ]);
+    expect(matchesTempConditions(75, 'F', active, 'or')).toBe(true);
+    expect(matchesTempConditions(35, 'F', active, 'or')).toBe(true);
+    expect(matchesTempConditions(55, 'F', active, 'or')).toBe(false);
+    expect(matchesTempConditions(75, 'F', active, 'and')).toBe(false);
+
+    const rangeConds = getActiveTempConditions([
+      { id: '1', operator: 'gt', value: '50' },
+      { id: '2', operator: 'lt', value: '70' },
+    ]);
+    expect(matchesTempConditions(60, 'F', rangeConds, 'and')).toBe(true);
+    expect(matchesTempConditions(45, 'F', rangeConds, 'and')).toBe(false);
+    expect(matchesTempConditions(75, 'F', rangeConds, 'and')).toBe(false);
+    expect(matchesTempConditions(60, 'F', [], 'or')).toBe(false);
   });
 
   test('computes temperature range and resolves national, state-toggle, and temperature selections', () => {
@@ -142,7 +195,11 @@ describe('Export Filtering & Unit Helpers', () => {
     const blankTemp = resolveExportSelection(
       dataset,
       'custom',
-      { ...DEFAULT_EXPORT_FILTER, mode: 'temperature', tempOperator: 'gt', tempValue: '   ' },
+      {
+        ...DEFAULT_EXPORT_FILTER,
+        mode: 'temperature',
+        tempConditions: [createTempCondition('gt', '   ')],
+      },
       'C',
       30,
       true,
@@ -155,7 +212,11 @@ describe('Export Filtering & Unit Helpers', () => {
     const gtSel = resolveExportSelection(
       dataset,
       'custom',
-      { ...DEFAULT_EXPORT_FILTER, mode: 'temperature', tempOperator: 'gt', tempValue: String(pivotF) },
+      {
+        ...DEFAULT_EXPORT_FILTER,
+        mode: 'temperature',
+        tempConditions: [createTempCondition('gt', String(pivotF))],
+      },
       'F',
       30,
       true,
@@ -163,7 +224,11 @@ describe('Export Filtering & Unit Helpers', () => {
     const eqSel = resolveExportSelection(
       dataset,
       'custom',
-      { ...DEFAULT_EXPORT_FILTER, mode: 'temperature', tempOperator: 'eq', tempValue: String(pivotF) },
+      {
+        ...DEFAULT_EXPORT_FILTER,
+        mode: 'temperature',
+        tempConditions: [createTempCondition('eq', String(pivotF))],
+      },
       'F',
       30,
       true,
@@ -171,7 +236,11 @@ describe('Export Filtering & Unit Helpers', () => {
     const ltSel = resolveExportSelection(
       dataset,
       'custom',
-      { ...DEFAULT_EXPORT_FILTER, mode: 'temperature', tempOperator: 'lt', tempValue: String(pivotF) },
+      {
+        ...DEFAULT_EXPORT_FILTER,
+        mode: 'temperature',
+        tempConditions: [createTempCondition('lt', String(pivotF))],
+      },
       'F',
       30,
       true,
@@ -191,11 +260,106 @@ describe('Export Filtering & Unit Helpers', () => {
     expect(eqSel.filterSummary).toBe(`Temp = ${pivotF}°F`);
     expect(ltSel.filterSummary).toBe(`Temp < ${pivotF}°F`);
 
+    // Multi-condition OR combines disjoint gt + lt sets
+    const orSel = resolveExportSelection(
+      dataset,
+      'custom',
+      {
+        ...DEFAULT_EXPORT_FILTER,
+        mode: 'temperature',
+        tempCombinator: 'or',
+        tempConditions: [
+          createTempCondition('gt', String(pivotF)),
+          createTempCondition('lt', String(pivotF)),
+        ],
+      },
+      'F',
+      30,
+      true,
+    );
+    expect(orSel.states).toHaveLength(gtSel.states.length + ltSel.states.length);
+    expect(orSel.filterSummary).toBe(`Temp > ${pivotF}°F OR < ${pivotF}°F`);
+    expect(orSel.filenameBase).toBe(`us-states-temp-gt-${pivotF}-or-lt-${pivotF}f`);
+
+    // Multi-condition AND filters an inclusive closed interval using gte & lte
+    const lowBound = rangeF!.min;
+    const highBound = rangeF!.max;
+    const inclusiveRangeSel = resolveExportSelection(
+      dataset,
+      'custom',
+      {
+        ...DEFAULT_EXPORT_FILTER,
+        mode: 'temperature',
+        tempCombinator: 'and',
+        tempConditions: [
+          createTempCondition('gte', String(lowBound)),
+          createTempCondition('lte', String(highBound)),
+        ],
+      },
+      'F',
+      30,
+      true,
+    );
+    expect(inclusiveRangeSel.states).toHaveLength(50);
+    expect(inclusiveRangeSel.filterSummary).toBe(`Temp ≥ ${lowBound}°F AND ≤ ${highBound}°F`);
+    expect(inclusiveRangeSel.filenameBase).toBe(`us-states-temp-gte-${lowBound}-and-lte-${highBound}f`);
+
+    // Multi-condition AND filters a strict open interval
+    const andRangeSel = resolveExportSelection(
+      dataset,
+      'custom',
+      {
+        ...DEFAULT_EXPORT_FILTER,
+        mode: 'temperature',
+        tempCombinator: 'and',
+        tempConditions: [
+          createTempCondition('gt', String(lowBound)),
+          createTempCondition('lt', String(highBound)),
+        ],
+      },
+      'F',
+      30,
+      true,
+    );
+    expect(andRangeSel.states.length).toBeGreaterThan(0);
+    expect(andRangeSel.states.length).toBeLessThan(50);
+    for (const s of andRangeSel.states) {
+      const t = convertTemp(resolveStateSlice(s, 30, true).temperatureF, 'F');
+      expect(t).toBeGreaterThan(lowBound);
+      expect(t).toBeLessThan(highBound);
+    }
+    expect(andRangeSel.filterSummary).toBe(`Temp > ${lowBound}°F AND < ${highBound}°F`);
+    expect(andRangeSel.filenameBase).toBe(`us-states-temp-gt-${lowBound}-and-lt-${highBound}f`);
+
+    // Contradictory AND conditions produce zero matches with descriptive emptyReason
+    const impossibleAndSel = resolveExportSelection(
+      dataset,
+      'custom',
+      {
+        ...DEFAULT_EXPORT_FILTER,
+        mode: 'temperature',
+        tempCombinator: 'and',
+        tempConditions: [
+          createTempCondition('gt', '80'),
+          createTempCondition('lt', '40'),
+        ],
+      },
+      'F',
+      30,
+      true,
+    );
+    expect(impossibleAndSel.states).toHaveLength(0);
+    expect(impossibleAndSel.emptyReason).toContain('greater than 80°F and less than 40°F');
+
     // Zero-match extreme & negative slug formatting
     const noMatch = resolveExportSelection(
       dataset,
       'custom',
-      { ...DEFAULT_EXPORT_FILTER, mode: 'temperature', tempOperator: 'lt', tempValue: '-99' },
+      {
+        ...DEFAULT_EXPORT_FILTER,
+        mode: 'temperature',
+        tempConditions: [createTempCondition('lt', '-99')],
+      },
       'F',
       0,
       false,
@@ -209,8 +373,8 @@ describe('Export Filtering & Unit Helpers', () => {
     const filter: ExportFilterConfig = {
       mode: 'states',
       selectedCodes: ['CA', 'WA'],
-      tempOperator: 'gt',
-      tempValue: '',
+      tempCombinator: 'or',
+      tempConditions: [createTempCondition('gt', '')],
     };
     const selection = resolveExportSelection(dataset, 'custom', filter, 'F', 30, true);
 
@@ -235,22 +399,27 @@ describe('Export Filtering & Unit Helpers', () => {
     const tempFilter: ExportFilterConfig = {
       mode: 'temperature',
       selectedCodes: [],
-      tempOperator: 'gt',
-      tempValue: '65',
+      tempCombinator: 'and',
+      tempConditions: [
+        createTempCondition('gt', '50'),
+        createTempCondition('lt', '75'),
+      ],
     };
     const tempSel = resolveExportSelection(dataset, 'custom', tempFilter, 'F', 30, true);
     const tempPayload = buildFilteredDatasetPayload(dataset, tempSel, tempFilter, 'F');
     expect(Object.keys(tempPayload.states)).toHaveLength(tempSel.states.length);
-    expect(tempPayload.exportFilter?.temperatureCondition).toEqual({
-      operator: 'gt',
-      value: 65,
-      unit: 'F',
+    expect(tempPayload.exportFilter?.temperatureFilter).toEqual({
+      combinator: 'and',
+      conditions: [
+        { operator: 'gt', value: 50, unit: 'F' },
+        { operator: 'lt', value: 75, unit: 'F' },
+      ],
     });
   });
 });
 
 describe('ExportModal & PrintSheet UI Smoke Tests', () => {
-  test('renders format radio group and updates unified primary export action', () => {
+  test('renders format radio group and unified "Export" primary action', () => {
     const pdfHtml = renderToStaticMarkup(createElement(ExportModal, baseModalProps({ format: 'pdf' })));
     expect(pdfHtml).toContain('role="radiogroup"');
     expect(pdfHtml).toContain('name="export-format"');
@@ -258,24 +427,34 @@ describe('ExportModal & PrintSheet UI Smoke Tests', () => {
     expect(pdfHtml).toContain('value="csv"');
     expect(pdfHtml).toContain('value="json"');
     expect(pdfHtml).toContain('value="png"');
-    expect(pdfHtml).toContain('Print / Save as PDF');
+    expect(pdfHtml).toContain('Export Weather Report');
+    expect(pdfHtml).not.toContain('Print &amp; Export Weather Report');
+    expect(pdfHtml).not.toContain('Print / Save as PDF');
+    expect(pdfHtml).not.toContain('Custom Subset');
+    expect(pdfHtml).toContain('All 50 States');
+    expect(pdfHtml).toContain('Select States');
+    expect(pdfHtml).toContain('Temperature Conditions');
+    expect(pdfHtml).toMatch(/>Export<\/span><\/button>/);
     expect(pdfHtml).toContain('Ink-friendly white paper layout enabled for print');
 
     const csvHtml = renderToStaticMarkup(createElement(ExportModal, baseModalProps({ format: 'csv' })));
-    expect(csvHtml).toContain('Export CSV');
+    expect(csvHtml).not.toContain('Export CSV');
+    expect(csvHtml).toMatch(/>Export<\/span><\/button>/);
     expect(csvHtml).toContain('us-50-states-weather.csv');
 
     const jsonHtml = renderToStaticMarkup(createElement(ExportModal, baseModalProps({ format: 'json' })));
-    expect(jsonHtml).toContain('Export JSON');
+    expect(jsonHtml).not.toContain('Export JSON');
+    expect(jsonHtml).toMatch(/>Export<\/span><\/button>/);
     expect(jsonHtml).toContain('us-50-states-weather.json');
 
     const pngHtml = renderToStaticMarkup(createElement(ExportModal, baseModalProps({ format: 'png' })));
-    expect(pngHtml).toContain('Export Map PNG');
+    expect(pngHtml).not.toContain('Export Map PNG');
+    expect(pngHtml).toMatch(/>Export<\/span><\/button>/);
     expect(pngHtml).toContain('1950 × 1330 px');
     expect(pngHtml).toContain('us-weather-station.png');
   });
 
-  test('renders 50-state toggles, temperature conditions, empty guards, and filtered PrintSheet', () => {
+  test('renders 50-state toggles, multi-condition temperature builder, empty guards, and filtered PrintSheet', () => {
     // Empty custom state selection disables primary export button
     const emptyCustomHtml = renderToStaticMarkup(
       createElement(
@@ -290,15 +469,20 @@ describe('ExportModal & PrintSheet UI Smoke Tests', () => {
     expect(emptyCustomHtml.match(/role="switch"/g)).toHaveLength(50);
     expect(emptyCustomHtml).toContain('Northeast');
     expect(emptyCustomHtml).toContain('Select one or more states above');
-    expect(emptyCustomHtml).toMatch(/disabled=""[^>]*>.*Export CSV/);
+    expect(emptyCustomHtml).toMatch(/aria-pressed="true"[^>]*>(?:(?!<\/button>).)*Select States/);
+    expect(emptyCustomHtml).toMatch(/aria-pressed="false"[^>]*>(?:(?!<\/button>).)*Temperature Conditions/);
+    expect(emptyCustomHtml).toMatch(/disabled=""[^>]*>.*Export<\/span><\/button>/);
 
-    // Custom temperature filter with matches
+    // Custom temperature filter defaults to OR and supports multiple conditions
     const pivotF = convertTemp(resolveStateSlice(dataset.states.CA!, 30, true).temperatureF, 'F');
     const tempFilter: ExportFilterConfig = {
       mode: 'temperature',
       selectedCodes: [],
-      tempOperator: 'eq',
-      tempValue: String(pivotF),
+      tempCombinator: 'or',
+      tempConditions: [
+        createTempCondition('eq', String(pivotF)),
+        createTempCondition('gt', '999'),
+      ],
     };
     const tempModalHtml = renderToStaticMarkup(
       createElement(
@@ -310,12 +494,38 @@ describe('ExportModal & PrintSheet UI Smoke Tests', () => {
         }),
       ),
     );
+    expect(tempModalHtml).toContain('aria-label="Temperature condition combinator"');
+    expect(tempModalHtml).toMatch(/aria-pressed="true"[^>]*>(?:(?!<\/button>).)*Temperature Conditions/);
+    expect(tempModalHtml).toMatch(/aria-pressed="false"[^>]*>(?:(?!<\/button>).)*Select States/);
+    expect(tempModalHtml).toContain('aria-pressed="true" title="Match any temperature condition (OR)"');
+    expect(tempModalHtml).toContain('aria-pressed="false" title="Match all temperature conditions (AND)"');
+    expect(tempModalHtml).toContain('any condition');
+    expect(tempModalHtml).toContain('Add condition');
+    expect(tempModalHtml).toContain('aria-label="Remove temperature condition 1"');
+    expect(tempModalHtml).toContain('aria-label="Remove temperature condition 2"');
     expect(tempModalHtml).toContain('Greater than');
+    expect(tempModalHtml).toContain('Greater than or equal to');
     expect(tempModalHtml).toContain('Equal to');
+    expect(tempModalHtml).toContain('Less than or equal to');
     expect(tempModalHtml).toContain('Less than');
-    expect(tempModalHtml).toContain(`Temp = ${pivotF}°F`);
+    expect(tempModalHtml).toContain(`Temp = ${pivotF}°F OR &gt; 999°F`);
     expect(tempModalHtml).toContain('California (CA)');
-    expect(tempModalHtml).toContain('matched in state list');
+    expect(tempModalHtml).not.toContain('matched in state list');
+
+    // AND combinator displays active AND state
+    const andModalHtml = renderToStaticMarkup(
+      createElement(
+        ExportModal,
+        baseModalProps({
+          scope: 'custom',
+          format: 'pdf',
+          filter: { ...tempFilter, tempCombinator: 'and' },
+        }),
+      ),
+    );
+    expect(andModalHtml).toContain('aria-pressed="true" title="Match all temperature conditions (AND)"');
+    expect(andModalHtml).toContain('all conditions');
+    expect(andModalHtml).toContain(`No states have a temperature equal to ${pivotF}°F and greater than 999°F`);
 
     // PNG format with custom subset highlights selected states
     const pngCustomHtml = renderToStaticMarkup(
@@ -331,6 +541,8 @@ describe('ExportModal & PrintSheet UI Smoke Tests', () => {
     expect(pngCustomHtml).toContain('Highlighting 3 of 50 states');
     expect(pngCustomHtml).toContain('CA, OR, WA');
     expect(pngCustomHtml).toContain('us-states-selected-3.png');
+    expect(pngCustomHtml).toContain('flex min-w-0 flex-1 items-center');
+    expect(pngCustomHtml).toContain('ml-auto flex shrink-0 items-center gap-2');
 
     // PrintSheet renders filtered report header and exact subset rows
     const customPrintHtml = renderToStaticMarkup(
@@ -354,7 +566,15 @@ describe('ExportModal & PrintSheet UI Smoke Tests', () => {
     const emptyPrintHtml = renderToStaticMarkup(
       createElement(PrintSheet, {
         scope: 'custom',
-        filter: { ...DEFAULT_EXPORT_FILTER, mode: 'temperature', tempOperator: 'gt', tempValue: '200' },
+        filter: {
+          ...DEFAULT_EXPORT_FILTER,
+          mode: 'temperature',
+          tempCombinator: 'and',
+          tempConditions: [
+            createTempCondition('gt', '200'),
+            createTempCondition('lt', '100'),
+          ],
+        },
         dataset,
         detail: null,
         unit: 'F',
@@ -362,6 +582,6 @@ describe('ExportModal & PrintSheet UI Smoke Tests', () => {
         useTimeline: true,
       }),
     );
-    expect(emptyPrintHtml).toContain('No states have a temperature greater than 200°F');
+    expect(emptyPrintHtml).toContain('No states have a temperature greater than 200°F and less than 100°F');
   });
 });

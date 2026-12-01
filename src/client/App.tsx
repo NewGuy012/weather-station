@@ -25,7 +25,7 @@ import {
   type ExportFilterConfig,
   type ExportFormat,
   type ExportScope,
-  convertTempThresholdInput,
+  convertExportFilterUnit,
 } from './utils/exporters';
 import { isEditableTarget } from './utils/mapViewport';
 import { COLORMAP_BY_ID, getNextColormapId } from './utils/scales';
@@ -501,10 +501,7 @@ export function App() {
     (nextUnit: TempUnit) => {
       if (nextUnit === unit) return;
       setUnit(nextUnit);
-      setExportFilter((prev) => ({
-        ...prev,
-        tempValue: convertTempThresholdInput(prev.tempValue, unit, nextUnit),
-      }));
+      setExportFilter((prev) => convertExportFilterUnit(prev, unit, nextUnit));
     },
     [unit],
   );

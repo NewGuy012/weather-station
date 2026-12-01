@@ -120,6 +120,7 @@ export const Pause = icon([
   'M7 4h2a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1Z',
 ]);
 export const Play = icon(['M6 3L20 12L6 21Z']);
+export const Plus = icon(['M5 12h14', 'M12 5v14']);
 export const Printer = icon([
   'M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2',
   'M6 9V3a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v6',
