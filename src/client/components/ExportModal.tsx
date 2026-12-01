@@ -369,7 +369,7 @@ export function ExportModal({
                 type="button"
                 onClick={() => onScopeChange('national')}
                 aria-pressed={activeScope === 'national'}
-                className={`rounded-lg px-3 py-1.5 transition ${
+                className={`cursor-pointer rounded-lg px-3 py-1.5 transition ${
                   activeScope === 'national'
                     ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-700 dark:text-white'
                     : 'text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200'
@@ -381,7 +381,7 @@ export function ExportModal({
                 type="button"
                 onClick={() => onScopeChange('custom')}
                 aria-pressed={activeScope === 'custom'}
-                className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 transition ${
+                className={`flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 transition ${
                   activeScope === 'custom'
                     ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-700 dark:text-white'
                     : 'text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200'
@@ -391,7 +391,7 @@ export function ExportModal({
                 <span>Custom Subset</span>
                 {customTabCount !== null && (
                   <span
-                    className={`rounded-full px-1.5 py-0.25 text-[10px] font-semibold tabular-nums ${
+                    className={`rounded-full px-1.5 py-0.5 text-[10px] leading-none font-semibold tabular-nums ${
                       activeScope === 'custom'
                         ? 'bg-sky-100 text-sky-700 dark:bg-sky-500/25 dark:text-sky-300'
                         : 'bg-slate-200/80 text-slate-600 dark:bg-slate-700 dark:text-slate-300'
@@ -406,7 +406,7 @@ export function ExportModal({
                 disabled={!detail}
                 onClick={() => onScopeChange('state')}
                 aria-pressed={activeScope === 'state'}
-                className={`rounded-lg px-3 py-1.5 transition disabled:opacity-40 ${
+                className={`cursor-pointer rounded-lg px-3 py-1.5 transition disabled:cursor-not-allowed disabled:opacity-40 ${
                   activeScope === 'state'
                     ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-700 dark:text-white'
                     : 'text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200'
@@ -470,6 +470,8 @@ export function ExportModal({
           </div>
         </div>
 
+        {/* Scrollable Body: Custom Filter Panel + Preview Area */}
+        <div className="min-h-0 flex-1 overflow-y-auto">
         {/* Custom Subset Filter Panel */}
         {activeScope === 'custom' && (
           <div className="space-y-3 border-b border-slate-100 bg-slate-50/70 px-5 py-3 dark:border-slate-800 dark:bg-slate-900/60">
@@ -727,7 +729,7 @@ export function ExportModal({
         )}
 
         {/* Preview Area */}
-        <div className="flex-1 overflow-y-auto bg-slate-50/70 p-5 dark:bg-slate-950/50">
+        <div className="bg-slate-50/70 p-5 dark:bg-slate-950/50">
           <div className="rounded-xl border border-slate-200 bg-white p-4 text-slate-900 shadow-xs">
             <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-slate-200 pb-2">
               <div className="flex flex-wrap items-center gap-2">
@@ -861,9 +863,10 @@ export function ExportModal({
             )}
           </div>
         </div>
+        </div>
 
         {/* Footer */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 px-5 py-3 dark:border-slate-800">
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-slate-100 px-5 py-3 dark:border-slate-800">
           <span className="flex min-w-0 items-center gap-1.5 text-[11px] text-slate-400">
             <Download size={12} className="shrink-0" />
             <span className={`truncate ${pngError ? 'text-rose-500' : ''}`}>{footerHint}</span>
@@ -872,7 +875,7 @@ export function ExportModal({
             <button
               type="button"
               onClick={onClose}
-              className="rounded-xl px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
+              className="cursor-pointer rounded-xl px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
             >
               Close
             </button>
@@ -880,7 +883,7 @@ export function ExportModal({
               type="button"
               disabled={primaryDisabled}
               onClick={handlePrimaryExport}
-              className="flex items-center gap-1.5 rounded-xl bg-slate-900 px-4 py-1.5 text-xs font-semibold text-white hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-45 dark:bg-sky-500 dark:text-slate-950 dark:hover:bg-sky-400"
+              className="flex cursor-pointer items-center gap-1.5 rounded-xl bg-slate-900 px-4 py-1.5 text-xs font-semibold text-white hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-45 dark:bg-sky-500 dark:text-slate-950 dark:hover:bg-sky-400"
             >
               <FormatIcon format={format} size={14} />
               <span>
