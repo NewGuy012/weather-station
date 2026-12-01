@@ -89,17 +89,12 @@ export interface ExportContext {
 
 let tempConditionSeq = 1;
 
-/** Creates a unique temperature condition row with a non-colliding id. */
+/** Creates a unique temperature condition row. */
 export function createTempCondition(
   operator: TempConditionOperator = 'gt',
   value = '',
-  existingIds?: ReadonlySet<string>,
 ): TempCondition {
-  let id = `tc-${++tempConditionSeq}`;
-  while (existingIds?.has(id)) {
-    id = `tc-${++tempConditionSeq}`;
-  }
-  return { id, operator, value };
+  return { id: `tc-${++tempConditionSeq}`, operator, value };
 }
 
 export const DEFAULT_EXPORT_FILTER: ExportFilterConfig = {
