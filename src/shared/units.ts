@@ -14,6 +14,10 @@ export function fToC(tempF: number): number {
   return ((tempF - 32) * 5) / 9;
 }
 
+export function cToF(tempC: number): number {
+  return (tempC * 9) / 5 + 32;
+}
+
 export function convertTemp(tempF: number, unit: TempUnit): number {
   return Math.round(unit === 'C' ? fToC(tempF) : tempF);
 }

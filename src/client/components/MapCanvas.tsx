@@ -640,6 +640,7 @@ export function MapCanvas({
               return (
                 <path
                   key={item.meta.code}
+                  data-state-code={item.meta.code}
                   d={item.pathD}
                   fill={fill}
                   fillOpacity={detailedStateMode && selectedCode && !isSelected ? 0.35 : 1}
@@ -719,7 +720,11 @@ export function MapCanvas({
             const [lx, ly] = item.labelPoint;
 
             return (
-              <g key={`label-${item.meta.code}`} opacity={isDryPrecip ? 0.45 : 1}>
+              <g
+                key={`label-${item.meta.code}`}
+                data-state-code={item.meta.code}
+                opacity={isDryPrecip ? 0.45 : 1}
+              >
                 {item.meta.labelOffset && (
                   <line
                     x1={cx}
