@@ -229,11 +229,9 @@ describe('Weather FX & App Smoke Tests', () => {
       appHtml.indexOf('aria-label="Historical mode"'),
     );
     expect(appHtml.indexOf('Find state or city...')).toBeLessThan(
-      appHtml.indexOf('aria-label="Reset map view"'),
-    );
-    expect(appHtml.indexOf('aria-label="Reset map view"')).toBeLessThan(
       appHtml.indexOf('aria-label="Settings"'),
     );
+    expect(appHtml).not.toContain('aria-label="Reset map view"');
     expect(appHtml).not.toContain('aria-label="Refresh live weather data"');
   });
 });

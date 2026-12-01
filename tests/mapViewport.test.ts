@@ -335,17 +335,42 @@ describe('Colormaps, Time, Exporters & UI Smoke Tests', () => {
       }),
     );
     expect(topBarUtcHtml).toContain('Dec 1, 14:00 UTC');
-    expect(topBarUtcHtml).toContain('Reset View');
-    expect(topBarUtcHtml).toMatch(/disabled=""[^>]*aria-label="Reset map view"/);
+    expect(topBarUtcHtml).toContain('md:min-w-0 md:flex-1 md:basis-0');
+    expect(topBarUtcHtml).toContain('md:order-3 md:flex md:flex-1 md:basis-0 md:items-center md:justify-end');
+    expect(topBarUtcHtml).not.toContain('Reset View');
+    expect(topBarUtcHtml).not.toContain('aria-label="Reset map view"');
+
+    const topBarNoResetHandlerHtml = renderToStaticMarkup(
+      createElement(TopBar, {
+        ...BASE_TOPBAR_PROPS,
+        canResetView: true,
+        onResetView: undefined,
+      }),
+    );
+    expect(topBarNoResetHandlerHtml).not.toContain('Reset View');
+    expect(topBarNoResetHandlerHtml).not.toContain('aria-label="Reset map view"');
 
     const topBarSettingsHtml = renderToStaticMarkup(
       createElement(TopBar, {
         ...BASE_TOPBAR_PROPS,
+        liveTimestamp: '2026-12-01T14:00:00Z',
+        timeZoneMode: 'utc',
         canResetView: true,
         initialSettingsOpen: true,
       }),
     );
+    expect(topBarSettingsHtml).toContain('Reset View');
+    expect(topBarSettingsHtml).toContain('aria-label="Reset map view"');
     expect(topBarSettingsHtml).not.toMatch(/disabled=""[^>]*aria-label="Reset map view"/);
+    expect(topBarSettingsHtml.indexOf('Dec 1, 14:00 UTC')).toBeLessThan(
+      topBarSettingsHtml.indexOf('aria-label="Reset map view"'),
+    );
+    expect(topBarSettingsHtml.indexOf('aria-label="Reset map view"')).toBeLessThan(
+      topBarSettingsHtml.indexOf('Find state or city...'),
+    );
+    expect(topBarSettingsHtml.indexOf('Find state or city...')).toBeLessThan(
+      topBarSettingsHtml.indexOf('aria-label="Settings"'),
+    );
     expect(topBarSettingsHtml).toContain('Refresh Live Data');
 
     const toolbarHtml = renderToStaticMarkup(

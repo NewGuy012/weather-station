@@ -243,8 +243,8 @@ export function TopBar({
 
   return (
     <header className="no-print pointer-events-none fixed inset-x-0 top-3 z-[45] flex justify-center px-3">
-      <div className="pointer-events-auto flex w-full max-w-[86.25rem] flex-wrap items-center justify-between gap-x-1.5 gap-y-1.5 rounded-2xl border border-slate-200/80 bg-white/85 px-2.5 py-2 shadow-sm backdrop-blur-md lg:gap-x-2 lg:px-3 dark:border-slate-700/60 dark:bg-slate-900/85">
-        <div className="order-1 flex shrink-0 items-center gap-2">
+      <div className="pointer-events-auto flex w-full max-w-[86.25rem] flex-wrap items-center justify-between gap-x-1.5 rounded-2xl border border-slate-200/80 bg-white/85 px-2.5 py-2 shadow-sm backdrop-blur-md md:flex-nowrap lg:gap-x-2 lg:px-3 dark:border-slate-700/60 dark:bg-slate-900/85">
+        <div className="order-1 flex shrink-0 items-center gap-2 md:min-w-0 md:flex-1 md:basis-0 md:shrink">
           <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-slate-900 text-white dark:bg-sky-500 dark:text-slate-950">
             <Compass size={17} />
           </div>
@@ -270,9 +270,8 @@ export function TopBar({
           </div>
         </div>
 
-        <div className="order-3 flex w-full min-w-0 items-center justify-between gap-1.5 md:contents">
-          <div className="flex min-w-0 shrink-0 items-center gap-1.5 md:order-2 md:mx-auto lg:gap-2">
-            <div className="flex shrink-0 items-center rounded-xl bg-slate-100 p-0.5 dark:bg-slate-800">
+        <div className="order-4 mt-1.5 flex min-w-0 shrink-0 items-center gap-1.5 md:order-2 md:mt-0 lg:gap-2">
+          <div className="flex shrink-0 items-center rounded-xl bg-slate-100 p-0.5 dark:bg-slate-800">
             <button
               type="button"
               onClick={() => onModeChange('live')}
@@ -404,9 +403,28 @@ export function TopBar({
               )}
             </div>
           )}
-          </div>
 
-          <div ref={searchRef} className="relative min-w-0 flex-1 md:order-3 md:flex-initial md:shrink">
+          {canResetView && onResetView && (
+            <button
+              type="button"
+              onClick={() => {
+                setDateMenuOpen(false);
+                setSearchOpen(false);
+                setSettingsOpen(false);
+                onResetView();
+              }}
+              aria-label="Reset map view"
+              title="Reset map zoom and pan (0)"
+              className="flex shrink-0 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium whitespace-nowrap text-sky-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-sky-300 dark:hover:bg-slate-700"
+            >
+              <RotateCcw size={13} className="shrink-0" />
+              <span className="hidden sm:inline">Reset View</span>
+            </button>
+          )}
+        </div>
+
+        <div className="contents md:order-3 md:flex md:flex-1 md:basis-0 md:items-center md:justify-end md:gap-1.5 lg:gap-2">
+          <div ref={searchRef} className="relative order-5 mt-1.5 min-w-14 flex-1 md:order-none md:mt-0 md:min-w-0 md:flex-initial md:shrink">
             <div className="flex min-w-0 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2 py-1.5 text-xs lg:px-2.5 dark:border-slate-700 dark:bg-slate-800/80">
               <Search size={13} className="shrink-0 text-slate-400" />
               <input
@@ -455,35 +473,8 @@ export function TopBar({
               </div>
             )}
           </div>
-        </div>
 
-        <div className="order-2 flex shrink-0 flex-nowrap items-center gap-1.5 md:order-4">
-          <button
-            type="button"
-            onClick={() => {
-              setDateMenuOpen(false);
-              setSearchOpen(false);
-              setSettingsOpen(false);
-              onResetView?.();
-            }}
-            disabled={!canResetView || !onResetView}
-            aria-label="Reset map view"
-            title={
-              canResetView
-                ? 'Reset map zoom and pan (0)'
-                : 'Map is at default zoom and pan'
-            }
-            className={`flex shrink-0 items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-medium whitespace-nowrap transition ${
-              canResetView && onResetView
-                ? 'border-slate-200 bg-white text-sky-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-sky-300 dark:hover:bg-slate-700'
-                : 'cursor-default border-slate-200 bg-white text-slate-400 opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-500'
-            }`}
-          >
-            <RotateCcw size={13} className="shrink-0" />
-            <span className="hidden min-[360px]:inline">Reset View</span>
-          </button>
-
-          <div ref={settingsRef} className="relative shrink-0">
+          <div ref={settingsRef} className="relative order-2 shrink-0 md:order-none">
             <button
               type="button"
               onClick={() => {
@@ -681,6 +672,8 @@ export function TopBar({
             )}
           </div>
         </div>
+
+        <div aria-hidden="true" className="order-3 h-0 basis-full md:hidden" />
       </div>
     </header>
   );
