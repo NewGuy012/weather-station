@@ -213,7 +213,11 @@ export function classifyWeatherPhenomenon(
     return emit(alertHit.phenomenon, alertHit.strength, 0, alertHit.isSevere);
   }
 
-  if (metric === 'temperature' || metric === 'apparentTemperature') {
+  if (
+    metric === 'temperature' ||
+    metric === 'apparentTemperature' ||
+    metric === 'temperatureAnomaly'
+  ) {
     const hotVal = Math.max(temp, apparent);
     if (hotVal >= 94) return emit('heat', 0.4 + (hotVal - 94) / 18, 0, hotVal >= 105);
     const coldVal = Math.min(temp, apparent);

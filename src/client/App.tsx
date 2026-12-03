@@ -698,6 +698,9 @@ export function App() {
 
   const isForecastPreview = mode === 'live' && liveForecastActive;
   const useTimeline = mode === 'historical' || isForecastPreview;
+  const activeReferenceTimestamp = useTimeline
+    ? dataset?.timelineHours[timelineIndex] ?? dataset?.fetchedAt
+    : dataset?.fetchedAt;
   const activeAlertsByState = mode === 'live' && !isForecastPreview ? alertsData?.byState : undefined;
   const activeDetail = stateDetail?.code === selectedCode ? stateDetail : null;
   const activeCitiesWeather =
@@ -852,6 +855,7 @@ export function App() {
           unit={unit}
           timelineIndex={timelineIndex}
           useTimeline={useTimeline}
+          referenceTimestamp={activeReferenceTimestamp}
           onSelectState={handleSelectState}
           mode={mode}
           metric={metric}
@@ -886,6 +890,7 @@ export function App() {
             isDark={theme === 'dark'}
             timelineIndex={timelineIndex}
             useTimeline={useTimeline}
+            referenceTimestamp={activeReferenceTimestamp}
             selectedCode={selectedCode}
             onSelectState={handleSelectState}
             alertsByState={activeAlertsByState}
@@ -985,6 +990,7 @@ export function App() {
           timelineTotal={dataset.timelineHours.length}
           useTimeline={useTimeline}
           activeTimelineIso={useTimeline ? dataset.timelineHours[timelineIndex] : undefined}
+          referenceTimestamp={activeReferenceTimestamp}
           selectedCity={selectedCity || selectedMeta.primaryCity}
           onSelectCity={setSelectedCity}
           onPrintState={() => {

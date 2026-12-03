@@ -27,6 +27,17 @@ export function formatTemp(tempF: number, unit: TempUnit, includeUnit = false): 
   return includeUnit ? `${rounded}°${unit}` : `${rounded}°`;
 }
 
+export function convertTempDelta(deltaF: number, unit: TempUnit): number {
+  const rounded = Math.round(unit === 'C' ? (deltaF * 5) / 9 : deltaF);
+  return rounded === 0 ? 0 : rounded;
+}
+
+export function formatTempDelta(deltaF: number, unit: TempUnit, includeUnit = false): string {
+  const val = convertTempDelta(deltaF, unit);
+  const sign = val > 0 ? '+' : '';
+  return includeUnit ? `${sign}${val}°${unit}` : `${sign}${val}°`;
+}
+
 export function convertWind(mph: number, unit: TempUnit): number {
   return Math.round(unit === 'C' ? mph * 1.60934 : mph);
 }

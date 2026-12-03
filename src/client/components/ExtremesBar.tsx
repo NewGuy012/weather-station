@@ -13,6 +13,7 @@ import {
   formatPrecipCompact,
   formatPrecipRate,
   formatTemp,
+  formatTempDelta,
   formatWind,
 } from '../../shared/units';
 import { resolveStateSlice } from '../utils/scales';
@@ -22,6 +23,7 @@ interface ExtremesBarProps {
   unit: TempUnit;
   timelineIndex: number;
   useTimeline: boolean;
+  referenceTimestamp?: string;
   onSelectState: (code: string) => void;
   mode?: WeatherMode;
   metric?: MetricLayer;
@@ -33,6 +35,7 @@ export function ExtremesBar({
   unit,
   timelineIndex,
   useTimeline,
+  referenceTimestamp,
   onSelectState,
   mode = 'live',
   metric = 'temperature',
@@ -41,7 +44,10 @@ export function ExtremesBar({
   const summary = useMemo(() => {
     const entries = Object.values(states).map((snap) => ({
       snap,
-      slice: resolveStateSlice(snap, timelineIndex, useTimeline),
+      slice: resolveStateSlice(snap, timelineIndex, useTimeline, {
+        stateCode: snap.code,
+        timestamp: referenceTimestamp,
+      }),
     }));
     if (entries.length === 0) return null;
 
@@ -51,6 +57,8 @@ export function ExtremesBar({
     let wettestRate = entries[0]!;
     let wettestTotal = entries[0]!;
     let wettestChance = entries[0]!;
+    let highestAnomaly: (typeof entries)[number] | null = null;
+    let lowestAnomaly: (typeof entries)[number] | null = null;
     let wetStateCount = 0;
 
     for (const item of entries) {
@@ -64,10 +72,34 @@ export function ExtremesBar({
       if ((item.slice.precipitationProb ?? -1) > (wettestChance.slice.precipitationProb ?? -1)) {
         wettestChance = item;
       }
+      if (item.slice.tempAnomalyF !== null) {
+        if (
+          !highestAnomaly ||
+          item.slice.tempAnomalyF > (highestAnomaly.slice.tempAnomalyF ?? -Infinity)
+        ) {
+          highestAnomaly = item;
+        }
+        if (
+          !lowestAnomaly ||
+          item.slice.tempAnomalyF < (lowestAnomaly.slice.tempAnomalyF ?? Infinity)
+        ) {
+          lowestAnomaly = item;
+        }
+      }
       if (item.slice.precipitationMm >= TRACE_PRECIP_MM) wetStateCount++;
     }
-    return { warmest, coldest, windiest, wettestRate, wettestTotal, wettestChance, wetStateCount };
-  }, [states, timelineIndex, useTimeline]);
+    return {
+      warmest,
+      coldest,
+      windiest,
+      wettestRate,
+      wettestTotal,
+      wettestChance,
+      highestAnomaly,
+      lowestAnomaly,
+      wetStateCount,
+    };
+  }, [states, timelineIndex, useTimeline, referenceTimestamp]);
 
   if (!summary) return null;
 
@@ -138,27 +170,54 @@ export function ExtremesBar({
     };
   })();
 
+  const showAnomalyExtremes =
+    metric === 'temperatureAnomaly' &&
+    summary.highestAnomaly !== null &&
+    summary.lowestAnomaly !== null;
+
   const items = [
-    {
-      key: 'warm',
-      label: 'Warm',
-      code: summary.warmest.snap.code,
-      value: formatTemp(summary.warmest.slice.temperatureF, unit),
-      title: `Inspect ${summary.warmest.snap.code} (Warmest: ${formatTemp(summary.warmest.slice.temperatureF, unit, true)})`,
-      icon: <Flame size={12} className="shrink-0 text-orange-500" />,
-      valueClass: 'text-orange-600 dark:text-orange-400',
-      interactive: true,
-    },
-    {
-      key: 'cold',
-      label: 'Cold',
-      code: summary.coldest.snap.code,
-      value: formatTemp(summary.coldest.slice.temperatureF, unit),
-      title: `Inspect ${summary.coldest.snap.code} (Coldest: ${formatTemp(summary.coldest.slice.temperatureF, unit, true)})`,
-      icon: <Snowflake size={12} className="shrink-0 text-sky-500" />,
-      valueClass: 'text-sky-600 dark:text-sky-400',
-      interactive: true,
-    },
+    showAnomalyExtremes
+      ? {
+          key: 'above-normal',
+          label: 'Above',
+          code: summary.highestAnomaly!.snap.code,
+          value: formatTempDelta(summary.highestAnomaly!.slice.tempAnomalyF!, unit),
+          title: `Inspect ${summary.highestAnomaly!.snap.code} (Warmest vs normal: ${formatTempDelta(summary.highestAnomaly!.slice.tempAnomalyF!, unit, true)})`,
+          icon: <Flame size={12} className="shrink-0 text-orange-500" />,
+          valueClass: 'text-orange-600 dark:text-orange-400',
+          interactive: true,
+        }
+      : {
+          key: 'warm',
+          label: 'Warm',
+          code: summary.warmest.snap.code,
+          value: formatTemp(summary.warmest.slice.temperatureF, unit),
+          title: `Inspect ${summary.warmest.snap.code} (Warmest: ${formatTemp(summary.warmest.slice.temperatureF, unit, true)})`,
+          icon: <Flame size={12} className="shrink-0 text-orange-500" />,
+          valueClass: 'text-orange-600 dark:text-orange-400',
+          interactive: true,
+        },
+    showAnomalyExtremes
+      ? {
+          key: 'below-normal',
+          label: 'Below',
+          code: summary.lowestAnomaly!.snap.code,
+          value: formatTempDelta(summary.lowestAnomaly!.slice.tempAnomalyF!, unit),
+          title: `Inspect ${summary.lowestAnomaly!.snap.code} (Coldest vs normal: ${formatTempDelta(summary.lowestAnomaly!.slice.tempAnomalyF!, unit, true)})`,
+          icon: <Snowflake size={12} className="shrink-0 text-sky-500" />,
+          valueClass: 'text-sky-600 dark:text-sky-400',
+          interactive: true,
+        }
+      : {
+          key: 'cold',
+          label: 'Cold',
+          code: summary.coldest.snap.code,
+          value: formatTemp(summary.coldest.slice.temperatureF, unit),
+          title: `Inspect ${summary.coldest.snap.code} (Coldest: ${formatTemp(summary.coldest.slice.temperatureF, unit, true)})`,
+          icon: <Snowflake size={12} className="shrink-0 text-sky-500" />,
+          valueClass: 'text-sky-600 dark:text-sky-400',
+          interactive: true,
+        },
     {
       key: 'wind',
       label: 'Wind',

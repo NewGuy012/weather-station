@@ -25,6 +25,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import { computeTempAnomalyF } from '../../shared/climateNormals';
 import { TOP_CITIES_BY_STATE } from '../../shared/topCities';
 import type {
   MetricLayer,
@@ -47,6 +48,7 @@ import {
   formatPrecipProb,
   formatPrecipRate,
   formatTemp,
+  formatTempDelta,
   formatWind,
   uvCategory,
 } from '../../shared/units';
@@ -93,6 +95,7 @@ interface StateDrawerProps {
   timelineTotal?: number;
   useTimeline?: boolean;
   activeTimelineIso?: string;
+  referenceTimestamp?: string;
   selectedCity: string;
   onSelectCity: (city: string) => void;
   onPrintState: () => void;
@@ -344,6 +347,7 @@ export function StateDrawer({
   timelineTotal = 0,
   useTimeline = false,
   activeTimelineIso,
+  referenceTimestamp,
   selectedCity,
   onSelectCity,
   onPrintState,
@@ -444,7 +448,14 @@ export function StateDrawer({
     : Boolean(isStale);
   const baseCurrent = activeDetail?.current ?? snapshot.current;
   const timelineActive = useTimeline;
-  const activeSlice = resolveStateSlice(snapshot, timelineIndex, timelineActive);
+  const resolvedTimestamp =
+    (timelineActive ? activeTimelineIso : undefined) ??
+    referenceTimestamp ??
+    activeDetail?.fetchedAt;
+  const activeSlice = resolveStateSlice(snapshot, timelineIndex, timelineActive, {
+    stateCode: meta.code,
+    timestamp: resolvedTimestamp,
+  });
   const daily = useMemo(
     () => (mode === 'live' ? (activeDetail?.daily ?? []).slice(0, 3) : (activeDetail?.daily ?? [])),
     [activeDetail?.daily, mode],
@@ -496,6 +507,14 @@ export function StateDrawer({
 
   const wmo = getWmoInfo(current.weatherCode);
   const heroPhenomenon = classifySnapshotPhenomenon(current, current, stateAlerts, metric);
+  const heroTimestamp =
+    matchedHour?.time ??
+    (timelineActive ? activeTimelineIso ?? snapshot.timeline[timelineIndex]?.time : undefined) ??
+    referenceTimestamp ??
+    activeDetail?.fetchedAt;
+  const heroAnomalyF = heroTimestamp
+    ? computeTempAnomalyF(current.temperatureF, meta.code, heroTimestamp, activeDetail?.lon ?? meta.lon)
+    : activeSlice.tempAnomalyF;
   const aqiInfo = aqiCategory(current.usAqi);
   const isTop10Open = detailedStateMode;
   const top10Ref = useRef<HTMLDivElement | null>(null);
@@ -785,6 +804,21 @@ export function StateDrawer({
                 </div>
                 <div className="mt-1 text-xs text-slate-600 dark:text-slate-300">
                   {wmo.label} · Feels {formatTemp(current.apparentTemperatureF, unit)}
+                  {heroAnomalyF !== null &&
+                    (metric === 'temperatureAnomaly' || Math.abs(heroAnomalyF) >= 3) && (
+                      <span
+                        title="Compared against 1991–2020 NOAA NCEI state primary-city normal"
+                        className={`ml-1.5 inline-block rounded px-1.5 py-0.5 tabular-nums text-[10px] font-semibold ${
+                          heroAnomalyF >= 3
+                            ? 'bg-rose-500/12 text-rose-700 dark:bg-rose-400/15 dark:text-rose-300'
+                            : heroAnomalyF <= -3
+                              ? 'bg-sky-500/12 text-sky-700 dark:bg-sky-400/15 dark:text-sky-300'
+                              : 'bg-slate-500/12 text-slate-600 dark:bg-slate-400/15 dark:text-slate-300'
+                        }`}
+                      >
+                        {formatTempDelta(heroAnomalyF, unit)} vs normal
+                      </span>
+                    )}
                 </div>
               </div>
             </div>
@@ -859,7 +893,10 @@ export function StateDrawer({
             ) : citiesWeather && citiesWeather.code === meta.code ? (
               <div className="space-y-1">
                 {citiesWeather.cities.map((c) => {
-                  const slice = resolveStateSlice(c, timelineIndex, timelineActive);
+                  const slice = resolveStateSlice(c, timelineIndex, timelineActive, {
+                    stateCode: meta.code,
+                    timestamp: resolvedTimestamp,
+                  });
                   const active = c.name.toLowerCase() === selectedCity.toLowerCase();
                   const rawMetric = extractMetricValue(metric, slice, c.current, precipView);
                   const isPrecipMetric = metric === 'precipitation';

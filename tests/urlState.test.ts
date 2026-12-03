@@ -72,6 +72,13 @@ describe('Shareable URL State', () => {
       timelineIndex: 18,
     });
 
+    const anomalyQuery = serializeUrlState({
+      ...BASE_STATE,
+      metric: 'temperatureAnomaly',
+    });
+    expect(anomalyQuery).toBe('?metric=temperatureAnomaly');
+    expect(parseUrlState(anomalyQuery)).toEqual({ metric: 'temperatureAnomaly' });
+
     // Primary city is omitted to keep URLs concise
     expect(
       serializeUrlState({

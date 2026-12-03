@@ -3,6 +3,7 @@ export type WeatherMode = 'historical' | 'live';
 export type MetricLayer =
   | 'temperature'
   | 'apparentTemperature'
+  | 'temperatureAnomaly'
   | 'precipitation'
   | 'windSpeed'
   | 'humidity'

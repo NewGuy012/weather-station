@@ -1,5 +1,5 @@
 import { AlertTriangle, CloudRain, Droplets, Wind } from './Icons';
-import type { StateWeatherSnapshot, TempUnit, WeatherAlert } from '../../shared/types';
+import type { MetricLayer, StateWeatherSnapshot, TempUnit, WeatherAlert } from '../../shared/types';
 import {
   TRACE_PRECIP_MM,
   degToCompass,
@@ -7,6 +7,7 @@ import {
   formatPrecipProb,
   formatPrecipRate,
   formatTemp,
+  formatTempDelta,
   formatWind,
 } from '../../shared/units';
 import { type WeatherPhenomenon, classifySnapshotPhenomenon } from '../../shared/weatherPhenomena';
@@ -18,6 +19,7 @@ interface HoverTooltipProps {
   snapshot: StateWeatherSnapshot;
   slice: ResolvedStateSlice;
   unit: TempUnit;
+  metric?: MetricLayer;
   x: number;
   y: number;
   alerts?: WeatherAlert[];
@@ -29,6 +31,7 @@ export function HoverTooltip({
   snapshot,
   slice,
   unit,
+  metric = 'temperature',
   x,
   y,
   alerts = [],
@@ -91,6 +94,24 @@ export function HoverTooltip({
           Feels {formatTemp(slice.apparentTemperatureF, unit)}
         </span>
       </div>
+
+      {slice.tempAnomalyF !== null &&
+        (metric === 'temperatureAnomaly' || Math.abs(slice.tempAnomalyF) >= 3) && (
+          <div
+            className={`mt-1.5 flex items-center justify-between rounded-md px-2 py-0.5 text-[10px] font-medium ${
+              slice.tempAnomalyF >= 3
+                ? 'bg-rose-500/10 text-rose-700 dark:text-rose-300'
+                : slice.tempAnomalyF <= -3
+                  ? 'bg-sky-500/10 text-sky-700 dark:text-sky-300'
+                  : 'bg-slate-500/10 text-slate-600 dark:text-slate-300'
+            }`}
+          >
+            <span>Vs 1991–2020 normal</span>
+            <span className="tabular-nums font-semibold">
+              {formatTempDelta(slice.tempAnomalyF, unit, true)}
+            </span>
+          </div>
+        )}
 
       <div className="mt-1.5 flex items-center justify-between gap-2 text-[10px] text-slate-500 dark:text-slate-400">
         <div className="flex items-center gap-1">

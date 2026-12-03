@@ -1,3 +1,4 @@
+import { computeTempAnomalyF } from '../../shared/climateNormals';
 import type {
   ColormapId,
   MetricLayer,
@@ -10,9 +11,11 @@ import type {
 import {
   clamp,
   convertTemp,
+  convertTempDelta,
   convertWind,
   formatPrecipDisplay,
   formatTemp,
+  formatTempDelta,
   toNullProto,
 } from '../../shared/units';
 
@@ -35,6 +38,7 @@ interface ColormapOption {
 export interface ResolvedStateSlice {
   temperatureF: number;
   apparentTemperatureF: number;
+  tempAnomalyF: number | null;
   precipitationMm: number;
   precipitationProb: number | null;
   precipitationTotalMm: number;
@@ -42,6 +46,12 @@ export interface ResolvedStateSlice {
   windDirectionDeg: number;
   humidity: number;
   weatherCode: number;
+}
+
+export interface SliceContext {
+  stateCode?: string;
+  timestamp?: string;
+  lon?: number;
 }
 
 interface ScaleSpec {
@@ -57,6 +67,16 @@ interface ScaleSpec {
 const TEMP_STOPS: RawStop[] = [
   [0, [30, 58, 138]], [20, [37, 99, 235]], [35, [56, 189, 248]], [50, [45, 212, 191]],
   [65, [163, 230, 53]], [78, [250, 204, 21]], [90, [249, 115, 22]], [105, [220, 38, 38]],
+];
+
+const TEMP_ANOMALY_STOPS: RawStop[] = [
+  [-30, [30, 64, 175]],
+  [-18, [59, 130, 246]],
+  [-8, [147, 197, 253]],
+  [0, [226, 232, 240]],
+  [8, [252, 165, 165]],
+  [18, [239, 68, 68]],
+  [30, [153, 27, 27]],
 ];
 
 const PRECIP_PALETTE: Rgb[] = [
@@ -139,6 +159,18 @@ const METRIC_SCALES: Record<MetricLayer, ScaleSpec> = {
     formatMapValue: (v, u) => (v === null ? '—' : formatTemp(v, u)),
     formatStopLabel: (v, u, s) => `${convertTemp(v, u)}°${s}`,
     extract: (s) => s.apparentTemperatureF,
+  },
+  temperatureAnomaly: {
+    id: 'temperatureAnomaly',
+    label: 'Temp vs Normal',
+    unitLabel: (u) => `Δ°${u}`,
+    stops: TEMP_ANOMALY_STOPS,
+    formatMapValue: (v, u) => fmtNull(v, (n) => formatTempDelta(n, u)),
+    formatStopLabel: (v, u, s) => {
+      const d = convertTempDelta(v, u);
+      return `${d > 0 ? `+${d}` : d}°${s}`;
+    },
+    extract: (s) => s.tempAnomalyF,
   },
   precipitation: PRECIP_SCALES.rate,
   windSpeed: {
@@ -269,11 +301,16 @@ function estimateTimelinePrecipTotalMm(
 }
 
 export function resolveStateSlice(
-  snap: Pick<StateWeatherSnapshot, 'current' | 'timeline'>,
+  snap: Pick<StateWeatherSnapshot, 'current' | 'timeline'> & {
+    code?: string;
+    lon?: number;
+  },
   timelineIndex: number,
   useTimeline: boolean,
+  context?: SliceContext,
 ): ResolvedStateSlice {
   const t = useTimeline ? snap.timeline[timelineIndex] : undefined;
+  const temperatureF = t?.temperatureF ?? snap.current.temperatureF;
   const precipitationProb = useTimeline
     ? t?.precipitationProb !== undefined
       ? t.precipitationProb
@@ -285,10 +322,18 @@ export function resolveStateSlice(
     snap.current.precipitationTotalMm !== undefined
       ? Math.max(0, snap.current.precipitationTotalMm)
       : estimateTimelinePrecipTotalMm(snap);
+  const refCode = context?.stateCode ?? snap.code;
+  const refTimestamp = (useTimeline ? t?.time : undefined) ?? context?.timestamp ?? t?.time;
+  const refLon = context?.lon ?? snap.lon;
+  const tempAnomalyF =
+    refCode && refTimestamp
+      ? computeTempAnomalyF(temperatureF, refCode, refTimestamp, refLon)
+      : null;
 
   return {
-    temperatureF: t?.temperatureF ?? snap.current.temperatureF,
+    temperatureF,
     apparentTemperatureF: t?.apparentTemperatureF ?? snap.current.apparentTemperatureF,
+    tempAnomalyF,
     precipitationMm: t?.precipitationMm ?? snap.current.precipitationMm,
     precipitationProb,
     precipitationTotalMm,

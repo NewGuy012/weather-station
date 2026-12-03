@@ -92,6 +92,7 @@ interface MapCanvasProps {
   isDark: boolean;
   timelineIndex: number;
   useTimeline: boolean;
+  referenceTimestamp?: string;
   selectedCode: string | null;
   onSelectState: (code: string | null) => void;
   alertsByState?: Record<string, WeatherAlert[]>;
@@ -123,6 +124,7 @@ export function MapCanvas({
   isDark,
   timelineIndex,
   useTimeline,
+  referenceTimestamp,
   selectedCode,
   onSelectState,
   alertsByState = EMPTY_ALERTS,
@@ -168,7 +170,10 @@ export function MapCanvas({
     for (const item of geometries) {
       const snap = states[item.meta.code];
       if (!snap) continue;
-      const slice = resolveStateSlice(snap, timelineIndex, useTimeline);
+      const slice = resolveStateSlice(snap, timelineIndex, useTimeline, {
+        stateCode: item.meta.code,
+        timestamp: referenceTimestamp,
+      });
       const rawMetric = extractMetricValue(metric, slice, snap.current, precipView);
       const fill = interpolateColor(rawMetric, activeStops, isDark, calmZero);
       byCode[item.meta.code] = {
@@ -196,6 +201,7 @@ export function MapCanvas({
     alertsByState,
     metric,
     precipView,
+    referenceTimestamp,
   ]);
 
   const [hovered, setHovered] = useState<{ code: string; x: number; y: number } | null>(null);
@@ -525,7 +531,10 @@ export function MapCanvas({
         const proj = usProjection([c.lon, c.lat]);
         if (!proj) return null;
         if ('current' in c) {
-          const slice = resolveStateSlice(c, timelineIndex, useTimeline);
+          const slice = resolveStateSlice(c, timelineIndex, useTimeline, {
+            stateCode: selectedCode,
+            timestamp: referenceTimestamp,
+          });
           const rawMetric = extractMetricValue(metric, slice, c.current, precipView);
           const displayVal = formatMetricMapValue(metric, rawMetric, unit, precipView);
           const label = `${c.name} ${displayVal}`;
@@ -581,6 +590,7 @@ export function MapCanvas({
     unit,
     isDark,
     view.zoom,
+    referenceTimestamp,
   ]);
 
   const normalizedSelectedCity = selectedCity.trim().toLowerCase();
@@ -1015,6 +1025,7 @@ export function MapCanvas({
           snapshot={hoveredSnap}
           slice={hoveredVisual.slice}
           unit={unit}
+          metric={metric}
           x={hovered.x}
           y={hovered.y}
           alerts={alertsByState[hovered.code]}
