@@ -83,7 +83,11 @@ export const PrintSheet = memo(function PrintSheet({
         </div>
         <div className="shrink-0 text-right text-[10.5px] leading-snug whitespace-nowrap text-slate-600 tabular-nums">
           <div className="font-semibold text-slate-800">
-            {dataset.mode === 'historical' ? 'Historical Archive' : 'Live Observations'}
+            {dataset.mode === 'historical'
+              ? 'Historical Archive'
+              : useTimeline
+                ? 'Live Forecast Preview'
+                : 'Live Observations'}
           </div>
           <div>
             Window: {dataset.startDate} → {dataset.endDate}

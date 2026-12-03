@@ -165,7 +165,12 @@ describe('Weather FX & App Smoke Tests', () => {
 
     expect(
       renderToStaticMarkup(
-        createElement(BroadcastDock, { ...BASE_DOCK_PROPS, showWeatherFx: false, showRadar: false }),
+        createElement(BroadcastDock, {
+          ...BASE_DOCK_PROPS,
+          timelineHours: [],
+          showWeatherFx: false,
+          showRadar: false,
+        }),
       ),
     ).toBe('');
 
@@ -185,12 +190,15 @@ describe('Weather FX & App Smoke Tests', () => {
         ],
         expanded: true,
         timeZoneMode: 'utc',
+        onResetToLiveNow: () => {},
       }),
     );
     expect(expandedLiveDock).toContain('Weather FX');
     expect(expandedLiveDock).toContain('NOAA MRMS Radar');
     expect(expandedLiveDock).toContain('20:05 UTC');
-    expect(expandedLiveDock).not.toContain('Play weather animation');
+    expect(expandedLiveDock).toContain('Forecast Sweep');
+    expect(expandedLiveDock).toContain('Live Now');
+    expect(expandedLiveDock).toContain('Play weather animation');
 
     const historicalDock = renderToStaticMarkup(
       createElement(BroadcastDock, {

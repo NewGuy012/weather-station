@@ -11,7 +11,11 @@ import {
   Sparkles,
 } from './Icons';
 import type { RadarFrame, TimeZoneMode, WeatherMode } from '../../shared/types';
-import { formatTimeOnlyLabel, formatTimestampLabel } from '../utils/time';
+import {
+  formatRelativeHoursOffset,
+  formatTimeOnlyLabel,
+  formatTimestampLabel,
+} from '../utils/time';
 
 interface BroadcastDockProps {
   mode: WeatherMode;
@@ -22,6 +26,9 @@ interface BroadcastDockProps {
   onToggleTimelinePlay: () => void;
   timelineSpeed: number;
   onCycleTimelineSpeed: () => void;
+  isForecastPreview?: boolean;
+  liveReferenceTime?: string;
+  onResetToLiveNow?: () => void;
   showRadar: boolean;
   radarFrames: RadarFrame[];
   radarFrameIndex: number;
@@ -52,6 +59,9 @@ export function BroadcastDock({
   onToggleTimelinePlay,
   timelineSpeed,
   onCycleTimelineSpeed,
+  isForecastPreview = false,
+  liveReferenceTime,
+  onResetToLiveNow,
   showRadar,
   radarFrames,
   radarFrameIndex,
@@ -75,7 +85,13 @@ export function BroadcastDock({
   const isExpanded = expanded ?? mode === 'historical';
   const handleToggleExpanded = () => onToggleExpanded?.();
 
-  const hasTimeline = mode === 'historical' && timelineHours.length > 1;
+  const hasTimeline = timelineHours.length > 1;
+  const isLive = mode === 'live';
+  const isLivePreview = isLive && isForecastPreview;
+  const activeTimelineIso = timelineHours[timelineIndex];
+  const liveOffsetLabel = isLive
+    ? formatRelativeHoursOffset(activeTimelineIso, liveReferenceTime)
+    : null;
   const activeRadarFrame = radarFrames[radarFrameIndex];
   const radarLabel = activeRadarFrame
     ? activeRadarFrame.timestamp
@@ -86,7 +102,17 @@ export function BroadcastDock({
   if (!hasTimeline && !showRadar && !showWeatherFx) return null;
 
   if (!isExpanded) {
-    const showScrubbedTime = hasTimeline && (isTimelinePlaying || timelineIndex > 0);
+    const showScrubbedTime = isLive
+      ? isLivePreview || isTimelinePlaying
+      : isTimelinePlaying || timelineIndex > 0;
+    const collapsedTimelineLabel = isLive
+      ? showScrubbedTime
+        ? `${liveOffsetLabel && liveOffsetLabel !== 'Now' ? `${liveOffsetLabel} · ` : ''}${formatTimestampLabel(activeTimelineIso, timeZoneMode)}`
+        : '72h Forecast'
+      : showScrubbedTime
+        ? formatTimestampLabel(activeTimelineIso, timeZoneMode)
+        : 'Archive Sweep';
+
     return (
       <div className="no-print pointer-events-none fixed inset-x-0 bottom-3 z-20 flex justify-center px-3">
         <button
@@ -95,10 +121,18 @@ export function BroadcastDock({
           aria-expanded={false}
           aria-label={
             hasTimeline
-              ? 'Expand archive playback, radar, and Weather FX controls'
+              ? isLive
+                ? 'Expand 72-hour forecast, radar, and Weather FX controls'
+                : 'Expand archive playback, radar, and Weather FX controls'
               : 'Expand radar and Weather FX controls'
           }
-          title={hasTimeline ? 'Expand playback & Weather FX dock' : 'Expand radar & Weather FX dock'}
+          title={
+            hasTimeline
+              ? isLive
+                ? 'Expand 72-hour forecast & Weather FX dock'
+                : 'Expand playback & Weather FX dock'
+              : 'Expand radar & Weather FX dock'
+          }
           className="pointer-events-auto flex items-center gap-2 rounded-full border border-slate-200/80 bg-white/90 px-3.5 py-1.5 text-xs font-medium text-slate-700 shadow-lg backdrop-blur-md transition hover:bg-white dark:border-slate-700/60 dark:bg-slate-900/90 dark:text-slate-200 dark:hover:bg-slate-800"
         >
           {showWeatherFx && (
@@ -137,10 +171,14 @@ export function BroadcastDock({
                   •
                 </span>
               )}
-              <span className="tabular-nums text-[11px] text-slate-500 dark:text-slate-400">
-                {showScrubbedTime
-                  ? formatTimestampLabel(timelineHours[timelineIndex], timeZoneMode)
-                  : 'Archive Sweep'}
+              <span
+                className={`tabular-nums text-[11px] ${
+                  isLivePreview
+                    ? 'font-semibold text-sky-600 dark:text-sky-400'
+                    : 'text-slate-500 dark:text-slate-400'
+                }`}
+              >
+                {collapsedTimelineLabel}
               </span>
             </>
           )}
@@ -233,6 +271,14 @@ export function BroadcastDock({
                   <span className="font-semibold text-slate-800 dark:text-slate-100">
                     {mode === 'live' ? 'NOAA MRMS Radar' : 'NEXRAD Archive'}
                   </span>
+                  {isLivePreview && (
+                    <span
+                      title="Radar remains live at current time while previewing forecast hours"
+                      className="rounded bg-slate-100 px-1 py-0.5 text-[9.5px] font-medium text-slate-500 dark:bg-slate-800 dark:text-slate-400"
+                    >
+                      Now
+                    </span>
+                  )}
                   {radarLoading && !radarUnavailable && (
                     <span className="text-[10px] text-sky-600 dark:text-sky-400">Loading...</span>
                   )}
@@ -343,11 +389,35 @@ export function BroadcastDock({
 
             <div className="flex flex-1 flex-col gap-0.5">
               <div className="flex items-center justify-between gap-2 text-[11px]">
-                <span className="font-medium text-slate-600 dark:text-slate-300">
-                  Archive Sweep
-                </span>
-                <span className="tabular-nums font-semibold text-slate-900 dark:text-white">
-                  {formatTimestampLabel(timelineHours[timelineIndex], timeZoneMode)}
+                <div className="flex items-center gap-1.5">
+                  <span className="font-medium text-slate-600 dark:text-slate-300">
+                    {isLive ? 'Forecast Sweep' : 'Archive Sweep'}
+                  </span>
+                  {isLive &&
+                    onResetToLiveNow &&
+                    (isLivePreview ? (
+                      <button
+                        type="button"
+                        onClick={onResetToLiveNow}
+                        title="Snap back to live current observations"
+                        className="rounded-md bg-sky-600 px-1.5 py-0.5 text-[10px] font-semibold text-white transition hover:bg-sky-500 dark:bg-sky-500 dark:text-slate-950 dark:hover:bg-sky-400"
+                      >
+                        Now
+                      </button>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 rounded-md bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">
+                        <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                        <span>Live Now</span>
+                      </span>
+                    ))}
+                </div>
+                <span className="flex items-center gap-1.5 tabular-nums font-semibold text-slate-900 dark:text-white">
+                  {isLivePreview && liveOffsetLabel && liveOffsetLabel !== 'Now' && (
+                    <span className="rounded bg-sky-500/12 px-1 py-0.5 text-[10px] font-semibold text-sky-700 dark:bg-sky-400/15 dark:text-sky-300">
+                      {liveOffsetLabel}
+                    </span>
+                  )}
+                  <span>{formatTimestampLabel(activeTimelineIso, timeZoneMode)}</span>
                 </span>
               </div>
               <input

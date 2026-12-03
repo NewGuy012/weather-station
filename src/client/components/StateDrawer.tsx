@@ -64,7 +64,12 @@ import {
   formatMetricMapValue,
   resolveStateSlice,
 } from '../utils/scales';
-import { formatHourShort, formatUtcDateLabel, getLocalTimeZoneAbbr } from '../utils/time';
+import {
+  findMatchingHourlyIndex,
+  formatHourShort,
+  formatUtcDateLabel,
+  getLocalTimeZoneAbbr,
+} from '../utils/time';
 import { usePointerDrag } from '../utils/usePointerDrag';
 import { DrawerWeatherBackdrop } from './DrawerWeatherBackdrop';
 import { HourlyChart } from './HourlyChart';
@@ -86,6 +91,7 @@ interface StateDrawerProps {
   timelineIndex?: number;
   timelineTotal?: number;
   useTimeline?: boolean;
+  activeTimelineIso?: string;
   selectedCity: string;
   onSelectCity: (city: string) => void;
   onPrintState: () => void;
@@ -360,6 +366,7 @@ export function StateDrawer({
   timelineIndex = 0,
   timelineTotal = 0,
   useTimeline = false,
+  activeTimelineIso,
   selectedCity,
   onSelectCity,
   onPrintState,
@@ -458,7 +465,7 @@ export function StateDrawer({
     ? Boolean(activeDetail.stale || activeDetail.warnings?.includes('stale-cache'))
     : Boolean(isStale);
   const baseCurrent = activeDetail?.current ?? snapshot.current;
-  const timelineActive = mode === 'historical' && useTimeline;
+  const timelineActive = useTimeline;
   const activeSlice = resolveStateSlice(snapshot, timelineIndex, timelineActive);
   const daily = useMemo(
     () => (mode === 'live' ? (activeDetail?.daily ?? []).slice(0, 3) : (activeDetail?.daily ?? [])),
@@ -468,9 +475,21 @@ export function StateDrawer({
   const matchedHourlyIdx = useMemo(() => {
     const hourly = activeDetail?.hourly;
     if (!hourly?.length || !timelineActive) return null;
+    const targetIso = activeTimelineIso ?? snapshot.timeline[timelineIndex]?.time;
+    if (targetIso) {
+      return findMatchingHourlyIndex(hourly, targetIso, activeDetail?.timezone);
+    }
     const denom = Math.max(1, (timelineTotal || snapshot.timeline.length) - 1);
     return clamp(Math.round((timelineIndex / denom) * (hourly.length - 1)), 0, hourly.length - 1);
-  }, [activeDetail?.hourly, timelineActive, timelineIndex, timelineTotal, snapshot.timeline.length]);
+  }, [
+    activeDetail?.hourly,
+    activeDetail?.timezone,
+    timelineActive,
+    activeTimelineIso,
+    snapshot.timeline,
+    timelineIndex,
+    timelineTotal,
+  ]);
 
   const matchedHour =
     matchedHourlyIdx !== null && activeDetail?.hourly ? activeDetail.hourly[matchedHourlyIdx] : null;
@@ -798,6 +817,11 @@ export function StateDrawer({
               </div>
               {mode === 'historical' && (
                 <div className="mt-0.5 text-[11px] text-slate-400">Window</div>
+              )}
+              {mode === 'live' && timelineActive && (
+                <div className="mt-0.5 text-[10px] font-semibold text-sky-600 dark:text-sky-400">
+                  Forecast
+                </div>
               )}
               {mode === 'live' && drawerIsStale && (
                 <div className="mt-0.5 text-[10px] font-medium text-amber-600 dark:text-amber-400">

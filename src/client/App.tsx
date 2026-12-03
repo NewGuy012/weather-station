@@ -19,6 +19,7 @@ import type {
   WeatherDatasetResponse,
   WeatherMode,
 } from '../shared/types';
+import { clamp } from '../shared/units';
 import { classifyStatesPhenomena, hasActiveMapFx } from '../shared/weatherPhenomena';
 import {
   DEFAULT_EXPORT_FILTER,
@@ -29,6 +30,7 @@ import {
 } from './utils/exporters';
 import { isEditableTarget } from './utils/mapViewport';
 import { COLORMAP_BY_ID, getNextColormapId } from './utils/scales';
+import { findNearestTimelineIndex } from './utils/time';
 import { BroadcastDock } from './components/BroadcastDock';
 import { DopplerRadarOverlay } from './components/DopplerRadarOverlay';
 import { ExportModal } from './components/ExportModal';
@@ -260,6 +262,7 @@ export function App() {
   const [refreshTick, setRefreshTick] = useState(0);
 
   const [timelineIndex, setTimelineIndex] = useState(0);
+  const [liveForecastActive, setLiveForecastActive] = useState(false);
   const [isTimelinePlaying, setIsTimelinePlaying] = useState(false);
   const [timelineSpeed, setTimelineSpeed] = useState(1);
 
@@ -373,9 +376,11 @@ export function App() {
           const fallbackIdx =
             opts.defaultFrame ??
             Math.min(Math.floor(json.timelineHours.length / 2), json.timelineHours.length - 1);
+          setLiveForecastActive(false);
           setTimelineIndex(Math.max(0, fallbackIdx));
         } else {
-          setTimelineIndex(0);
+          setLiveForecastActive(false);
+          setTimelineIndex(findNearestTimelineIndex(json.timelineHours, json.fetchedAt));
           await alertsPromise;
         }
       } catch (err) {
@@ -401,14 +406,26 @@ export function App() {
     return () => datasetAbortRef.current?.abort();
   }, [loadDataset]);
 
+  const liveNowIndex = useMemo(
+    () =>
+      dataset?.mode === 'live'
+        ? findNearestTimelineIndex(dataset.timelineHours, dataset.fetchedAt)
+        : 0,
+    [dataset],
+  );
+
   useEffect(() => {
-    if (mode !== 'historical' || !isTimelinePlaying || !dataset?.timelineHours.length) return;
+    if (!isTimelinePlaying || !dataset?.timelineHours.length) return;
     const total = dataset.timelineHours.length;
+    const loopStart = mode === 'live' ? clamp(liveNowIndex, 0, total - 1) : 0;
     const id = window.setInterval(() => {
-      setTimelineIndex((prev) => (prev + 1) % total);
+      setTimelineIndex((prev) => {
+        const next = prev + 1;
+        return next >= total ? loopStart : next;
+      });
     }, Math.round(520 / timelineSpeed));
     return () => window.clearInterval(id);
-  }, [mode, isTimelinePlaying, dataset, timelineSpeed]);
+  }, [mode, isTimelinePlaying, dataset, timelineSpeed, liveNowIndex]);
 
   // Bucket historical radar anchor to 6h intervals to avoid refetching on every 1h frame step
   const radarAnchor = useMemo(() => {
@@ -561,6 +578,7 @@ export function App() {
       setShowWeatherFx(false);
       setDockExpanded(true);
     }
+    setLiveForecastActive(false);
     setPrecipView((v) => (v === 'chance' ? 'rate' : v));
     setActivePresetId(preset?.id);
     setStartDate(start);
@@ -578,6 +596,7 @@ export function App() {
     if (nextMode === mode) return;
     if (nextMode === 'live') {
       setMode('live');
+      setLiveForecastActive(false);
       setShowWeatherFx(true);
       setDockExpanded(false);
       void loadDataset({ targetMode: 'live' });
@@ -590,19 +609,26 @@ export function App() {
     }
   };
 
+  const handleResetToLiveNow = useCallback(() => {
+    setIsTimelinePlaying(false);
+    setLiveForecastActive(false);
+    setTimelineIndex(liveNowIndex);
+  }, [liveNowIndex]);
+
   const handleSelectPreset = (presetId: string) => {
     const preset = HISTORICAL_PRESETS.find((p) => p.id === presetId);
     if (preset) enterHistorical(preset.startDate, preset.endDate, preset);
   };
 
-  const useTimeline = mode === 'historical';
-  const activeAlertsByState = mode === 'live' ? alertsData?.byState : undefined;
+  const isForecastPreview = mode === 'live' && liveForecastActive;
+  const useTimeline = mode === 'historical' || isForecastPreview;
+  const activeAlertsByState = mode === 'live' && !isForecastPreview ? alertsData?.byState : undefined;
   const activeDetail = stateDetail?.code === selectedCode ? stateDetail : null;
   const activeCitiesWeather =
     detailedStateMode && selectedCode && stateCitiesWeather?.code === selectedCode
       ? stateCitiesWeather
       : null;
-  const selectedAlerts = selectedCode ? activeAlertsByState?.[selectedCode] ?? [] : [];
+  const selectedAlerts = mode === 'live' && selectedCode ? alertsData?.byState[selectedCode] ?? [] : [];
 
   const statePhenomena = useMemo(
     () =>
@@ -746,7 +772,7 @@ export function App() {
             onSelectState={handleSelectState}
             alertsByState={activeAlertsByState}
             alertPolygons={mode === 'live' ? alertsData?.featuresGeoJson : null}
-            showAlertPolygons={mode === 'live' && showAlertPolygons}
+            showAlertPolygons={mode === 'live' && !isForecastPreview && showAlertPolygons}
             shortcutsEnabled={!exportOpen}
             detailedStateMode={detailedStateMode}
             stateCitiesWeather={activeCitiesWeather}
@@ -839,6 +865,7 @@ export function App() {
           timelineIndex={timelineIndex}
           timelineTotal={dataset.timelineHours.length}
           useTimeline={useTimeline}
+          activeTimelineIso={useTimeline ? dataset.timelineHours[timelineIndex] : undefined}
           selectedCity={selectedCity || selectedMeta.primaryCity}
           onSelectCity={setSelectedCity}
           onPrintState={() => {
@@ -889,14 +916,23 @@ export function App() {
           timelineIndex={timelineIndex}
           onTimelineChange={(idx) => {
             setIsTimelinePlaying(false);
+            if (mode === 'live') setLiveForecastActive(true);
             setTimelineIndex(idx);
           }}
           isTimelinePlaying={isTimelinePlaying}
-          onToggleTimelinePlay={() => setIsTimelinePlaying((p) => !p)}
+          onToggleTimelinePlay={() => {
+            if (!isTimelinePlaying && mode === 'live') {
+              setLiveForecastActive(true);
+            }
+            setIsTimelinePlaying((p) => !p);
+          }}
           timelineSpeed={timelineSpeed}
           onCycleTimelineSpeed={() =>
             setTimelineSpeed((s) => (s === 1 ? 2 : s === 2 ? 4 : 1))
           }
+          isForecastPreview={isForecastPreview}
+          liveReferenceTime={activeLiveTimestamp}
+          onResetToLiveNow={handleResetToLiveNow}
           showRadar={showRadar}
           radarFrames={radarFrames}
           radarFrameIndex={radarFrameIndex}

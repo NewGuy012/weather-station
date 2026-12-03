@@ -119,3 +119,88 @@ export function formatUtcDateLabel(
   if (Number.isNaN(date.getTime())) return isoDate;
   return getFormatter(`utcDate:${variant}`, UTC_DATE_FORMATS[variant]).format(date);
 }
+
+function parseIsoMs(iso: string | undefined): number | null {
+  if (!iso) return null;
+  const normalized = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}Z$/.test(iso)
+    ? `${iso.slice(0, -1)}:00Z`
+    : iso;
+  const ms = Date.parse(normalized);
+  return Number.isFinite(ms) ? ms : null;
+}
+
+/** Find the timeline frame index closest to a reference ISO timestamp (defaults to now). */
+export function findNearestTimelineIndex(
+  timelineHours: readonly string[],
+  referenceIso?: string,
+): number {
+  if (timelineHours.length === 0) return 0;
+  const refMs = parseIsoMs(referenceIso) ?? Date.now();
+  let bestIdx = 0;
+  let bestDiff = Infinity;
+  for (let i = 0; i < timelineHours.length; i++) {
+    const ms = parseIsoMs(timelineHours[i]);
+    if (ms === null) continue;
+    const diff = Math.abs(ms - refMs);
+    if (diff < bestDiff) {
+      bestDiff = diff;
+      bestIdx = i;
+    }
+  }
+  return bestIdx;
+}
+
+/** Format a compact relative hour offset label (e.g., "Now", "+6h", "-2h"). */
+export function formatRelativeHoursOffset(
+  targetIso: string | undefined,
+  referenceIso: string | undefined,
+): string | null {
+  const targetMs = parseIsoMs(targetIso);
+  const refMs = parseIsoMs(referenceIso);
+  if (targetMs === null || refMs === null) return null;
+  const diffHours = Math.round((targetMs - refMs) / 3_600_000);
+  if (diffHours === 0) return 'Now';
+  return diffHours > 0 ? `+${diffHours}h` : `${diffHours}h`;
+}
+
+/** Map a UTC timeline timestamp onto an hourly series expressed in a location timezone. */
+export function findMatchingHourlyIndex(
+  hourly: ReadonlyArray<{ time: string }>,
+  targetUtcIso: string | undefined,
+  locationTimeZone = 'UTC',
+): number | null {
+  if (hourly.length === 0 || !targetUtcIso) return null;
+  const ms = parseIsoMs(targetUtcIso);
+  if (ms === null) return null;
+
+  const tz = hourly[0]?.time.endsWith('Z') ? 'UTC' : locationTimeZone || 'UTC';
+  let localHourKey: string;
+  try {
+    const parts = partsMap(new Date(ms), `hourKey:${tz}`, {
+      timeZone: tz,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      hourCycle: 'h23',
+    });
+    if (!parts.year || !parts.month || !parts.day || !parts.hour) return null;
+    const hour = parts.hour === '24' ? '00' : parts.hour;
+    localHourKey = `${parts.year}-${parts.month}-${parts.day}T${hour}`;
+  } catch {
+    return null;
+  }
+
+  const exact = hourly.findIndex((pt) => pt.time.startsWith(localHourKey));
+  if (exact >= 0) return exact;
+
+  const firstKey = hourly[0]!.time.slice(0, 13);
+  const lastKey = hourly[hourly.length - 1]!.time.slice(0, 13);
+  if (localHourKey < firstKey || localHourKey > lastKey) return null;
+
+  // Handle DST spring-forward gaps where the exact local wall-clock hour does not exist
+  for (let i = 0; i < hourly.length; i++) {
+    if (hourly[i]!.time.slice(0, 13) >= localHourKey) return i;
+  }
+  return hourly.length - 1;
+}
