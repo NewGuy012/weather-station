@@ -4,6 +4,7 @@ import {
   Check,
   Clock,
   Compass,
+  Link2,
   Moon,
   Palette,
   Printer,
@@ -147,6 +148,7 @@ export function TopBar({
 }: TopBarProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [openMenu, setOpenMenu] = useState<'date' | 'search' | 'settings' | null>(null);
+  const [copiedLink, setCopiedLink] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [customStart, setCustomStart] = useState(startDate);
   const [customEnd, setCustomEnd] = useState(endDate);
@@ -154,6 +156,48 @@ export function TopBar({
   const searchRef = useRef<HTMLDivElement>(null);
   const dateMenuRef = useRef<HTMLDivElement>(null);
   const settingsRef = useRef<HTMLDivElement>(null);
+  const copyTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+    };
+  }, []);
+
+  const handleCopyShareLink = async () => {
+    if (typeof window === 'undefined') return;
+    const url = window.location.href;
+    let copied = false;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(url);
+        copied = true;
+      }
+    } catch {
+      copied = false;
+    }
+    if (!copied && typeof document !== 'undefined') {
+      const ta = document.createElement('textarea');
+      ta.value = url;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        copied = document.execCommand('copy');
+      } catch {
+        copied = false;
+      } finally {
+        document.body.removeChild(ta);
+      }
+    }
+    if (copied) {
+      setCopiedLink(true);
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = window.setTimeout(() => setCopiedLink(false), 2000);
+    }
+  };
 
   useEffect(() => {
     setCustomStart(startDate);
@@ -470,6 +514,23 @@ export function TopBar({
           </div>
 
           <div className="order-2 flex shrink-0 items-center gap-1.5 md:order-none lg:gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setOpenMenu(null);
+                void handleCopyShareLink();
+              }}
+              aria-label={copiedLink ? 'Shareable link copied' : 'Copy shareable link'}
+              title={copiedLink ? 'Link copied to clipboard' : 'Copy shareable link to this view'}
+              className={`flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-xl border transition ${
+                copiedLink
+                  ? 'border-emerald-300 bg-emerald-50 text-emerald-700 dark:border-emerald-500/40 dark:bg-emerald-950/50 dark:text-emerald-300'
+                  : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700'
+              }`}
+            >
+              {copiedLink ? <Check size={14} /> : <Link2 size={14} />}
+            </button>
+
             <button
               type="button"
               onClick={() => {

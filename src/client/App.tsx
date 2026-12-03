@@ -31,6 +31,7 @@ import {
 import { isEditableTarget } from './utils/mapViewport';
 import { COLORMAP_BY_ID, getNextColormapId } from './utils/scales';
 import { findNearestTimelineIndex } from './utils/time';
+import { type ParsedUrlState, parseUrlState, serializeUrlState } from './utils/urlState';
 import { BroadcastDock } from './components/BroadcastDock';
 import { DopplerRadarOverlay } from './components/DopplerRadarOverlay';
 import { ExportModal } from './components/ExportModal';
@@ -217,7 +218,18 @@ function useWeatherEndpoint<T extends { code: string }>(
   return { data, loading, error };
 }
 
+function readInitialUrlState(): ParsedUrlState {
+  return typeof window !== 'undefined' ? parseUrlState(window.location.search) : {};
+}
+
 export function App() {
+  const [initialUrl] = useState(readInitialUrlState);
+  const initMode: WeatherMode = initialUrl.mode ?? 'live';
+  const initPresetId =
+    initMode === 'historical'
+      ? initialUrl.presetId ?? (initialUrl.startDate ? undefined : DEFAULT_HISTORICAL_PRESET.id)
+      : DEFAULT_HISTORICAL_PRESET.id;
+
   const [theme, setTheme] = useStoredState<ThemeMode>('ws-theme', (saved) => {
     if (saved === 'dark' || saved === 'light') return saved;
     return typeof window !== 'undefined' &&
@@ -237,18 +249,24 @@ export function App() {
     saved === 'utc' || saved === 'local' ? saved : 'local',
   );
 
-  const [mode, setMode] = useState<WeatherMode>('live');
-  const [showWeatherFx, setShowWeatherFx] = useState(true);
-  const [dockExpanded, setDockExpanded] = useState(false);
-  const [unit, setUnit] = useState<TempUnit>('F');
-  const [metric, setMetric] = useState<MetricLayer>('temperature');
-  const [precipView, setPrecipView] = useState<PrecipView>('rate');
-
-  const [startDate, setStartDate] = useState(DEFAULT_HISTORICAL_PRESET.startDate);
-  const [endDate, setEndDate] = useState(DEFAULT_HISTORICAL_PRESET.endDate);
-  const [activePresetId, setActivePresetId] = useState<string | undefined>(
-    DEFAULT_HISTORICAL_PRESET.id,
+  const [mode, setMode] = useState<WeatherMode>(initMode);
+  const [showWeatherFx, setShowWeatherFx] = useState(
+    () => initialUrl.showWeatherFx ?? initMode === 'live',
   );
+  const [dockExpanded, setDockExpanded] = useState(
+    () => initMode === 'historical' || (initMode === 'live' && initialUrl.timelineIndex !== undefined),
+  );
+  const [unit, setUnit] = useState<TempUnit>('F');
+  const [metric, setMetric] = useState<MetricLayer>(() => initialUrl.metric ?? 'temperature');
+  const [precipView, setPrecipView] = useState<PrecipView>(() => initialUrl.precipView ?? 'rate');
+
+  const [startDate, setStartDate] = useState(
+    () => initialUrl.startDate ?? DEFAULT_HISTORICAL_PRESET.startDate,
+  );
+  const [endDate, setEndDate] = useState(
+    () => initialUrl.endDate ?? DEFAULT_HISTORICAL_PRESET.endDate,
+  );
+  const [activePresetId, setActivePresetId] = useState<string | undefined>(initPresetId);
 
   const [dataset, setDataset] = useState<WeatherDatasetResponse | null>(null);
   const [alertsData, setAlertsData] = useState<AlertsResponse | null>(null);
@@ -256,17 +274,27 @@ export function App() {
   const [isLoading, setIsLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const [selectedCode, setSelectedCode] = useState<string | null>(null);
-  const [selectedCity, setSelectedCity] = useState('');
-  const [detailedStateMode, setDetailedStateMode] = useState(false);
+  const [selectedCode, setSelectedCode] = useState<string | null>(
+    () => initialUrl.selectedCode ?? null,
+  );
+  const [selectedCity, setSelectedCity] = useState(
+    () =>
+      initialUrl.selectedCity ??
+      (initialUrl.selectedCode ? STATE_BY_CODE[initialUrl.selectedCode]?.primaryCity ?? '' : ''),
+  );
+  const [detailedStateMode, setDetailedStateMode] = useState(
+    () => initialUrl.detailedStateMode ?? false,
+  );
   const [refreshTick, setRefreshTick] = useState(0);
 
-  const [timelineIndex, setTimelineIndex] = useState(0);
-  const [liveForecastActive, setLiveForecastActive] = useState(false);
+  const [timelineIndex, setTimelineIndex] = useState(() => initialUrl.timelineIndex ?? 0);
+  const [liveForecastActive, setLiveForecastActive] = useState(
+    () => initMode === 'live' && initialUrl.timelineIndex !== undefined,
+  );
   const [isTimelinePlaying, setIsTimelinePlaying] = useState(false);
   const [timelineSpeed, setTimelineSpeed] = useState(1);
 
-  const [showRadar, setShowRadar] = useState(false);
+  const [showRadar, setShowRadar] = useState(() => initialUrl.showRadar ?? false);
   const [radarFrames, setRadarFrames] = useState<RadarFrame[]>([]);
   const [radarFrameIndex, setRadarFrameIndex] = useState(0);
   const [isRadarPlaying, setIsRadarPlaying] = useState(true);
@@ -277,12 +305,14 @@ export function App() {
   const [radarUnavailable, setRadarUnavailable] = useState(false);
   const [radarRetryTick, setRadarRetryTick] = useState(0);
 
-  const [showWind, setShowWind] = useState(false);
+  const [showWind, setShowWind] = useState(() => initialUrl.showWind ?? false);
   const [fxShowcase, setFxShowcase] = useState(false);
   const [mapZoom, setMapZoom] = useState(1);
   const [mapViewModified, setMapViewModified] = useState(false);
   const [mapResetTick, setMapResetTick] = useState(0);
-  const [showAlertPolygons, setShowAlertPolygons] = useState(true);
+  const [showAlertPolygons, setShowAlertPolygons] = useState(
+    () => initialUrl.showAlertPolygons ?? true,
+  );
   const [exportOpen, setExportOpen] = useState(false);
   const [exportScope, setExportScope] = useState<ExportScope>('national');
   const [exportFormat, setExportFormat] = useState<ExportFormat>('pdf');
@@ -291,6 +321,16 @@ export function App() {
   const datasetAbortRef = useRef<AbortController | null>(null);
   const datasetRef = useRef<WeatherDatasetResponse | null>(null);
   datasetRef.current = dataset;
+  const pendingUrlTimelineRef = useRef<number | null>(initialUrl.timelineIndex ?? null);
+  const initialLoadOptsRef = useRef({
+    targetMode: initMode,
+    start: initialUrl.startDate ?? DEFAULT_HISTORICAL_PRESET.startDate,
+    end: initialUrl.endDate ?? DEFAULT_HISTORICAL_PRESET.endDate,
+    presetId: initPresetId,
+    defaultFrame: initPresetId
+      ? HISTORICAL_PRESETS.find((p) => p.id === initPresetId)?.defaultFrameIndex
+      : undefined,
+  });
 
   const selectedMeta = selectedCode ? (STATE_BY_CODE[selectedCode] ?? null) : null;
 
@@ -372,7 +412,23 @@ export function App() {
         if (controller.signal.aborted) return;
         setDataset(json);
 
-        if (opts.targetMode === 'historical') {
+        const pendingTimeline = pendingUrlTimelineRef.current;
+        pendingUrlTimelineRef.current = null;
+
+        if (pendingTimeline !== null) {
+          const clampedIdx = clamp(
+            pendingTimeline,
+            0,
+            Math.max(0, json.timelineHours.length - 1),
+          );
+          setTimelineIndex(clampedIdx);
+          if (opts.targetMode === 'live') {
+            setLiveForecastActive(true);
+            await alertsPromise;
+          } else {
+            setLiveForecastActive(false);
+          }
+        } else if (opts.targetMode === 'historical') {
           const fallbackIdx =
             opts.defaultFrame ??
             Math.min(Math.floor(json.timelineHours.length / 2), json.timelineHours.length - 1);
@@ -384,6 +440,7 @@ export function App() {
           await alertsPromise;
         }
       } catch (err) {
+        pendingUrlTimelineRef.current = null;
         if (!isAbortError(err)) {
           const msg = err instanceof Error ? err.message : 'Unable to load weather dataset';
           setErrorMsg(
@@ -402,7 +459,7 @@ export function App() {
   );
 
   useEffect(() => {
-    void loadDataset({ targetMode: 'live' });
+    void loadDataset(initialLoadOptsRef.current);
     return () => datasetAbortRef.current?.abort();
   }, [loadDataset]);
 
@@ -573,6 +630,7 @@ export function App() {
   );
 
   const enterHistorical = (start: string, end: string, preset?: HistoricalPreset) => {
+    pendingUrlTimelineRef.current = null;
     if (mode !== 'historical') {
       setMode('historical');
       setShowWeatherFx(false);
@@ -594,6 +652,7 @@ export function App() {
 
   const handleModeChange = (nextMode: WeatherMode) => {
     if (nextMode === mode) return;
+    pendingUrlTimelineRef.current = null;
     if (nextMode === 'live') {
       setMode('live');
       setLiveForecastActive(false);
@@ -654,6 +713,47 @@ export function App() {
     return count;
   }, [showWeatherFx, dataset, fxShowcase, statePhenomena, metric]);
 
+  useEffect(() => {
+    if (typeof window === 'undefined' || pendingUrlTimelineRef.current !== null) return;
+    const nextSearch = serializeUrlState({
+      mode,
+      startDate,
+      endDate,
+      presetId: activePresetId,
+      selectedCode,
+      selectedCity,
+      detailedStateMode,
+      metric,
+      precipView,
+      showRadar,
+      showWind,
+      showWeatherFx,
+      showAlertPolygons,
+      timelineIndex,
+      liveForecastActive,
+    });
+    if (window.location.search !== nextSearch) {
+      const nextUrl = `${window.location.pathname}${nextSearch}${window.location.hash}`;
+      window.history.replaceState(null, '', nextUrl);
+    }
+  }, [
+    mode,
+    startDate,
+    endDate,
+    activePresetId,
+    selectedCode,
+    selectedCity,
+    detailedStateMode,
+    metric,
+    precipView,
+    showRadar,
+    showWind,
+    showWeatherFx,
+    showAlertPolygons,
+    timelineIndex,
+    liveForecastActive,
+  ]);
+
   const datasetMatch = dataset && dataset.mode === mode ? dataset : null;
   const liveDataset = dataset && dataset.mode === 'live' ? dataset : null;
   const activeLiveTimestamp = liveDataset?.fetchedAt;
@@ -702,6 +802,7 @@ export function App() {
         statesMeta={US_STATES}
         onSelectState={handleSelectState}
         onRefresh={() => {
+          pendingUrlTimelineRef.current = null;
           setRefreshTick((t) => t + 1);
           void loadDataset({
             targetMode: mode,

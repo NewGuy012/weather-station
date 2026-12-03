@@ -96,6 +96,11 @@ export const Image = icon(
   ],
   [[9, 9, 2]],
 );
+export const Link2 = icon([
+  'M9 17H7A5 5 0 0 1 7 7h2',
+  'M15 7h2a5 5 0 1 1 0 10h-2',
+  'M8 12h8',
+]);
 export const MapPinned = icon(
   [
     'M18 8c0 3.613-3.869 7.429-5.393 8.795a1 1 0 0 1-1.214 0C9.87 15.429 6 11.613 6 8a6 6 0 0 1 12 0',
