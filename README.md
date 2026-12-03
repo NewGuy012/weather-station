@@ -21,11 +21,11 @@ An interactive 50-state US weather atlas with historical archives, live forecast
 
 ## Features
 
-- **50-State Interactive Map** — Explore temperatures, feels-like, precipitation (rate, total, and live chance via `P`), wind, humidity, AQI, and UV across all 50 states in light or dark mode.
-- **Live & Historical Weather** — Opens directly on **Live** current observations and active NWS severe alerts, or switch to **Historical** for curated US weather events, custom dates back to 1940, and archive timeline playback.
+- **50-State Interactive Map** — Explore temperatures, feels-like, **Temp vs Normal** (`1991–2020` climate anomaly), precipitation (rate, total, and live chance via `P`), wind, humidity, AQI, and UV across all 50 states in light or dark mode.
+- **Live 72h Forecast & Historical Archive** — Opens directly on **Live** current observations with active NWS severe alerts (browseable via the national alerts feed or clickable map polygons) and a **72h Forecast Sweep** (`Now → +72h`), or switch to **Historical** for curated US weather events, custom dates back to 1940, and archive timeline playback.
 - **State Details & Top 10 Cities** — Click any state for a dedicated precipitation summary, hourly temperature & precipitation charts, daily forecasts, and a city selector dropdown, or toggle **Top 10** (`D`) to zoom in on its 10 most populated cities.
-- **Radar, Wind & Weather FX** — Overlay animated Doppler radar loops, live wind flow lines, and procedural **Weather FX** (`A`, enabled by default in **Live** mode), using the bottom dock for radar/FX controls and Historical timeline scrubbing.
-- **Export & Printable Reports** — Open **Export Weather Report** from the top-right printer button or a state panel to export PDF briefings, high-res map PNGs, CSV spreadsheets, or JSON across **All 50 States**, region/search-filtered **Select States**, multi-condition `OR`/`AND` **Temperature Conditions**, or a selected state.
+- **Radar, Wind & Weather FX** — Overlay animated Doppler radar loops, live wind flow lines, and procedural **Weather FX** (`A`, enabled by default in **Live** mode), using the bottom dock for radar/FX controls and Forecast/Archive timeline scrubbing.
+- **Shareable Links & Export Reports** — Copy a permalink URL to any view from the top-right link button, or open **Export Weather Report** from the printer button / state panel to export PDF briefings, high-res map PNGs, CSV spreadsheets, or JSON across **All 50 States**, region/search-filtered **Select States**, multi-condition `OR`/`AND` **Temperature Conditions**, or a selected state.
 - **Settings & Controls** — Configure units (`°F`/`°C`), light/dark theme, and colormaps (`C` / `Shift+C`) from the top-right Settings menu, plus pan (drag or hold `Space`) and zoom (`+`/`-`/`0` or scroll).
 
 [![Detailed State Mode — California Top 10 Populated Cities with Weather FX (Dark Mode)](docs/screenshot-detailed.png)](https://weather-station.juyoung-m-yoo.workers.dev/)
@@ -49,6 +49,7 @@ bun run check                    # Typecheck, build, and dry-run Cloudflare depl
 bun run build && bun run deploy  # Build and deploy to Cloudflare Workers
 bun run preview                  # Preview the production bundle locally
 bun run seed                     # Regenerate the default historical snapshot
+bun run normals                  # Regenerate 1991–2020 NOAA NCEI state climate normals
 ```
 
 </details>
@@ -59,7 +60,7 @@ bun run seed                     # Regenerate the default historical snapshot
 | :--- | :--- |
 | Frontend | React 19, TypeScript, Tailwind CSS v4, `d3-geo` + `us-atlas` |
 | Backend & Edge | Cloudflare Workers, Bun (dev & client bundler), Edge Cache API |
-| Weather & Radar | Open-Meteo (Forecast, ERA5, Air Quality), NOAA/NWS Alerts, NOAA MRMS & IEM NEXRAD |
+| Weather & Radar | Open-Meteo (Forecast, ERA5, Air Quality), NOAA/NWS Alerts, NOAA NCEI 1991–2020 Normals, NOAA MRMS & IEM NEXRAD |
 
 ## Project Structure
 
