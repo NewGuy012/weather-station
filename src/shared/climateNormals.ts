@@ -1,6 +1,6 @@
 import normalsData from './climateNormals.json';
 import { STATE_BY_CODE } from './states';
-import { toNullProto } from './units';
+import { clamp, parseIsoMs, round1, toNullProto } from './units';
 
 type MonthlyNormalPair = readonly [avgHighF: number, avgLowF: number];
 
@@ -27,10 +27,6 @@ function monthMidDay(year: number, month0: number): number {
   return daysInMonth(year, month0) / 2 + 0.5;
 }
 
-function round1(val: number): number {
-  return Math.round(val * 10) / 10;
-}
-
 function parseTimestampParts(isoTimestamp: string): ParsedDateParts | null {
   const trimmed = isoTimestamp.trim();
   const match = trimmed.match(
@@ -38,13 +34,9 @@ function parseTimestampParts(isoTimestamp: string): ParsedDateParts | null {
   );
   if (!match) return null;
 
-  const hasZone = Boolean(match[6]);
-  if (hasZone) {
-    const normalized = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}Z$/.test(trimmed)
-      ? `${trimmed.slice(0, -1)}:00Z`
-      : trimmed;
-    const ms = Date.parse(normalized);
-    if (!Number.isFinite(ms)) return null;
+  if (match[6]) {
+    const ms = parseIsoMs(trimmed);
+    if (ms === null) return null;
     const d = new Date(ms);
     return {
       year: d.getUTCFullYear(),
@@ -61,7 +53,7 @@ function parseTimestampParts(isoTimestamp: string): ParsedDateParts | null {
   const day = Number(match[3]);
   const hour = match[4] !== undefined ? Number(match[4]) : null;
   const minute = match[5] !== undefined ? Number(match[5]) : 0;
-  if (month0 < 0 || month0 > 11 || day < 1 || day > 31) return null;
+  if (month0 < 0 || month0 > 11 || day < 1 || day > daysInMonth(year, month0)) return null;
   if (hour !== null && (hour < 0 || hour > 23 || minute < 0 || minute > 59)) return null;
 
   return { year, month0, day, hour, minute, isUtc: false };
@@ -101,7 +93,7 @@ function getInterpolatedMonthlyPair(
   const pairB = pairs[mB];
   if (!pairA || !pairB) return null;
 
-  const clampedT = Math.max(0, Math.min(1, t));
+  const clampedT = clamp(t, 0, 1);
   const dailyHighF = pairA[0] + (pairB[0] - pairA[0]) * clampedT;
   const dailyLowF = pairA[1] + (pairB[1] - pairA[1]) * clampedT;
   return {
@@ -111,29 +103,7 @@ function getInterpolatedMonthlyPair(
   };
 }
 
-/** Smoothly interpolate 1991–2020 monthly high/low climate normals for a state and date. */
-export function getMonthlyNormals(
-  stateCode: string,
-  isoTimestamp: string,
-): { dailyHighF: number; dailyLowF: number; dailyMeanF: number } | null {
-  const upper = stateCode.trim().toUpperCase();
-  const pairs = NORMALS_BY_STATE[upper];
-  if (!pairs) return null;
-  const parts = parseTimestampParts(isoTimestamp);
-  if (!parts) return null;
-  const interp = getInterpolatedMonthlyPair(pairs, parts);
-  if (!interp) return null;
-  return {
-    dailyHighF: round1(interp.dailyHighF),
-    dailyLowF: round1(interp.dailyLowF),
-    dailyMeanF: round1(interp.dailyMeanF),
-  };
-}
-
-/**
- * Estimate expected normal temperature (°F) at a state/longitude and timestamp using
- * continuous monthly interpolation + a diurnal cosine cycle (trough ~03:00, peak ~15:00 local).
- */
+/** Expected normal (°F) via monthly interpolation + diurnal cosine cycle (trough ~03:00, peak ~15:00 local). */
 export function getExpectedNormalTempF(
   stateCode: string,
   isoTimestamp: string,
@@ -148,27 +118,17 @@ export function getExpectedNormalTempF(
   if (!interp) return null;
 
   const { dailyHighF, dailyLowF, dailyMeanF } = interp;
-  if (parts.hour === null) {
-    return {
-      normalF: round1(dailyMeanF),
-      dailyHighF: round1(dailyHighF),
-      dailyLowF: round1(dailyLowF),
-      dailyMeanF: round1(dailyMeanF),
-    };
+  let normalF = dailyMeanF;
+  if (parts.hour !== null) {
+    let localHour = parts.hour + parts.minute / 60;
+    if (parts.isUtc) {
+      const refLon =
+        typeof lon === 'number' && Number.isFinite(lon) ? lon : STATE_BY_CODE[upper]?.lon ?? -95;
+      localHour = (((localHour + refLon / 15) % 24) + 24) % 24;
+    }
+    const halfRange = (dailyHighF - dailyLowF) / 2;
+    normalF = dailyMeanF - halfRange * Math.cos(((localHour - 3) / 24) * 2 * Math.PI);
   }
-
-  let localHour: number;
-  if (parts.isUtc) {
-    const refLon =
-      typeof lon === 'number' && Number.isFinite(lon) ? lon : STATE_BY_CODE[upper]?.lon ?? -95;
-    const utcHour = parts.hour + parts.minute / 60;
-    localHour = (((utcHour + refLon / 15) % 24) + 24) % 24;
-  } else {
-    localHour = parts.hour + parts.minute / 60;
-  }
-
-  const halfRange = (dailyHighF - dailyLowF) / 2;
-  const normalF = dailyMeanF - halfRange * Math.cos(((localHour - 3) / 24) * 2 * Math.PI);
   return {
     normalF: round1(normalF),
     dailyHighF: round1(dailyHighF),
@@ -177,7 +137,6 @@ export function getExpectedNormalTempF(
   };
 }
 
-/** Compute temperature anomaly (°F vs 1991–2020 normal) for a state/timestamp. */
 export function computeTempAnomalyF(
   temperatureF: number,
   stateCode: string,
@@ -186,6 +145,5 @@ export function computeTempAnomalyF(
 ): number | null {
   if (!Number.isFinite(temperatureF)) return null;
   const expected = getExpectedNormalTempF(stateCode, isoTimestamp, lon);
-  if (!expected) return null;
-  return round1(temperatureF - expected.normalF);
+  return expected ? round1(temperatureF - expected.normalF) : null;
 }

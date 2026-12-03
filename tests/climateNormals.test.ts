@@ -18,7 +18,6 @@ import {
   CLIMATE_NORMALS_PERIOD,
   computeTempAnomalyF,
   getExpectedNormalTempF,
-  getMonthlyNormals,
 } from '../src/shared/climateNormals';
 import normalsJson from '../src/shared/climateNormals.json';
 import { STATE_BY_CODE, US_STATES } from '../src/shared/states';
@@ -44,8 +43,8 @@ describe('1991–2020 Climate Normals & Anomaly Layer', () => {
   });
 
   test('interpolates smoothly across months/years and applies diurnal solar cycle', () => {
-    const decEnd = getMonthlyNormals('TX', '2024-12-31T23:00:00Z');
-    const janStart = getMonthlyNormals('TX', '2025-01-01T00:00:00Z');
+    const decEnd = getExpectedNormalTempF('TX', '2024-12-31T23:00:00Z');
+    const janStart = getExpectedNormalTempF('TX', '2025-01-01T00:00:00Z');
     expect(decEnd).not.toBeNull();
     expect(janStart).not.toBeNull();
     expect(Math.abs(decEnd!.dailyMeanF - janStart!.dailyMeanF)).toBeLessThan(0.2);
@@ -63,8 +62,9 @@ describe('1991–2020 Climate Normals & Anomaly Layer', () => {
     const laUtcNight = getExpectedNormalTempF('CA', '2023-07-16T11:00Z');
     expect(laUtcAfternoon!.normalF).toBeGreaterThan(laUtcNight!.normalF + 12);
 
-    // Prototype safety
-    expect(getMonthlyNormals('__proto__', '2024-07-15T12:00Z')).toBeNull();
+    // Prototype & invalid calendar date safety
+    expect(getExpectedNormalTempF('__proto__', '2024-07-15T12:00Z')).toBeNull();
+    expect(getExpectedNormalTempF('CA', '2024-02-31T12:00')).toBeNull();
     expect(computeTempAnomalyF(95, 'toString', '2024-07-15T12:00Z')).toBeNull();
   });
 

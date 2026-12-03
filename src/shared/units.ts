@@ -1,4 +1,4 @@
-import type { TempUnit } from './types';
+import type { TempUnit, WeatherAlert } from './types';
 
 export const TRACE_PRECIP_MM = 0.05;
 
@@ -6,8 +6,46 @@ export function clamp(val: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, val));
 }
 
+export function round1(val: number): number {
+  return Math.round(val * 10) / 10;
+}
+
+export function parseIsoMs(iso: string | undefined): number | null {
+  if (!iso) return null;
+  const normalized = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}Z$/.test(iso)
+    ? `${iso.slice(0, -1)}:00Z`
+    : iso;
+  const ms = Date.parse(normalized);
+  return Number.isFinite(ms) ? ms : null;
+}
+
 export function toNullProto<T extends object>(obj: T): T {
   return Object.assign(Object.create(null), obj);
+}
+
+const ALERT_SEVERITY_RANK: Record<WeatherAlert['severity'], number> = {
+  Extreme: 0,
+  Severe: 1,
+  Moderate: 2,
+  Minor: 3,
+  Unknown: 4,
+};
+
+export function compareWeatherAlerts(
+  a: Pick<WeatherAlert, 'severity' | 'effective' | 'event'>,
+  b: Pick<WeatherAlert, 'severity' | 'effective' | 'event'>,
+): number {
+  return (
+    ALERT_SEVERITY_RANK[a.severity] - ALERT_SEVERITY_RANK[b.severity] ||
+    b.effective.localeCompare(a.effective) ||
+    a.event.localeCompare(b.event)
+  );
+}
+
+export function isStaleResponse(
+  data: { stale?: boolean; warnings?: readonly unknown[] } | null | undefined,
+): boolean {
+  return Boolean(data?.stale || data?.warnings?.includes('stale-cache'));
 }
 
 export function fToC(tempF: number): number {

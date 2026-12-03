@@ -1,4 +1,5 @@
 import { US_STATES } from '../../shared/states';
+import { round1 } from '../../shared/units';
 
 const INVENTORY_URL =
   'https://www.ncei.noaa.gov/data/normals-monthly/1991-2020/doc/inventory_30yr.txt';
@@ -44,10 +45,6 @@ function parseInventory(text: string): Array<Omit<StationCandidate, 'distKm'>> {
     out.push({ id, lat, lon, state, name: (rawName ?? '').trim() });
   }
   return out;
-}
-
-function round1(val: number): number {
-  return Math.round(val * 10) / 10;
 }
 
 console.log('Downloading NOAA NCEI 1991–2020 station inventory...');
