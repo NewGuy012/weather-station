@@ -190,6 +190,9 @@ interface CachePolicy<T> {
   staleGraceMs?: number;
   allowStale?: boolean;
   refreshCooldownMs?: number | ((cached: T) => number);
+  kv?: {
+    minWriteIntervalMs: number;
+  };
 }
 
 const ALERTS_CACHE_POLICY: CachePolicy<AlertsResponse> = {
@@ -241,12 +244,14 @@ function weatherCacheControl(
 
 function weatherCachePolicy<T extends { warnings?: DataWarning[] }>(
   ttl: number | null,
+  kv?: CachePolicy<T>['kv'],
 ): CachePolicy<T> {
-  if (ttl === null) return { ttlMs: null };
+  if (ttl === null) return { ttlMs: null, ...(kv ? { kv } : {}) };
   return {
     ttlMs: (val) => (hasDegradedWarning(val.warnings) ? PARTIAL_LIVE_TTL_MS : ttl),
     staleGraceMs: WEATHER_STALE_GRACE_MS,
     allowStale: true,
+    ...(kv ? { kv } : {}),
   };
 }
 
@@ -272,7 +277,12 @@ async function getOrCache<T>(
   const now = Date.now();
   const allowRefresh = forceRefresh && policy.ttlMs !== null;
   const allowStale = policy.allowStale !== false;
-  const hit = await cache.getJson<T>(key, now, allowStale);
+  const hit = await cache.getJson<T>(
+    key,
+    now,
+    allowStale,
+    policy.kv ? { useKv: true } : undefined,
+  );
   const cooldownMs =
     hit && typeof policy.refreshCooldownMs === 'function'
       ? policy.refreshCooldownMs(hit.value)
@@ -303,7 +313,21 @@ async function getOrCache<T>(
       const val = await fetcher(hit?.value);
       const resolvedTtl = typeof policy.ttlMs === 'function' ? policy.ttlMs(val) : policy.ttlMs;
       const writeTime = Date.now();
-      await cache.setJson(key, val, resolvedTtl, writeTime, policy.staleGraceMs);
+      const degraded = hasDegradedWarning((val as { warnings?: DataWarning[] } | null)?.warnings);
+      await cache.setJson(
+        key,
+        val,
+        resolvedTtl,
+        writeTime,
+        policy.staleGraceMs,
+        policy.kv
+          ? {
+              persistKv: true,
+              minWriteIntervalMs: policy.kv.minWriteIntervalMs,
+              degraded,
+            }
+          : undefined,
+      );
       return { val, expiresAt: resolvedTtl === null ? null : writeTime + resolvedTtl };
     });
     upstreamCooldowns.delete(key);
@@ -394,7 +418,7 @@ async function dispatchApi(
         const { data: dataset, expiresAt } = await cachedJson<WeatherDatasetResponse>(
           cache,
           'live:states',
-          weatherCachePolicy(LIVE_WEATHER_TTL_MS),
+          weatherCachePolicy(LIVE_WEATHER_TTL_MS, { minWriteIntervalMs: 5 * 60_000 }),
           (previous) => fetchAllStatesLive(previous?.states),
           forceRefresh,
         );
@@ -424,7 +448,7 @@ async function dispatchApi(
       const { data: dataset, expiresAt } = await cachedJson<WeatherDatasetResponse>(
         cache,
         `hist:states:${startDate}:${endDate}`,
-        weatherCachePolicy(ttl),
+        weatherCachePolicy(ttl, preset ? { minWriteIntervalMs: 60 * 60_000 } : undefined),
         (previous) =>
           fetchAllStatesHistorical({
             startDate,

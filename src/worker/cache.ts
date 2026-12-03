@@ -25,10 +25,44 @@ interface MemoryEntry<T> {
 const MAX_MEMORY_ENTRIES = 32;
 const MAX_BLOB_MEMORY_BYTES = 16 * 1024 * 1024;
 const HISTORICAL_EDGE_TTL_SECONDS = 7 * 24 * 60 * 60;
+const KV_MIN_TTL_SECONDS = 60;
+const KV_READ_CACHE_TTL_SECONDS = 60;
+const KV_ERROR_BACKOFF_MS = 15 * 60_000;
+const KV_KEY_PREFIX = 'json:';
+const JSON_CONTENT_TYPE = 'application/json; charset=utf-8';
+
+interface KvWriteRecord {
+  writtenAt: number;
+  degraded: boolean;
+}
+
+interface KvEnvelope<T> {
+  v: T;
+  c: number;
+  e: number | null;
+  s: number | null;
+}
+
+export interface KvCacheNamespace {
+  get<T = unknown>(key: string, options: { type: 'json'; cacheTtl?: number }): Promise<T | null>;
+  put(key: string, value: string, options?: { expirationTtl?: number }): Promise<void>;
+}
+
+export interface KvJsonGetOptions {
+  useKv?: boolean;
+}
+
+export interface KvJsonSetOptions {
+  persistKv?: boolean;
+  minWriteIntervalMs?: number;
+  degraded?: boolean;
+}
 
 const memoryJsonCache = new Map<string, MemoryEntry<unknown>>();
 const memoryBlobCache = new Map<string, MemoryEntry<Uint8Array>>();
+const kvWriteHistory = new Map<string, KvWriteRecord>();
 let memoryBlobBytes = 0;
+let kvWriteBackoffUntil = 0;
 
 const setBoundedJson = (key: string, entry: MemoryEntry<unknown>) =>
   setBoundedLru(memoryJsonCache, key, entry, MAX_MEMORY_ENTRIES);
@@ -80,7 +114,49 @@ function parseNumHeader(res: Response, name: string): number | null {
 export function clearWorkerMemoryCache(): void {
   memoryJsonCache.clear();
   memoryBlobCache.clear();
+  kvWriteHistory.clear();
   memoryBlobBytes = 0;
+  kvWriteBackoffUntil = 0;
+}
+
+function isValidKvEnvelope<T>(raw: unknown): raw is KvEnvelope<T> {
+  if (!raw || typeof raw !== 'object') return false;
+  const candidate = raw as Partial<KvEnvelope<T>>;
+  return (
+    candidate.v !== undefined &&
+    candidate.v !== null &&
+    typeof candidate.c === 'number' &&
+    Number.isFinite(candidate.c) &&
+    (candidate.e === null || (typeof candidate.e === 'number' && Number.isFinite(candidate.e))) &&
+    (candidate.s === null || (typeof candidate.s === 'number' && Number.isFinite(candidate.s)))
+  );
+}
+
+function toCacheHit<T>(entry: MemoryEntry<T>, stale: boolean): CacheHit<T> {
+  return {
+    value: entry.value,
+    createdAt: entry.createdAt,
+    expiresAt: entry.expiresAt,
+    staleUntil: entry.staleUntil,
+    stale,
+  };
+}
+
+function resolveCacheWindow(
+  ttlMs: number | null,
+  now: number,
+  staleGraceMs?: number,
+): { expiresAt: number | null; staleUntil: number | null; retentionSeconds: number } {
+  if (ttlMs === null) {
+    return { expiresAt: null, staleUntil: null, retentionSeconds: HISTORICAL_EDGE_TTL_SECONDS };
+  }
+  const resolvedGraceMs = Math.max(0, staleGraceMs ?? 0);
+  const expiresAt = now + ttlMs;
+  return {
+    expiresAt,
+    staleUntil: expiresAt + resolvedGraceMs,
+    retentionSeconds: Math.max(1, Math.ceil((ttlMs + resolvedGraceMs) / 1000)),
+  };
 }
 
 export interface WaitUntilContext {
@@ -88,7 +164,49 @@ export interface WaitUntilContext {
 }
 
 export class WorkerWeatherCache {
-  constructor(private readonly ctx?: WaitUntilContext) {}
+  constructor(
+    private readonly ctx?: WaitUntilContext,
+    private readonly kv?: KvCacheNamespace,
+  ) {}
+
+  private async scheduleBackground(op: Promise<unknown>): Promise<void> {
+    if (this.ctx) {
+      this.ctx.waitUntil(op);
+    } else {
+      await op;
+    }
+  }
+
+  private async putEdgeEntry(opts: {
+    kind: 'json' | 'blob';
+    key: string;
+    contentType: string;
+    body: BodyInit;
+    maxAgeSeconds: number;
+    createdAt: number;
+    expiresAt: number | null;
+    staleUntil: number | null;
+  }): Promise<void> {
+    const edgeCache = getDefaultEdgeCache();
+    if (!edgeCache) return;
+
+    const headers = new Headers({
+      'Content-Type': opts.contentType,
+      'Cache-Control': `public, max-age=${Math.max(1, opts.maxAgeSeconds)}`,
+      'X-Cache-Created-At': String(opts.createdAt),
+    });
+    if (opts.expiresAt !== null) {
+      headers.set('X-Cache-Expires-At', String(opts.expiresAt));
+    }
+    if (opts.staleUntil !== null) {
+      headers.set('X-Cache-Stale-Until', String(opts.staleUntil));
+    }
+
+    const putOp = edgeCache
+      .put(makeCacheRequest(opts.kind, opts.key), new Response(opts.body, { headers }))
+      .catch(() => {});
+    await this.scheduleBackground(putOp);
+  }
 
   private async getEntry<T>(
     kind: 'json' | 'blob',
@@ -168,63 +286,166 @@ export class WorkerWeatherCache {
     now: number,
     staleGraceMs?: number,
   ): Promise<void> {
-    const expiresAt = ttlMs === null ? null : now + ttlMs;
-    const resolvedGraceMs =
-      ttlMs === null ? null : kind === 'json' ? Math.max(0, staleGraceMs ?? 0) : 0;
-    const staleUntil =
-      expiresAt === null || resolvedGraceMs === null ? null : expiresAt + resolvedGraceMs;
+    const { expiresAt, staleUntil, retentionSeconds } = resolveCacheWindow(
+      ttlMs,
+      now,
+      kind === 'json' ? staleGraceMs : 0,
+    );
     storeMemory(key, { value, contentType, createdAt: now, expiresAt, staleUntil });
 
     const edgeCache = getDefaultEdgeCache();
     if (!edgeCache) return;
 
     // Retain expired JSON at the edge within the configured stale grace window
-    const maxAge =
-      ttlMs === null
-        ? HISTORICAL_EDGE_TTL_SECONDS
-        : Math.max(1, Math.ceil((ttlMs + (resolvedGraceMs ?? 0)) / 1000));
-    const headers = new Headers({
-      'Content-Type': contentType,
-      'Cache-Control': `public, max-age=${maxAge}`,
-      'X-Cache-Created-At': String(now),
+    await this.putEdgeEntry({
+      kind,
+      key,
+      contentType,
+      body,
+      maxAgeSeconds: retentionSeconds,
+      createdAt: now,
+      expiresAt,
+      staleUntil,
     });
-    if (expiresAt !== null) {
-      headers.set('X-Cache-Expires-At', String(expiresAt));
-    }
-    if (staleUntil !== null) {
-      headers.set('X-Cache-Stale-Until', String(staleUntil));
-    }
+  }
 
-    const putOp = edgeCache
-      .put(makeCacheRequest(kind, key), new Response(body, { headers }))
-      .catch(() => {});
+  private async readFromKv<T>(
+    key: string,
+    now: number,
+    includeStale: boolean,
+    fallbackStaleHit: { entry: MemoryEntry<T>; stale: boolean } | null,
+  ): Promise<{ entry: MemoryEntry<T>; stale: boolean } | null> {
+    if (!this.kv) return fallbackStaleHit;
 
-    if (this.ctx) {
-      this.ctx.waitUntil(putOp);
-    } else {
-      await putOp;
+    try {
+      const raw = await this.kv.get<KvEnvelope<T>>(`${KV_KEY_PREFIX}${key}`, {
+        type: 'json',
+        cacheTtl: KV_READ_CACHE_TTL_SECONDS,
+      });
+      if (!isValidKvEnvelope<T>(raw)) return fallbackStaleHit;
+
+      const staleUntil = raw.e === null ? null : (raw.s ?? raw.e);
+      const expired = raw.e !== null && raw.e <= now;
+      const beyondStale = staleUntil !== null && staleUntil <= now;
+      if (expired && (!includeStale || beyondStale)) {
+        return fallbackStaleHit;
+      }
+      if (expired && fallbackStaleHit && fallbackStaleHit.entry.createdAt >= raw.c) {
+        return fallbackStaleHit;
+      }
+
+      const entry: MemoryEntry<T> = {
+        value: raw.v,
+        contentType: JSON_CONTENT_TYPE,
+        createdAt: raw.c,
+        expiresAt: raw.e,
+        staleUntil,
+      };
+      setBoundedJson(key, entry);
+
+      if (!expired) {
+        const edgeMaxAge =
+          raw.e === null
+            ? HISTORICAL_EDGE_TTL_SECONDS
+            : Math.max(1, Math.ceil(((staleUntil ?? raw.e) - now) / 1000));
+        await this.putEdgeEntry({
+          kind: 'json',
+          key,
+          contentType: JSON_CONTENT_TYPE,
+          body: JSON.stringify(raw.v),
+          maxAgeSeconds: edgeMaxAge,
+          createdAt: raw.c,
+          expiresAt: raw.e,
+          staleUntil,
+        });
+      }
+
+      return { entry, stale: expired };
+    } catch (err) {
+      console.warn(
+        JSON.stringify({
+          level: 'warn',
+          event: 'kv_read_error',
+          key,
+          reason: err instanceof Error ? err.message : String(err),
+        }),
+      );
+      return fallbackStaleHit;
     }
   }
 
-  async getJson<T>(key: string, now = Date.now(), includeStale = false): Promise<CacheHit<T> | null> {
-    const hit = await this.getEntry(
+  private async persistToKv<T>(
+    key: string,
+    value: T,
+    ttlMs: number | null,
+    now: number,
+    staleGraceMs: number | undefined,
+    opts: KvJsonSetOptions,
+  ): Promise<void> {
+    if (!this.kv || !opts.persistKv) return;
+    if (now < kvWriteBackoffUntil) return;
+
+    const prevWrite = kvWriteHistory.get(key);
+    const minInterval = Math.max(0, opts.minWriteIntervalMs ?? 0);
+    const degraded = Boolean(opts.degraded);
+    const recoveringFromDegraded = Boolean(prevWrite?.degraded && !degraded);
+    if (
+      prevWrite &&
+      minInterval > 0 &&
+      now - prevWrite.writtenAt < minInterval &&
+      !recoveringFromDegraded
+    ) {
+      return;
+    }
+
+    const { expiresAt, staleUntil, retentionSeconds } = resolveCacheWindow(ttlMs, now, staleGraceMs);
+    const expirationTtl = Math.max(KV_MIN_TTL_SECONDS, retentionSeconds);
+
+    setBoundedLru(kvWriteHistory, key, { writtenAt: now, degraded }, MAX_MEMORY_ENTRIES);
+    const envelope: KvEnvelope<T> = { v: value, c: now, e: expiresAt, s: staleUntil };
+    const kvPutOp = this.kv
+      .put(`${KV_KEY_PREFIX}${key}`, JSON.stringify(envelope), { expirationTtl })
+      .catch((err) => {
+        kvWriteHistory.delete(key);
+        kvWriteBackoffUntil = now + KV_ERROR_BACKOFF_MS;
+        console.warn(
+          JSON.stringify({
+            level: 'warn',
+            event: 'kv_write_error',
+            key,
+            reason: err instanceof Error ? err.message : String(err),
+          }),
+        );
+      });
+    await this.scheduleBackground(kvPutOp);
+  }
+
+  async getJson<T>(
+    key: string,
+    now = Date.now(),
+    includeStale = false,
+    opts?: KvJsonGetOptions,
+  ): Promise<CacheHit<T> | null> {
+    const hit = await this.getEntry<T>(
       'json',
-      memoryJsonCache,
-      setBoundedJson,
+      memoryJsonCache as Map<string, MemoryEntry<T>>,
+      setBoundedJson as (k: string, e: MemoryEntry<T>) => void,
       undefined,
       key,
-      (r) => r.json(),
+      (r) => r.json() as Promise<T>,
       now,
       includeStale,
     );
-    if (!hit) return null;
-    return {
-      value: hit.entry.value as T,
-      createdAt: hit.entry.createdAt,
-      expiresAt: hit.entry.expiresAt,
-      staleUntil: hit.entry.staleUntil,
-      stale: hit.stale,
-    };
+    if (hit && !hit.stale) {
+      return toCacheHit(hit.entry, false);
+    }
+
+    if (this.kv && opts?.useKv) {
+      const kvHit = await this.readFromKv<T>(key, now, includeStale, hit);
+      if (kvHit) return toCacheHit(kvHit.entry, kvHit.stale);
+    }
+
+    return hit ? toCacheHit(hit.entry, hit.stale) : null;
   }
 
   async setJson<T>(
@@ -233,18 +454,22 @@ export class WorkerWeatherCache {
     ttlMs: number | null,
     now = Date.now(),
     staleGraceMs?: number,
+    opts?: KvJsonSetOptions,
   ): Promise<void> {
     await this.setEntry(
       'json',
       setBoundedJson,
       key,
       value,
-      'application/json; charset=utf-8',
+      JSON_CONTENT_TYPE,
       JSON.stringify(value),
       ttlMs,
       now,
       staleGraceMs,
     );
+    if (opts?.persistKv) {
+      await this.persistToKv(key, value, ttlMs, now, staleGraceMs, opts);
+    }
   }
 
   async getBlob(key: string, now = Date.now()): Promise<BlobCacheHit | null> {

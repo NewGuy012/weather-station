@@ -9,7 +9,7 @@ import type {
   StateDetailResponse,
   WeatherDatasetResponse,
 } from '../src/shared/types';
-import { WorkerWeatherCache, clearWorkerMemoryCache } from '../src/worker/cache';
+import { type KvCacheNamespace, WorkerWeatherCache, clearWorkerMemoryCache } from '../src/worker/cache';
 import workerApp from '../src/worker/index';
 
 function makeAlerts(fetchedAt: string, totalActive = 0, byState: AlertsResponse['byState'] = {}): AlertsResponse {
@@ -468,5 +468,219 @@ describe('Cloudflare Worker Entrypoint & Cache', () => {
         (globalThis as unknown as { caches?: unknown }).caches = origCaches;
       }
     }
+  });
+
+  test('shares allowlisted weather snapshots via KV within free-tier write limits', async () => {
+    clearWorkerMemoryCache();
+    clearApiCooldowns();
+
+    const store = new Map<string, { value: string; expirationTtl?: number }>();
+    const kvGets: string[] = [];
+    const kvPuts: Array<{ key: string; expirationTtl?: number }> = [];
+    let failKvPuts = false;
+
+    const mockKv: KvCacheNamespace = {
+      async get<T = unknown>(key: string) {
+        kvGets.push(key);
+        const entry = store.get(key);
+        return entry ? (JSON.parse(entry.value) as T) : null;
+      },
+      async put(key: string, value: string, options?: { expirationTtl?: number }) {
+        kvPuts.push({ key, expirationTtl: options?.expirationTtl });
+        if (failKvPuts) {
+          throw new Error('KV put() daily limit exceeded');
+        }
+        store.set(key, { value, expirationTtl: options?.expirationTtl });
+      },
+    };
+
+    const origFetch = globalThis.fetch;
+    setRetryBaseDelayMs(0);
+    await withMutedConsole(async () => {
+      try {
+        let upstreamCalls = 0;
+        globalThis.fetch = ((input: RequestInfo | URL) => {
+          upstreamCalls += 1;
+          const urlObj = new URL(typeof input === 'string' ? input : input.toString());
+          if (urlObj.hostname === 'api.weather.gov') {
+            return Promise.resolve(Response.json({ features: [] }));
+          }
+          const count = Math.max(
+            1,
+            (urlObj.searchParams.get('latitude') ?? '').split(',').filter(Boolean).length,
+          );
+          if (urlObj.hostname === 'air-quality-api.open-meteo.com') {
+            const aq = Array.from({ length: count }, () => ({ current: { us_aqi: 32, uv_index: 4 } }));
+            return Promise.resolve(Response.json(count === 1 ? aq[0] : aq));
+          }
+          const payload = Array.from({ length: count }, () => ({
+            latitude: 34.05,
+            longitude: -118.24,
+            timezone: 'UTC',
+            current: { time: '2026-12-01T18:00', temperature_2m: 68 },
+            hourly: { time: ['2026-12-01T18:00'], temperature_2m: [68] },
+            daily: { time: ['2026-12-01'], temperature_2m_max: [72], temperature_2m_min: [54] },
+          }));
+          return Promise.resolve(Response.json(count === 1 ? payload[0] : payload));
+        }) as unknown as typeof fetch;
+
+        const waitUntilOps: Promise<unknown>[] = [];
+        const ctx = { waitUntil: (p: Promise<unknown>) => waitUntilOps.push(p) };
+        const env = { WEATHER_CACHE: mockKv };
+
+        // 1. Live states populates L3 KV with 15m TTL + 6h stale grace (22,500s)
+        const liveRes = await workerApp.fetch(new Request('http://localhost/api/states?mode=live'), env, ctx);
+        expect(liveRes.status).toBe(200);
+        await Promise.allSettled(waitUntilOps);
+        waitUntilOps.length = 0;
+
+        expect(kvPuts.some((p) => p.key === 'json:live:states' && p.expirationTtl === 22_500)).toBe(true);
+        const callsAfterLive = upstreamCalls;
+
+        // Cold isolate (cleared L1 memory) serves fresh hit from KV with zero upstream calls
+        clearWorkerMemoryCache();
+        const coldLiveRes = await workerApp.fetch(new Request('http://localhost/api/states?mode=live'), env, ctx);
+        expect(coldLiveRes.status).toBe(200);
+        const coldLiveJson = (await coldLiveRes.json()) as WeatherDatasetResponse;
+        expect(coldLiveJson.cached).toBe(true);
+        expect(coldLiveJson.stale).toBeUndefined();
+        expect(upstreamCalls).toBe(callsAfterLive);
+
+        // 2. Non-seed curated preset persists to KV (7d TTL = 604,800s) and hydrates cold isolates
+        const presetRes = await workerApp.fetch(
+          new Request('http://localhost/api/states?mode=historical&preset=jan-2024-arctic'),
+          env,
+          ctx,
+        );
+        expect(presetRes.status).toBe(200);
+        await Promise.allSettled(waitUntilOps);
+        waitUntilOps.length = 0;
+        expect(
+          kvPuts.some((p) => p.key === 'json:hist:states:2024-01-13:2024-01-16' && p.expirationTtl === 604_800),
+        ).toBe(true);
+
+        const callsAfterPreset = upstreamCalls;
+        clearWorkerMemoryCache();
+        const coldPresetRes = await workerApp.fetch(
+          new Request('http://localhost/api/states?mode=historical&preset=jan-2024-arctic'),
+          env,
+          ctx,
+        );
+        expect(coldPresetRes.status).toBe(200);
+        expect(((await coldPresetRes.json()) as WeatherDatasetResponse).cached).toBe(true);
+        expect(upstreamCalls).toBe(callsAfterPreset);
+
+        // 3. Unbounded/high-churn endpoints bypass KV completely (0 gets, 0 puts)
+        const getsBeforeBypass = kvGets.length;
+        const putsBeforeBypass = kvPuts.length;
+        expect(
+          (await workerApp.fetch(new Request('http://localhost/api/state/CA?mode=live&alerts=0'), env, ctx)).status,
+        ).toBe(200);
+        expect(
+          (await workerApp.fetch(new Request('http://localhost/api/state/CA/cities?mode=live'), env, ctx)).status,
+        ).toBe(200);
+        expect(
+          (
+            await workerApp.fetch(
+              new Request('http://localhost/api/states?mode=historical&startDate=2024-02-01&endDate=2024-02-02'),
+              env,
+              ctx,
+            )
+          ).status,
+        ).toBe(200);
+        expect(
+          (await workerApp.fetch(new Request('http://localhost/api/alerts'), env, ctx)).status,
+        ).toBe(200);
+        expect(
+          (await workerApp.fetch(new Request('http://localhost/api/radar/frames?mode=live'), env, ctx)).status,
+        ).toBe(200);
+        await Promise.allSettled(waitUntilOps);
+        waitUntilOps.length = 0;
+        expect(kvGets.length).toBe(getsBeforeBypass);
+        expect(kvPuts.length).toBe(putsBeforeBypass);
+
+        // 4. Cold-start stale fallback from KV when entry is expired within 6h grace and upstream fails
+        const seedDataset = seedHistorical as unknown as WeatherDatasetResponse;
+        const now = Date.now();
+        store.set('json:live:states', {
+          value: JSON.stringify({
+            v: { ...seedDataset, mode: 'live', source: 'open-meteo-forecast', fetchedAt: 'kv-stale-t' },
+            c: now - 1_200_000,
+            e: now - 300_000,
+            s: now + 5 * 60 * 60_000,
+          }),
+          expirationTtl: 22_500,
+        });
+        clearWorkerMemoryCache();
+        clearApiCooldowns();
+        globalThis.fetch = (() => Promise.reject(new Error('upstream down'))) as unknown as typeof fetch;
+
+        const coldStaleRes = await workerApp.fetch(new Request('http://localhost/api/states?mode=live'), env, ctx);
+        expect(coldStaleRes.status).toBe(200);
+        expect(coldStaleRes.headers.get('Cache-Control')).toBe('no-store');
+        const coldStaleJson = (await coldStaleRes.json()) as WeatherDatasetResponse;
+        expect(coldStaleJson.fetchedAt).toBe('kv-stale-t');
+        expect(coldStaleJson.stale).toBe(true);
+        expect(coldStaleJson.warnings).toContain('stale-cache');
+
+        // 5. Write throttling skips rapid degraded writes, but degraded -> healthy recovery writes immediately
+        clearWorkerMemoryCache();
+        const kvCache = new WorkerWeatherCache(undefined, mockKv);
+        const putsBeforeThrottle = kvPuts.length;
+        await kvCache.setJson('live:states', { v: 1 }, 120_000, 1_000_000, 60_000, {
+          persistKv: true,
+          minWriteIntervalMs: 300_000,
+          degraded: true,
+        });
+        await kvCache.setJson('live:states', { v: 2 }, 120_000, 1_120_000, 60_000, {
+          persistKv: true,
+          minWriteIntervalMs: 300_000,
+          degraded: true,
+        });
+        expect(kvPuts.length).toBe(putsBeforeThrottle + 1);
+        expect((await kvCache.getJson<{ v: number }>('live:states', 1_125_000))?.value.v).toBe(2);
+
+        // Recovery from degraded -> healthy bypasses throttle immediately
+        await kvCache.setJson('live:states', { v: 3 }, 900_000, 1_130_000, 60_000, {
+          persistKv: true,
+          minWriteIntervalMs: 300_000,
+          degraded: false,
+        });
+        expect(kvPuts.length).toBe(putsBeforeThrottle + 2);
+
+        // 6. KV read/write errors fail open and write backoff recovers after 15m
+        failKvPuts = true;
+        await kvCache.setJson('live:states', { v: 4 }, 900_000, 2_000_000, 60_000, {
+          persistKv: true,
+          minWriteIntervalMs: 300_000,
+        });
+        const putsAfterError = kvPuts.length;
+        failKvPuts = false;
+        await kvCache.setJson('live:states', { v: 5 }, 900_000, 2_010_000, 60_000, {
+          persistKv: true,
+          minWriteIntervalMs: 0,
+        });
+        expect(kvPuts.length).toBe(putsAfterError);
+        await kvCache.setJson('live:states', { v: 6 }, 900_000, 2_000_000 + 16 * 60_000, 60_000, {
+          persistKv: true,
+          minWriteIntervalMs: 0,
+        });
+        expect(kvPuts.length).toBe(putsAfterError + 1);
+
+        const brokenGetCache = new WorkerWeatherCache(undefined, {
+          async get() {
+            throw new Error('KV read error');
+          },
+          async put() {},
+        });
+        clearWorkerMemoryCache();
+        expect(await brokenGetCache.getJson('live:states', Date.now(), true, { useKv: true })).toBeNull();
+      } finally {
+        clearWorkerMemoryCache();
+        clearApiCooldowns();
+        globalThis.fetch = origFetch;
+        setRetryBaseDelayMs(250);
+      }
+    });
   });
 });
