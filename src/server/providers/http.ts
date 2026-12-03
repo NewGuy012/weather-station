@@ -10,13 +10,43 @@ export function setRetryBaseDelayMs(ms: number): void {
 
 class NonRetryableError extends Error {}
 
-class RetryableHttpError extends Error {
+export class RateLimitError extends NonRetryableError {
   constructor(
     message: string,
     readonly retryAfterMs?: number,
   ) {
     super(message);
+    this.name = 'RateLimitError';
   }
+}
+
+class RetryableHttpError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+    readonly retryAfterMs?: number,
+  ) {
+    super(message);
+  }
+}
+
+export function isRateLimitError(err: unknown): boolean {
+  for (let cur: unknown = err, depth = 0; cur && depth < 4; depth += 1) {
+    if (cur instanceof RateLimitError) return true;
+    if (cur instanceof RetryableHttpError && cur.status === 429) return true;
+    cur = cur instanceof Error ? cur.cause : null;
+  }
+  return false;
+}
+
+export function getUpstreamRetryDelayMs(err: unknown): number | undefined {
+  for (let cur: unknown = err, depth = 0; cur && depth < 4; depth += 1) {
+    if (cur instanceof RateLimitError && cur.retryAfterMs !== undefined) {
+      return cur.retryAfterMs;
+    }
+    cur = cur instanceof Error ? cur.cause : null;
+  }
+  return undefined;
 }
 
 interface FetchRetryOptions {
@@ -86,18 +116,39 @@ function isRetryableStatus(status: number): boolean {
   return status === 429 || (status >= 500 && status <= 504);
 }
 
-function parseRetryAfterMs(headerValue: string | null): number | undefined {
+function parseRawRetryAfterMs(headerValue: string | null, now = Date.now()): number | undefined {
   if (!headerValue) return undefined;
   const trimmed = headerValue.trim();
   if (!trimmed) return undefined;
   if (/^\d+(\.\d+)?$/.test(trimmed)) {
-    return clamp(Math.round(Number(trimmed) * 1000), 0, MAX_RETRY_AFTER_MS);
+    return Math.max(0, Math.round(Number(trimmed) * 1000));
   }
   const timestamp = Date.parse(trimmed);
   if (Number.isFinite(timestamp)) {
-    return clamp(timestamp - Date.now(), 0, MAX_RETRY_AFTER_MS);
+    return Math.max(0, timestamp - now);
   }
   return undefined;
+}
+
+function parseRateLimitResetMs(headerValue: string | null, now = Date.now()): number | undefined {
+  if (!headerValue) return undefined;
+  const trimmed = headerValue.trim();
+  if (!/^\d+(\.\d+)?$/.test(trimmed)) return undefined;
+  const val = Number(trimmed);
+  if (!Number.isFinite(val)) return undefined;
+  // Values >= 1e9 are Unix epoch seconds (e.g. Open-Meteo X-RateLimit-Reset)
+  const rawMs = val >= 1_000_000_000 ? val * 1000 - now : val * 1000;
+  return Math.max(0, Math.round(rawMs));
+}
+
+function parseUpstreamRetryDelayMs(res: Response, now = Date.now()): number | undefined {
+  return (
+    parseRawRetryAfterMs(res.headers.get('retry-after'), now) ??
+    parseRateLimitResetMs(
+      res.headers.get('x-ratelimit-reset') ?? res.headers.get('ratelimit-reset'),
+      now,
+    )
+  );
 }
 
 async function delayMs(ms: number): Promise<void> {
@@ -154,13 +205,22 @@ async function fetchValidatedResponse(
   }
   if (!res.ok) {
     const retryable = isRetryableStatus(res.status);
-    if (returnNonOk && (!retryable || attempt >= maxRetries)) {
+    const rawDelayMs = parseUpstreamRetryDelayMs(res);
+    const longRateLimit =
+      res.status === 429 && rawDelayMs !== undefined && rawDelayMs > MAX_RETRY_AFTER_MS;
+    if (returnNonOk && (!retryable || longRateLimit || attempt >= maxRetries)) {
       return res;
     }
-    const retryAfterMs = parseRetryAfterMs(res.headers.get('retry-after'));
     await res.body?.cancel().catch(() => {});
+    if (longRateLimit) {
+      throw new RateLimitError(`${opts.label} HTTP ${res.status}`, rawDelayMs);
+    }
     if (retryable) {
-      throw new RetryableHttpError(`${opts.label} HTTP ${res.status}`, retryAfterMs);
+      throw new RetryableHttpError(
+        `${opts.label} HTTP ${res.status}`,
+        res.status,
+        rawDelayMs !== undefined ? clamp(rawDelayMs, 0, MAX_RETRY_AFTER_MS) : undefined,
+      );
     }
     throw new NonRetryableError(`${opts.label} HTTP ${res.status}`);
   }

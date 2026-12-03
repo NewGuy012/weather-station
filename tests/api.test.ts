@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { ASSET_SECURITY_HEADERS, handleApiRequest } from '../src/server/api';
+import { ASSET_SECURITY_HEADERS, clearApiCooldowns, handleApiRequest } from '../src/server/api';
 import seedHistorical from '../src/server/data/seedHistorical.json';
 import { setRetryBaseDelayMs } from '../src/server/providers/http';
 import type {
@@ -87,6 +87,7 @@ describe('API Router & Security', () => {
 
   test('enforces HTTP methods, input validation, prototype safety, and stale-on-error fallback', async () => {
     clearWorkerMemoryCache();
+    clearApiCooldowns();
     const cache = new WorkerWeatherCache();
 
     const badMethod = await handleApiRequest(new Request('http://localhost/api/states', { method: 'POST' }), cache);
@@ -175,7 +176,9 @@ describe('API Router & Security', () => {
         expect(staleWeatherBody.warnings).toContain('stale-cache');
         await Promise.allSettled(waitUntilOps);
 
+        let upstreamCalls = 0;
         globalThis.fetch = ((input: RequestInfo | URL) => {
+          upstreamCalls += 1;
           const reqUrl = new URL(typeof input === 'string' ? input : input.toString());
           if (reqUrl.hostname === 'air-quality-api.open-meteo.com') {
             return Promise.resolve(Response.json({ error: true, reason: 'skip aq' }, { status: 400 }));
@@ -194,7 +197,18 @@ describe('API Router & Security', () => {
           );
         }) as unknown as typeof fetch;
 
-        const syncRefreshedRes = await handleApiRequest(new Request('http://localhost/api/states?mode=live'), fallbackCache);
+        // Passive request during generic failure cooldown serves stale without hitting upstream
+        const cooledStaleRes = await handleApiRequest(new Request('http://localhost/api/states?mode=live'), fallbackCache);
+        expect(cooledStaleRes?.status).toBe(200);
+        expect(cooledStaleRes?.headers.get('Cache-Control')).toBe('no-store');
+        expect(((await cooledStaleRes?.json()) as WeatherDatasetResponse).stale).toBe(true);
+        expect(upstreamCalls).toBe(0);
+
+        // Explicit manual retry (?refresh=1) bypasses generic cooldown and clears it on recovery
+        const syncRefreshedRes = await handleApiRequest(
+          new Request('http://localhost/api/states?mode=live&refresh=1'),
+          fallbackCache,
+        );
         expect(syncRefreshedRes?.status).toBe(200);
         expect(syncRefreshedRes?.headers.get('Cache-Control')).toBe('public, max-age=60');
         const syncRefreshedBody = (await syncRefreshedRes?.json()) as WeatherDatasetResponse;
@@ -202,6 +216,35 @@ describe('API Router & Security', () => {
         expect(syncRefreshedBody.cached).toBe(false);
         expect(syncRefreshedBody.stale).toBeUndefined();
         expect(syncRefreshedBody.warnings).toContain('aq-unavailable');
+        expect(upstreamCalls).toBeGreaterThan(0);
+
+        // Rate-limit (429 + X-RateLimit-Reset) blocks even manual ?refresh=1 during reset window
+        await fallbackCache.setJson('live:states', staleStatesSnapshot, 900_000, Date.now() - 1_200_000, 6 * 60 * 60_000);
+        let rateCalls = 0;
+        const resetSec = Math.floor(Date.now() / 1000) + 45;
+        globalThis.fetch = (() => {
+          rateCalls += 1;
+          return Promise.resolve(
+            new Response('too many', {
+              status: 429,
+              headers: { 'X-RateLimit-Reset': String(resetSec) },
+            }),
+          );
+        }) as unknown as typeof fetch;
+        const rateStaleRes = await handleApiRequest(new Request('http://localhost/api/states?mode=live'), fallbackCache);
+        expect(rateStaleRes?.status).toBe(200);
+        expect(((await rateStaleRes?.json()) as WeatherDatasetResponse).stale).toBe(true);
+        const callsAfterInitial429 = rateCalls;
+        expect(callsAfterInitial429).toBeGreaterThan(0);
+
+        const blockedManualRes = await handleApiRequest(
+          new Request('http://localhost/api/states?mode=live&refresh=1'),
+          fallbackCache,
+        );
+        expect(blockedManualRes?.status).toBe(200);
+        expect(((await blockedManualRes?.json()) as WeatherDatasetResponse).stale).toBe(true);
+        expect(rateCalls).toBe(callsAfterInitial429);
+        clearApiCooldowns();
 
         await fallbackCache.setJson('live:states', staleStatesSnapshot, 45_000, Date.now(), 6 * 60 * 60_000);
         const shortRemainingRes = await handleApiRequest(new Request('http://localhost/api/states?mode=live'), fallbackCache);
@@ -277,6 +320,7 @@ describe('API Router & Security', () => {
         await handleApiRequest(new Request('http://localhost/api/radar/frames?mode=live&refresh=1'), cache);
         expect(radarCalls).toBe(1);
       } finally {
+        clearApiCooldowns();
         globalThis.fetch = origFetch;
         setRetryBaseDelayMs(250);
       }
@@ -298,6 +342,7 @@ describe('API Router & Security', () => {
 
   test('rejects oversized, redirect, or error upstream payloads without poisoning cache', async () => {
     clearWorkerMemoryCache();
+    clearApiCooldowns();
     const cache = new WorkerWeatherCache();
     const origFetch = globalThis.fetch;
     const redirectModes: Array<RequestRedirect | undefined> = [];

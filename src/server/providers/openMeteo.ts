@@ -16,7 +16,13 @@ import type {
 } from '../../shared/types';
 import { cToF, clamp, fToC } from '../../shared/units';
 import { TOP_CITIES_BY_STATE, findStateCity } from '../../shared/topCities';
-import { fetchBoundedJson, logUpstreamWarning } from './http';
+import {
+  RateLimitError,
+  fetchBoundedJson,
+  getUpstreamRetryDelayMs,
+  isRateLimitError,
+  logUpstreamWarning,
+} from './http';
 
 const FORECAST_BASE = 'https://api.open-meteo.com/v1/forecast';
 const ARCHIVE_BASE = 'https://archive-api.open-meteo.com/v1/archive';
@@ -24,18 +30,23 @@ const AIR_QUALITY_BASE = 'https://air-quality-api.open-meteo.com/v1/air-quality'
 const AQ_ARCHIVE_START = '2022-08-01';
 const MAX_OPEN_METEO_BYTES = 8 * 1024 * 1024;
 const STATE_BATCH_CHUNK_SIZE = 17;
+const STATE_BATCH_CONCURRENCY = 2;
 
-const CURRENT_WEATHER_FIELDS = [
+const CURRENT_BATCH_FIELDS = [
   'temperature_2m',
   'relative_humidity_2m',
   'apparent_temperature',
-  'dew_point_2m',
   'precipitation',
   'weather_code',
   'cloud_cover',
-  'surface_pressure',
   'wind_speed_10m',
   'wind_direction_10m',
+];
+
+const CURRENT_DETAIL_FIELDS = [
+  ...CURRENT_BATCH_FIELDS,
+  'dew_point_2m',
+  'surface_pressure',
   'wind_gusts_10m',
 ];
 
@@ -57,15 +68,9 @@ const HOURLY_BASE_FIELDS = [
   'cloud_cover',
 ];
 
-const DAILY_BATCH_FIELDS = [
-  'temperature_2m_max',
-  'temperature_2m_min',
-  'precipitation_sum',
-  'sunrise',
-  'sunset',
-];
+const DAILY_BATCH_FIELDS = ['temperature_2m_max', 'temperature_2m_min', 'precipitation_sum'];
 
-const DAILY_BASE_FIELDS = [...DAILY_BATCH_FIELDS, 'weather_code'];
+const DAILY_BASE_FIELDS = [...DAILY_BATCH_FIELDS, 'sunrise', 'sunset', 'weather_code'];
 
 export interface OpenMeteoLocationPayload {
   latitude: number;
@@ -648,6 +653,7 @@ async function fetchOpenMeteoPair<W, A>(opts: {
   isHistorical: boolean;
   startDate?: string;
   endDate?: string;
+  currentFields?: string[];
   hourlyFields: string[] | ((useArchive: boolean) => string[]);
   dailyFields: string[] | ((useArchive: boolean) => string[]);
   forecastDays: number;
@@ -686,7 +692,7 @@ async function fetchOpenMeteoPair<W, A>(opts: {
     params.set('start_date', startDate);
     params.set('end_date', endDate);
   } else {
-    params.set('current', CURRENT_WEATHER_FIELDS.join(','));
+    params.set('current', (opts.currentFields ?? CURRENT_BATCH_FIELDS).join(','));
     params.set('forecast_days', String(opts.forecastDays));
   }
 
@@ -759,8 +765,9 @@ async function fetchBatchedWeatherAndAq(
     isHistorical,
     startDate: opts.startDate,
     endDate: opts.endDate,
+    currentFields: CURRENT_BATCH_FIELDS,
     hourlyFields: isHistorical
-      ? HOURLY_BASE_FIELDS
+      ? [...HOURLY_TIMELINE_FIELDS, 'cloud_cover']
       : [...HOURLY_TIMELINE_FIELDS, 'precipitation_probability'],
     dailyFields: isHistorical
       ? DAILY_BATCH_FIELDS
@@ -771,7 +778,16 @@ async function fetchBatchedWeatherAndAq(
   });
 
   if (!weather || isOpenMeteoError(weather)) {
-    throw new Error('Open-Meteo returned an error payload');
+    const reason =
+      weather && typeof weather === 'object' && 'reason' in weather
+        ? String((weather as { reason?: unknown }).reason ?? '')
+        : '';
+    if (/limit|quota|too many/i.test(reason)) {
+      throw new RateLimitError(`Open-Meteo rate limit: ${reason}`);
+    }
+    throw new Error(
+      reason ? `Open-Meteo returned an error payload: ${reason}` : 'Open-Meteo returned an error payload',
+    );
   }
   const locations = normalizeArrayPayload(weather);
   if (locations.length !== coords.length) {
@@ -800,28 +816,64 @@ async function fetchChunkedStatesBatch(opts: {
   previousStates?: Record<string, StateWeatherSnapshot>;
 }): Promise<WeatherDatasetResponse> {
   const chunks = chunkArray(US_STATES, STATE_BATCH_CHUNK_SIZE);
-  const settled = await Promise.allSettled(
-    chunks.map((chunk) =>
-      fetchBatchedWeatherAndAq(chunk, {
-        mode: opts.mode,
-        startDate: opts.startDate,
-        endDate: opts.endDate,
-        precision: 2,
-      }),
-    ),
-  );
+  const settled: PromiseSettledResult<Awaited<ReturnType<typeof fetchBatchedWeatherAndAq>>>[] = [];
+  let abortedForRateLimit = false;
+
+  // Limit wave size to 2 chunks (<=4 outbound requests) to stay under Worker connection limits
+  for (let start = 0; start < chunks.length; start += STATE_BATCH_CONCURRENCY) {
+    if (abortedForRateLimit) {
+      for (let j = start; j < chunks.length; j += 1) {
+        settled.push({
+          status: 'rejected',
+          reason: new RateLimitError('Skipped chunk after Open-Meteo rate limit'),
+        });
+      }
+      break;
+    }
+    const wave = chunks.slice(start, start + STATE_BATCH_CONCURRENCY);
+    const waveResults = await Promise.allSettled(
+      wave.map((chunk) =>
+        fetchBatchedWeatherAndAq(chunk, {
+          mode: opts.mode,
+          startDate: opts.startDate,
+          endDate: opts.endDate,
+          precision: 2,
+        }),
+      ),
+    );
+    settled.push(...waveResults);
+
+    const anyFulfilledSoFar = settled.some((r) => r.status === 'fulfilled');
+    const waveAllRateLimited = waveResults.every(
+      (r) => r.status === 'rejected' && isRateLimitError(r.reason),
+    );
+    if (!anyFulfilledSoFar && waveAllRateLimited) {
+      abortedForRateLimit = true;
+    }
+  }
 
   const goodChunks: StateChunkBatch[] = [];
   let resolvedStartDate = opts.startDate ?? isoDateDaysAgo(opts.mode === 'historical' ? 5 : 0);
   let resolvedEndDate = opts.endDate ?? isoDateDaysAgo(opts.mode === 'historical' ? 1 : -2);
   let hasRejectedChunk = false;
   let anyAqUnavailable = false;
+  let firstError: unknown;
+  let anyRateLimited = false;
+  let maxRetryDelayMs: number | undefined;
 
   for (let i = 0; i < settled.length; i += 1) {
     const result = settled[i]!;
     const chunkMeta = chunks[i]!;
     if (result.status === 'rejected') {
       hasRejectedChunk = true;
+      if (firstError === undefined) firstError = result.reason;
+      if (isRateLimitError(result.reason)) {
+        anyRateLimited = true;
+        const delayMs = getUpstreamRetryDelayMs(result.reason);
+        if (delayMs !== undefined) {
+          maxRetryDelayMs = maxRetryDelayMs === undefined ? delayMs : Math.max(maxRetryDelayMs, delayMs);
+        }
+      }
       logUpstreamWarning(
         'Open-Meteo-batch',
         result.reason instanceof Error ? result.reason.message : String(result.reason),
@@ -839,6 +891,13 @@ async function fetchChunkedStatesBatch(opts: {
       locations: batch.locations,
       aqLocations: batch.aqLocations,
     });
+  }
+
+  if (goodChunks.length === 0) {
+    if (anyRateLimited) {
+      throw new RateLimitError('All Open-Meteo state batches failed', maxRetryDelayMs);
+    }
+    throw new Error('All Open-Meteo state batches failed', { cause: firstError });
   }
 
   return assembleStatesDataset(goodChunks, {
@@ -1022,6 +1081,7 @@ export async function fetchStateDetail(opts: {
     isHistorical,
     startDate: opts.startDate,
     endDate: opts.endDate,
+    currentFields: CURRENT_DETAIL_FIELDS,
     hourlyFields: (useArchive) =>
       useArchive
         ? HOURLY_BASE_FIELDS

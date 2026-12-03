@@ -1,7 +1,12 @@
 import { describe, expect, test } from 'bun:test';
 import { type GeoPermissibleObjects, geoContains } from 'd3-geo';
 import { getUsStateFeatures } from '../src/client/utils/mapGeometry';
-import { fetchBoundedJson, fetchNoRedirect } from '../src/server/providers/http';
+import {
+  fetchBoundedJson,
+  fetchNoRedirect,
+  getUpstreamRetryDelayMs,
+  isRateLimitError,
+} from '../src/server/providers/http';
 import { parseNwsAlerts } from '../src/server/providers/nws';
 import {
   type OpenMeteoLocationPayload,
@@ -11,6 +16,7 @@ import {
   computeTimelineStride,
   ensureUtcIso,
   fetchAllStatesLive,
+  fetchStateDetail,
 } from '../src/server/providers/openMeteo';
 import { isValidPngBytes, parseNoaaCapabilitiesTimes } from '../src/server/providers/radar';
 import {
@@ -268,21 +274,32 @@ describe('Providers & Shared Utilities', () => {
 
     await withMutedWarn(async () => {
       try {
-        globalThis.fetch = ((input: RequestInfo | URL) => {
-          const url = String(input);
-          const lats = (new URL(url).searchParams.get('latitude') ?? '').split(',').filter(Boolean);
-          if (url.includes('air-quality-api.open-meteo.com') || lats.length === 16) {
-            return Promise.resolve(new Response('fail', { status: 400 }));
-          }
-          return Promise.resolve(
-            Response.json(
+        let inFlightNow = 0;
+        let maxInFlight = 0;
+        const batchCurrentFields: string[] = [];
+        const batchDailyFields: string[] = [];
+        globalThis.fetch = (async (input: RequestInfo | URL) => {
+          inFlightNow += 1;
+          maxInFlight = Math.max(maxInFlight, inFlightNow);
+          try {
+            const urlObj = new URL(String(input));
+            const lats = (urlObj.searchParams.get('latitude') ?? '').split(',').filter(Boolean);
+            await Promise.resolve();
+            if (urlObj.hostname === 'air-quality-api.open-meteo.com' || lats.length === 16) {
+              return new Response('fail', { status: 400 });
+            }
+            batchCurrentFields.push(urlObj.searchParams.get('current') ?? '');
+            batchDailyFields.push(urlObj.searchParams.get('daily') ?? '');
+            return Response.json(
               lats.map((latStr, idx) =>
                 makeLocationPayload(Number(latStr), -90 - idx, [71, 72, 73], {
                   current: { time: '2026-11-15T01:00', temperature_2m: 71, wind_speed_10m: 5 },
                 }),
               ),
-            ),
-          );
+            );
+          } finally {
+            inFlightNow -= 1;
+          }
         }) as unknown as typeof fetch;
 
         const merged = await fetchAllStatesLive(prevDataset.states);
@@ -290,6 +307,58 @@ describe('Providers & Shared Utilities', () => {
         expect(merged.states[US_STATES[0]!.code]?.current.temperatureF).toBe(71);
         expect(merged.states[US_STATES[49]!.code]?.current.temperatureF).toBe(56);
         expect(merged.warnings).toEqual(['partial-data', 'aq-unavailable']);
+        expect(maxInFlight).toBeLessThanOrEqual(4);
+        expect(batchCurrentFields[0]).not.toContain('dew_point_2m');
+        expect(batchCurrentFields[0]).not.toContain('surface_pressure');
+        expect(batchCurrentFields[0]).not.toContain('wind_gusts_10m');
+        expect(batchDailyFields[0]).not.toContain('sunrise');
+
+        // Single-state detail still fetches full detail fields
+        let detailCurrentParam = '';
+        let detailDailyParam = '';
+        globalThis.fetch = ((input: RequestInfo | URL) => {
+          const urlObj = new URL(String(input));
+          if (urlObj.hostname === 'air-quality-api.open-meteo.com') {
+            return Promise.resolve(Response.json({ current: { us_aqi: 25, uv_index: 3 } }));
+          }
+          detailCurrentParam = urlObj.searchParams.get('current') ?? '';
+          detailDailyParam = urlObj.searchParams.get('daily') ?? '';
+          return Promise.resolve(
+            Response.json(makeLocationPayload(34.05, -118.24, [70, 71, 72])),
+          );
+        }) as unknown as typeof fetch;
+        await fetchStateDetail({ code: 'CA', mode: 'live' });
+        expect(detailCurrentParam).toContain('dew_point_2m');
+        expect(detailCurrentParam).toContain('surface_pressure');
+        expect(detailCurrentParam).toContain('wind_gusts_10m');
+        expect(detailDailyParam).toContain('sunrise');
+
+        // Rate-limited first wave skips launching subsequent waves and preserves reset delay
+        let rateLimitedWeatherCalls = 0;
+        const resetSec = Math.floor(Date.now() / 1000) + 42;
+        globalThis.fetch = ((input: RequestInfo | URL) => {
+          const urlObj = new URL(String(input));
+          if (urlObj.hostname === 'air-quality-api.open-meteo.com') {
+            return Promise.resolve(Response.json({ current: { us_aqi: 20 } }));
+          }
+          rateLimitedWeatherCalls += 1;
+          return Promise.resolve(
+            new Response('rate limited', {
+              status: 429,
+              headers: { 'X-RateLimit-Reset': String(resetSec) },
+            }),
+          );
+        }) as unknown as typeof fetch;
+
+        let batchErr: unknown;
+        try {
+          await fetchAllStatesLive();
+        } catch (err) {
+          batchErr = err;
+        }
+        expect(rateLimitedWeatherCalls).toBe(2);
+        expect(isRateLimitError(batchErr)).toBe(true);
+        expect(getUpstreamRetryDelayMs(batchErr)).toBeGreaterThan(20_000);
       } finally {
         globalThis.fetch = origFetch;
       }
@@ -384,6 +453,33 @@ describe('Providers & Shared Utilities', () => {
         });
         expect(ok.ok).toBe(true);
         expect(calls).toBe(3);
+
+        let fastFailCalls = 0;
+        const resetEpochSec = Math.floor(Date.now() / 1000) + 35;
+        globalThis.fetch = (() => {
+          fastFailCalls += 1;
+          return Promise.resolve(
+            new Response('rate', {
+              status: 429,
+              headers: { 'X-RateLimit-Reset': String(resetEpochSec) },
+            }),
+          );
+        }) as unknown as typeof fetch;
+        let rlErr: unknown;
+        try {
+          await fetchBoundedJson('https://example.test/ratelimit', {
+            timeoutMs: 2000,
+            maxBytes: 1024,
+            label: 'Test',
+            retries: 2,
+            retryBaseDelayMs: 5,
+          });
+        } catch (err) {
+          rlErr = err;
+        }
+        expect(fastFailCalls).toBe(1);
+        expect(isRateLimitError(rlErr)).toBe(true);
+        expect(getUpstreamRetryDelayMs(rlErr)).toBeGreaterThan(20_000);
 
         let redirCalls = 0;
         globalThis.fetch = (() => {

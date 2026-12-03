@@ -1,3 +1,4 @@
+import { setBoundedLru } from '../shared/lru';
 import {
   DEFAULT_HISTORICAL_PRESET,
   HISTORICAL_PRESETS,
@@ -16,9 +17,10 @@ import type {
   WeatherDatasetResponse,
   WeatherMode,
 } from '../shared/types';
+import { clamp } from '../shared/units';
 import type { WorkerWeatherCache } from '../worker/cache';
 import seedHistorical from './data/seedHistorical.json';
-import { logUpstreamWarning } from './providers/http';
+import { getUpstreamRetryDelayMs, isRateLimitError, logUpstreamWarning } from './providers/http';
 import { fetchActiveNwsAlerts } from './providers/nws';
 import {
   fetchAllStatesHistorical,
@@ -45,8 +47,23 @@ const RADAR_FRAMES_BROWSER_MAX_AGE_S = 120;
 const RADAR_FALLBACK_BROWSER_MAX_AGE_S = 30;
 const LIVE_RADAR_IMAGE_BROWSER_MAX_AGE_S = 900;
 const MIN_RADAR_MS = Date.UTC(1995, 0, 1);
+const UPSTREAM_ERROR_COOLDOWN_MS = 20_000;
+const MIN_RATE_LIMIT_COOLDOWN_MS = 5_000;
+const DEFAULT_RATE_LIMIT_COOLDOWN_MS = 30_000;
+const MAX_RATE_LIMIT_COOLDOWN_MS = 65_000;
+const MAX_COOLDOWN_ENTRIES = 64;
+
+interface UpstreamCooldownEntry {
+  until: number;
+  rateLimited: boolean;
+}
 
 const inFlight = new Map<string, Promise<unknown>>();
+const upstreamCooldowns = new Map<string, UpstreamCooldownEntry>();
+
+export function clearApiCooldowns(): void {
+  upstreamCooldowns.clear();
+}
 
 export const HSTS_HEADER = 'max-age=31536000; includeSubDomains';
 
@@ -233,6 +250,18 @@ function weatherCachePolicy<T extends { warnings?: DataWarning[] }>(
   };
 }
 
+function resolveFailureCooldown(err: unknown, now = Date.now()): UpstreamCooldownEntry {
+  if (isRateLimitError(err)) {
+    const retryDelayMs = getUpstreamRetryDelayMs(err);
+    const ms =
+      retryDelayMs !== undefined
+        ? clamp(retryDelayMs, MIN_RATE_LIMIT_COOLDOWN_MS, MAX_RATE_LIMIT_COOLDOWN_MS)
+        : DEFAULT_RATE_LIMIT_COOLDOWN_MS;
+    return { until: now + ms, rateLimited: true };
+  }
+  return { until: now + UPSTREAM_ERROR_COOLDOWN_MS, rateLimited: false };
+}
+
 async function getOrCache<T>(
   cache: WorkerWeatherCache,
   key: string,
@@ -255,6 +284,20 @@ async function getOrCache<T>(
     return { value: hit.value, fromCache: true, stale: false, expiresAt: hit.expiresAt };
   }
 
+  const activeCooldown = hit && allowStale ? upstreamCooldowns.get(key) : undefined;
+  if (activeCooldown) {
+    if (activeCooldown.until <= now) {
+      upstreamCooldowns.delete(key);
+    } else if (activeCooldown.rateLimited || !forceRefresh) {
+      return {
+        value: hit!.value,
+        fromCache: true,
+        stale: Boolean(hit!.stale),
+        expiresAt: hit!.stale ? null : hit!.expiresAt,
+      };
+    }
+  }
+
   try {
     const fresh = await coalesce(key, async () => {
       const val = await fetcher(hit?.value);
@@ -263,11 +306,17 @@ async function getOrCache<T>(
       await cache.setJson(key, val, resolvedTtl, writeTime, policy.staleGraceMs);
       return { val, expiresAt: resolvedTtl === null ? null : writeTime + resolvedTtl };
     });
+    upstreamCooldowns.delete(key);
     return { value: fresh.val, fromCache: false, stale: false, expiresAt: fresh.expiresAt };
   } catch (err) {
     if (hit && allowStale) {
+      const failNow = Date.now();
+      const nextCooldown = resolveFailureCooldown(err, failNow);
+      setBoundedLru(upstreamCooldowns, key, nextCooldown, MAX_COOLDOWN_ENTRIES);
       logUpstreamWarning('cache-stale-fallback', err instanceof Error ? err.message : String(err), {
         key,
+        cooldownMs: Math.max(0, nextCooldown.until - failNow),
+        rateLimited: nextCooldown.rateLimited,
       });
       return { value: hit.value, fromCache: true, stale: true, expiresAt: null };
     }
