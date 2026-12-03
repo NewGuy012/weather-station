@@ -19,7 +19,7 @@ import type {
   WeatherDatasetResponse,
   WeatherMode,
 } from '../shared/types';
-import { clamp } from '../shared/units';
+import { clamp, isStaleResponse } from '../shared/units';
 import { classifyStatesPhenomena, hasActiveMapFx } from '../shared/weatherPhenomena';
 import {
   DEFAULT_EXPORT_FILTER,
@@ -27,6 +27,7 @@ import {
   type ExportFormat,
   type ExportScope,
   convertExportFilterUnit,
+  resolveActiveTimestamp,
 } from './utils/exporters';
 import { isEditableTarget } from './utils/mapViewport';
 import { COLORMAP_BY_ID, getNextColormapId } from './utils/scales';
@@ -84,11 +85,13 @@ const apiClientCache = new Map<string, { data: unknown; fetchedAt: number; ttlMs
 
 function getCachedApiEntry<T>(url: string): T | null {
   const hit = apiClientCache.get(url);
-  if (hit && (hit.ttlMs === null || Date.now() - hit.fetchedAt < hit.ttlMs)) {
-    touchLru(apiClientCache, url, hit);
-    return hit.data as T;
+  if (!hit) return null;
+  if (hit.ttlMs !== null && Date.now() - hit.fetchedAt >= hit.ttlMs) {
+    apiClientCache.delete(url);
+    return null;
   }
-  return null;
+  touchLru(apiClientCache, url, hit);
+  return hit.data as T;
 }
 
 export function parseCacheControlMaxAgeMs(header: string | null | undefined): number | null {
@@ -107,24 +110,21 @@ export function resolveClientTtl(
   const serverMaxAgeMs = parseCacheControlMaxAgeMs(cacheControlHeader);
   if (serverMaxAgeMs === 0) return 0;
 
-  if (data && typeof data === 'object') {
-    const d = data as { stale?: boolean; fallback?: boolean; warnings?: unknown[] };
-    const warnings = Array.isArray(d.warnings) ? d.warnings : [];
-    if (d.stale || warnings.includes('stale-cache')) return 0;
-
-    if (ttlMs === null) return null;
-
-    let resolved = ttlMs;
-    if (d.fallback || warnings.includes('radar-fallback')) {
-      resolved = Math.min(resolved, RADAR_FALLBACK_CLIENT_TTL_MS);
-    } else if (warnings.length > 0) {
-      resolved = Math.min(resolved, DEGRADED_CLIENT_TTL_MS);
-    }
-    return serverMaxAgeMs !== null ? Math.min(resolved, serverMaxAgeMs) : resolved;
-  }
-
+  const d =
+    data && typeof data === 'object'
+      ? (data as { stale?: boolean; fallback?: boolean; warnings?: unknown[] })
+      : null;
+  if (isStaleResponse(d)) return 0;
   if (ttlMs === null) return null;
-  return serverMaxAgeMs !== null ? Math.min(ttlMs, serverMaxAgeMs) : ttlMs;
+
+  const warnings = Array.isArray(d?.warnings) ? d.warnings : [];
+  let resolved = ttlMs;
+  if (d?.fallback || warnings.includes('radar-fallback')) {
+    resolved = Math.min(resolved, RADAR_FALLBACK_CLIENT_TTL_MS);
+  } else if (warnings.length > 0) {
+    resolved = Math.min(resolved, DEGRADED_CLIENT_TTL_MS);
+  }
+  return serverMaxAgeMs !== null ? Math.min(resolved, serverMaxAgeMs) : resolved;
 }
 
 export async function fetchCachedApiJson<T>(
@@ -144,7 +144,12 @@ export async function fetchCachedApiJson<T>(
     const err = (await res.json().catch(() => ({}))) as { error?: string };
     throw new Error(err.error ?? `Request failed (${res.status})`);
   }
-  const data = (await res.json()) as T;
+  let data: T;
+  try {
+    data = (await res.json()) as T;
+  } catch {
+    throw new Error('Invalid JSON response from server');
+  }
   const resolvedTtl = resolveClientTtl(ttlMs, data, res.headers.get('Cache-Control'));
   if (resolvedTtl === 0) {
     apiClientCache.delete(url);
@@ -441,8 +446,8 @@ export function App() {
           await alertsPromise;
         }
       } catch (err) {
-        pendingUrlTimelineRef.current = null;
-        if (!isAbortError(err)) {
+        if (!controller.signal.aborted && !isAbortError(err)) {
+          pendingUrlTimelineRef.current = null;
           const msg = err instanceof Error ? err.message : 'Unable to load weather dataset';
           setErrorMsg(
             opts.targetMode === 'live' && datasetRef.current?.mode === 'live'
@@ -679,16 +684,15 @@ export function App() {
   const handleSelectAlertTarget = useCallback(
     (stateCode: string, alertId: string) => {
       const upper = stateCode.trim().toUpperCase();
-      if (!STATE_BY_CODE[upper]) return;
-      setIsTimelinePlaying(false);
-      setLiveForecastActive(false);
-      setTimelineIndex(liveNowIndex);
+      const meta = STATE_BY_CODE[upper];
+      if (!meta) return;
+      handleResetToLiveNow();
       setShowAlertPolygons(true);
       setSelectedCode(upper);
-      setSelectedCity(STATE_BY_CODE[upper]?.primaryCity ?? '');
+      setSelectedCity(meta.primaryCity);
       setFocusedAlertId(alertId);
     },
-    [liveNowIndex],
+    [handleResetToLiveNow],
   );
 
   const handleSelectPreset = (presetId: string) => {
@@ -698,9 +702,9 @@ export function App() {
 
   const isForecastPreview = mode === 'live' && liveForecastActive;
   const useTimeline = mode === 'historical' || isForecastPreview;
-  const activeReferenceTimestamp = useTimeline
-    ? dataset?.timelineHours[timelineIndex] ?? dataset?.fetchedAt
-    : dataset?.fetchedAt;
+  const activeReferenceTimestamp = dataset
+    ? resolveActiveTimestamp(dataset, timelineIndex, useTimeline)
+    : undefined;
   const activeAlertsByState = mode === 'live' && !isForecastPreview ? alertsData?.byState : undefined;
   const activeDetail = stateDetail?.code === selectedCode ? stateDetail : null;
   const activeCitiesWeather =
@@ -733,8 +737,11 @@ export function App() {
     return count;
   }, [showWeatherFx, dataset, fxShowcase, statePhenomena, metric]);
 
+  const datasetMode = dataset?.mode;
   useEffect(() => {
-    if (typeof window === 'undefined' || pendingUrlTimelineRef.current !== null) return;
+    if (typeof window === 'undefined' || pendingUrlTimelineRef.current !== null || datasetMode !== mode) {
+      return;
+    }
     const nextSearch = serializeUrlState({
       mode,
       startDate,
@@ -757,6 +764,7 @@ export function App() {
       window.history.replaceState(null, '', nextUrl);
     }
   }, [
+    datasetMode,
     mode,
     startDate,
     endDate,
@@ -777,7 +785,7 @@ export function App() {
   const datasetMatch = dataset && dataset.mode === mode ? dataset : null;
   const liveDataset = dataset && dataset.mode === 'live' ? dataset : null;
   const activeLiveTimestamp = liveDataset?.fetchedAt;
-  const isStale = Boolean(datasetMatch?.stale || datasetMatch?.warnings?.includes('stale-cache'));
+  const isStale = isStaleResponse(datasetMatch);
   const isPartialData = Boolean(datasetMatch?.warnings?.includes('partial-data'));
   const aqUnavailable = Boolean(
     datasetMatch?.warnings?.includes('aq-unavailable') ||

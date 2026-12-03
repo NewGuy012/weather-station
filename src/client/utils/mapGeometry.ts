@@ -171,7 +171,6 @@ export function getUsStateGeometries(): StateGeometryItem[] {
   return cachedGeometries!;
 }
 
-/** Project a named city (falling back to the state's primary city) into map SVG coordinates. */
 export function projectStateCity(
   code: string,
   cityName?: string | null,
@@ -248,8 +247,10 @@ function rewindPolygonRingsForD3(rawRings: unknown): LonLat[][] | null {
   return sphericalPolygonArea(rings) <= HALF_SPHERE_STERADIANS ? rings : null;
 }
 
-function normalizeGeoGeometryForD3(geom: unknown): GeoPermissibleObjects | null {
-  if (!geom || typeof geom !== 'object') return null;
+const MAX_GEO_DEPTH = 4;
+
+function normalizeGeoGeometryForD3(geom: unknown, depth = 0): GeoPermissibleObjects | null {
+  if (depth > MAX_GEO_DEPTH || !geom || typeof geom !== 'object') return null;
   const g = geom as { type?: unknown; coordinates?: unknown; geometries?: unknown };
 
   if (g.type === 'Polygon') {
@@ -270,7 +271,7 @@ function normalizeGeoGeometryForD3(geom: unknown): GeoPermissibleObjects | null 
   if (g.type === 'GeometryCollection') {
     if (!Array.isArray(g.geometries)) return null;
     const geoms = g.geometries
-      .map(normalizeGeoGeometryForD3)
+      .map((sub) => normalizeGeoGeometryForD3(sub, depth + 1))
       .filter((sub): sub is GeoPermissibleObjects => sub !== null);
     return geoms.length > 0
       ? ({ type: 'GeometryCollection', geometries: geoms } as GeoPermissibleObjects)
@@ -280,7 +281,6 @@ function normalizeGeoGeometryForD3(geom: unknown): GeoPermissibleObjects | null 
   return null;
 }
 
-/** Project a GeoJSON alert feature into an SVG path string with d3-geo winding normalization. */
 export function projectAlertFeaturePath(feature: GeoJsonFeature): string | null {
   const normalized = normalizeGeoGeometryForD3(feature.geometry);
   if (!normalized) return null;

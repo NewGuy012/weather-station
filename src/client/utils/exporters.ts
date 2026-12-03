@@ -30,7 +30,7 @@ export interface TempCondition {
   value: string;
 }
 
-export interface ParsedTempCondition {
+interface ParsedTempCondition {
   operator: TempConditionOperator;
   threshold: number;
 }
@@ -50,7 +50,7 @@ export interface ResolvedExportSelection {
   emptyReason: string | null;
 }
 
-export interface ExportFilterMetadata {
+interface ExportFilterMetadata {
   mode: CustomFilterMode;
   summary: string | null;
   matchedCount: number;
@@ -66,11 +66,11 @@ export interface ExportFilterMetadata {
   };
 }
 
-export type FilteredDatasetPayload = WeatherDatasetResponse & {
+type FilteredDatasetPayload = WeatherDatasetResponse & {
   exportFilter?: ExportFilterMetadata;
 };
 
-export interface ExportMapPngOptions {
+interface ExportMapPngOptions {
   includedCodes?: ReadonlySet<string>;
   filename?: string;
 }
@@ -89,7 +89,6 @@ export interface ExportContext {
 
 let tempConditionSeq = 1;
 
-/** Creates a unique temperature condition row. */
 export function createTempCondition(
   operator: TempConditionOperator = 'gt',
   value = '',
@@ -106,13 +105,13 @@ export const DEFAULT_EXPORT_FILTER: ExportFilterConfig = {
 
 export const TEMP_OPERATOR_META: Record<
   TempConditionOperator,
-  { symbol: string; label: string; slug: string }
+  { symbol: string; label: string; slug: string; match: (a: number, b: number) => boolean }
 > = {
-  gt: { symbol: '>', label: 'Greater than', slug: 'gt' },
-  gte: { symbol: '≥', label: 'Greater than or equal to', slug: 'gte' },
-  eq: { symbol: '=', label: 'Equal to', slug: 'eq' },
-  lte: { symbol: '≤', label: 'Less than or equal to', slug: 'lte' },
-  lt: { symbol: '<', label: 'Less than', slug: 'lt' },
+  gt: { symbol: '>', label: 'Greater than', slug: 'gt', match: (a, b) => a > b },
+  gte: { symbol: '≥', label: 'Greater than or equal to', slug: 'gte', match: (a, b) => a >= b },
+  eq: { symbol: '=', label: 'Equal to', slug: 'eq', match: (a, b) => a === b },
+  lte: { symbol: '≤', label: 'Less than or equal to', slug: 'lte', match: (a, b) => a <= b },
+  lt: { symbol: '<', label: 'Less than', slug: 'lt', match: (a, b) => a < b },
 };
 
 const FORMULA_PREFIX = /^\s*[=+\-@|]|^[\t\r]/;
@@ -197,19 +196,7 @@ export function matchesTempCondition(
   operator: TempConditionOperator,
   threshold: number,
 ): boolean {
-  const displayed = convertTemp(temperatureF, unit);
-  switch (operator) {
-    case 'gt':
-      return displayed > threshold;
-    case 'gte':
-      return displayed >= threshold;
-    case 'eq':
-      return displayed === threshold;
-    case 'lte':
-      return displayed <= threshold;
-    case 'lt':
-      return displayed < threshold;
-  }
+  return TEMP_OPERATOR_META[operator].match(convertTemp(temperatureF, unit), threshold);
 }
 
 export function getActiveTempConditions(

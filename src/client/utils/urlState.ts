@@ -1,4 +1,9 @@
-import { DEFAULT_HISTORICAL_PRESET, HISTORICAL_PRESETS } from '../../shared/presets';
+import {
+  DEFAULT_HISTORICAL_PRESET,
+  HISTORICAL_PRESETS,
+  isValidArchiveDate,
+  validateArchiveDateRange,
+} from '../../shared/presets';
 import { STATE_BY_CODE } from '../../shared/states';
 import { findStateCity } from '../../shared/topCities';
 import type { MetricLayer, PrecipView, WeatherMode } from '../../shared/types';
@@ -6,8 +11,6 @@ import { METRIC_LIST } from './scales';
 
 const VALID_METRICS = new Set<MetricLayer>(METRIC_LIST.map((m) => m.id));
 const VALID_PRECIP_VIEWS = new Set<PrecipView>(['rate', 'total', 'chance']);
-const MIN_ARCHIVE_DATE = '1940-01-01';
-const MAX_CUSTOM_SPAN_DAYS = 10;
 const MAX_TIMELINE_INDEX = 500;
 
 export interface ParsedUrlState {
@@ -45,22 +48,12 @@ export interface ShareableViewState {
   liveForecastActive: boolean;
 }
 
-function isValidIsoDate(value: string | null): value is string {
-  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
-  const maxDate = new Date(Date.now() + 2 * 86_400_000).toISOString().slice(0, 10);
-  if (value < MIN_ARCHIVE_DATE || value > maxDate) return false;
-  const [y, m, d] = value.split('-').map(Number);
-  const dt = new Date(Date.UTC(y!, m! - 1, d!));
-  return dt.getUTCFullYear() === y && dt.getUTCMonth() === m! - 1 && dt.getUTCDate() === d;
-}
-
 function parseBoolParam(val: string | null): boolean | undefined {
   if (val === '1' || val === 'true') return true;
   if (val === '0' || val === 'false') return false;
   return undefined;
 }
 
-/** Parse and strictly validate shareable view state from a URL search string. */
 export function parseUrlState(search: string): ParsedUrlState {
   const params = new URLSearchParams(search.startsWith('?') ? search.slice(1) : search);
   const out: ParsedUrlState = {};
@@ -82,13 +75,9 @@ export function parseUrlState(search: string): ParsedUrlState {
     } else {
       const startParam = params.get('start');
       const endParam = params.get('end');
-      if (isValidIsoDate(startParam)) {
-        const resolvedEnd = isValidIsoDate(endParam) ? endParam : startParam;
-        const spanDays = Math.round(
-          (Date.parse(`${resolvedEnd}T00:00:00Z`) - Date.parse(`${startParam}T00:00:00Z`)) /
-            86_400_000,
-        );
-        if (startParam <= resolvedEnd && spanDays <= MAX_CUSTOM_SPAN_DAYS) {
+      if (isValidArchiveDate(startParam)) {
+        const resolvedEnd = isValidArchiveDate(endParam) ? endParam : startParam;
+        if (!validateArchiveDateRange(startParam, resolvedEnd)) {
           out.startDate = startParam;
           out.endDate = resolvedEnd;
         }
@@ -147,13 +136,11 @@ export function parseUrlState(search: string): ParsedUrlState {
   return out;
 }
 
-/** Serialize view state into a compact query string (returns "" for default Live view). */
+/** Serialize view state into a compact query string ("" for default Live view). */
 export function serializeUrlState(state: ShareableViewState): string {
   const params = new URLSearchParams();
-
-  if (state.mode === 'historical') {
-    params.set('mode', 'historical');
-    const matchedPreset = state.presetId
+  const matchedPreset =
+    state.mode === 'historical' && state.presetId
       ? HISTORICAL_PRESETS.find(
           (p) =>
             p.id === state.presetId &&
@@ -161,6 +148,9 @@ export function serializeUrlState(state: ShareableViewState): string {
             p.endDate === state.endDate,
         )
       : undefined;
+
+  if (state.mode === 'historical') {
+    params.set('mode', 'historical');
     if (matchedPreset) {
       if (matchedPreset.id !== DEFAULT_HISTORICAL_PRESET.id) {
         params.set('preset', matchedPreset.id);
@@ -211,21 +201,13 @@ export function serializeUrlState(state: ShareableViewState): string {
     params.set('alerts', '0');
   }
 
-  if (state.mode === 'live') {
-    if (state.liveForecastActive) {
-      params.set('t', String(Math.max(0, Math.round(state.timelineIndex))));
-    }
-  } else {
-    const matchedPreset = state.presetId
-      ? HISTORICAL_PRESETS.find((p) => p.id === state.presetId)
-      : undefined;
-    const defaultHistFrame = matchedPreset?.defaultFrameIndex;
-    if (
-      defaultHistFrame === undefined ||
-      state.timelineIndex !== defaultHistFrame
-    ) {
-      params.set('t', String(Math.max(0, Math.round(state.timelineIndex))));
-    }
+  const shouldIncludeFrame =
+    state.mode === 'live'
+      ? state.liveForecastActive
+      : matchedPreset?.defaultFrameIndex === undefined ||
+        state.timelineIndex !== matchedPreset.defaultFrameIndex;
+  if (shouldIncludeFrame) {
+    params.set('t', String(Math.max(0, Math.round(state.timelineIndex))));
   }
 
   const query = params.toString();

@@ -1,5 +1,6 @@
 import { setBoundedLru, touchLru } from '../../shared/lru';
 import type { TimeZoneMode } from '../../shared/types';
+import { parseIsoMs } from '../../shared/units';
 
 const MAX_FORMATTER_CACHE = 32;
 const formatterCache = new Map<string, Intl.DateTimeFormat>();
@@ -120,16 +121,6 @@ export function formatUtcDateLabel(
   return getFormatter(`utcDate:${variant}`, UTC_DATE_FORMATS[variant]).format(date);
 }
 
-function parseIsoMs(iso: string | undefined): number | null {
-  if (!iso) return null;
-  const normalized = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}Z$/.test(iso)
-    ? `${iso.slice(0, -1)}:00Z`
-    : iso;
-  const ms = Date.parse(normalized);
-  return Number.isFinite(ms) ? ms : null;
-}
-
-/** Find the timeline frame index closest to a reference ISO timestamp (defaults to now). */
 export function findNearestTimelineIndex(
   timelineHours: readonly string[],
   referenceIso?: string,
@@ -150,7 +141,6 @@ export function findNearestTimelineIndex(
   return bestIdx;
 }
 
-/** Format a compact relative hour offset label (e.g., "Now", "+6h", "-2h"). */
 export function formatRelativeHoursOffset(
   targetIso: string | undefined,
   referenceIso: string | undefined,

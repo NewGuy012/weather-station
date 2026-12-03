@@ -1,14 +1,7 @@
 import type { WeatherAlert } from '../../shared/types';
+import { compareWeatherAlerts } from '../../shared/units';
 
-export const SEVERITY_RANK: Record<WeatherAlert['severity'], number> = {
-  Extreme: 0,
-  Severe: 1,
-  Moderate: 2,
-  Minor: 3,
-  Unknown: 4,
-};
-
-export interface AlertSeverityStyle {
+interface AlertSeverityStyle {
   row: string;
   expandedRow: string;
   dot: string;
@@ -57,7 +50,6 @@ export function isHighSeverityAlert(alert: Pick<WeatherAlert, 'severity'>): bool
   return alert.severity === 'Extreme' || alert.severity === 'Severe';
 }
 
-/** Deduplicate multi-state alerts by id and sort by severity then most recent effective time. */
 export function getUniqueSortedAlerts(
   byState: Record<string, WeatherAlert[]> | undefined,
 ): WeatherAlert[] {
@@ -68,13 +60,7 @@ export function getUniqueSortedAlerts(
       if (!byId.has(al.id)) byId.set(al.id, al);
     }
   }
-  return Array.from(byId.values()).sort((a, b) => {
-    const rankDiff = SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity];
-    if (rankDiff !== 0) return rankDiff;
-    const effDiff = b.effective.localeCompare(a.effective);
-    if (effDiff !== 0) return effDiff;
-    return a.event.localeCompare(b.event);
-  });
+  return Array.from(byId.values()).sort(compareWeatherAlerts);
 }
 
 export function countAlertsBySeverity(alerts: readonly WeatherAlert[]): {

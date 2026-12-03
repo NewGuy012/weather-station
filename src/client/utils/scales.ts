@@ -48,7 +48,7 @@ export interface ResolvedStateSlice {
   weatherCode: number;
 }
 
-export interface SliceContext {
+interface SliceContext {
   stateCode?: string;
   timestamp?: string;
   lon?: number;
@@ -401,7 +401,6 @@ function lerpRgb(a: Rgb, b: Rgb, t: number): Rgb {
   ];
 }
 
-/** Resolve color stops for a metric under the active colormap, direction, unit, and precip sub-mode. */
 export function resolveMetricStops(
   metric: MetricLayer,
   colormap: ColormapId = 'default',
