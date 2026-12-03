@@ -259,6 +259,7 @@ export function TopBar({
       ? `${sourceLabel} (${liveAge})`
       : sourceLabel;
   const isDegraded = isStale || isPartialData || alertsUnavailable;
+  const canRetryInline = mode === 'live' && isDegraded;
   const displaySourceLabel = alertsUnavailable ? `${datedSourceLabel} • Alerts N/A` : datedSourceLabel;
   const sourceTooltip = [
     datedSourceLabel,
@@ -267,6 +268,7 @@ export function TopBar({
     isStale ? 'Open-Meteo unavailable — serving cached weather within 6h fallback window' : null,
     isPartialData ? 'Some state batches fell back to prior snapshots' : null,
     alertsUnavailable ? 'NWS alerts feed is temporarily unavailable' : null,
+    canRetryInline ? 'Click to retry' : null,
   ]
     .filter(Boolean)
     .join(' • ');
@@ -316,16 +318,38 @@ export function TopBar({
                 50 States
               </span>
             </div>
-            <p
-              title={sourceTooltip}
-              className={`hidden max-w-[18rem] truncate text-[11px] lg:block ${
-                isDegraded
-                  ? 'font-medium text-amber-600 dark:text-amber-400'
-                  : 'text-slate-500 dark:text-slate-400'
-              }`}
-            >
-              {displaySourceLabel}
-            </p>
+            {canRetryInline ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setOpenMenu(null);
+                  onRefresh();
+                }}
+                disabled={isLoading}
+                aria-label="Retry live weather refresh"
+                title={sourceTooltip}
+                className="group hidden max-w-[18rem] cursor-pointer items-center gap-1 text-left text-[11px] font-medium text-amber-600 transition hover:text-amber-700 disabled:cursor-wait disabled:opacity-70 lg:inline-flex dark:text-amber-400 dark:hover:text-amber-300"
+              >
+                <span className="truncate">{displaySourceLabel}</span>
+                <RefreshCw
+                  size={10}
+                  className={`shrink-0 ${
+                    isLoading ? 'animate-spin' : 'opacity-80 transition group-hover:rotate-45'
+                  }`}
+                />
+              </button>
+            ) : (
+              <p
+                title={sourceTooltip}
+                className={`hidden max-w-[18rem] truncate text-[11px] lg:block ${
+                  isDegraded
+                    ? 'font-medium text-amber-600 dark:text-amber-400'
+                    : 'text-slate-500 dark:text-slate-400'
+                }`}
+              >
+                {displaySourceLabel}
+              </p>
+            )}
           </div>
         </div>
 

@@ -2,7 +2,10 @@ import { describe, expect, test } from 'bun:test';
 import { type ComponentProps, createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import {
+  MAX_STALE_AUTO_RETRIES,
+  STALE_RETRY_DELAYS_MS,
   fetchCachedApiJson,
+  getStaleRetryDelayMs,
   parseCacheControlMaxAgeMs,
   resolveClientTtl,
 } from '../src/client/App';
@@ -492,6 +495,11 @@ describe('Viewport, Geometry, URL State & Client Helpers', () => {
     expect(resolveClientTtl(120_000, { fallback: true, warnings: ['radar-fallback'] }, 'public, max-age=120')).toBe(30_000);
     expect(resolveClientTtl(180_000, { warnings: ['aq-unavailable'] }, 'public, max-age=180')).toBe(60_000);
     expect(resolveClientTtl(180_000, { ok: true }, 'public, max-age=45')).toBe(45_000);
+    expect(getStaleRetryDelayMs(-1)).toBe(STALE_RETRY_DELAYS_MS[0]);
+    expect(getStaleRetryDelayMs(0)).toBe(30_000);
+    expect(getStaleRetryDelayMs(1)).toBe(60_000);
+    expect(getStaleRetryDelayMs(2)).toBe(120_000);
+    expect(getStaleRetryDelayMs(MAX_STALE_AUTO_RETRIES)).toBe(120_000);
 
     const origFetch = globalThis.fetch;
     const calls: Array<{ url: string; cache?: RequestCache }> = [];
@@ -536,6 +544,7 @@ describe('Client UI Smoke Tests', () => {
     const topBarHtml = renderToStaticMarkup(
       createElement(TopBar, {
         ...BASE_TOPBAR_PROPS,
+        sourceLabel: 'Live Open-Meteo • Stale',
         liveTimestamp: liveIso,
         isCached: true,
         isStale: true,
@@ -546,11 +555,33 @@ describe('Client UI Smoke Tests', () => {
     );
     expect(topBarHtml).toContain('Nov 30, 20:06 UTC');
     expect(topBarHtml).toContain('Stale cache');
+    expect(topBarHtml).toContain('aria-label="Retry live weather refresh"');
+    expect(topBarHtml).toContain('Click to retry');
     expect(topBarHtml).toContain('aria-label="Reset map view"');
     expect(topBarHtml).toContain('aria-label="Copy shareable link"');
     expect(topBarHtml.indexOf('aria-label="Print or export briefing"')).toBeLessThan(
       topBarHtml.indexOf('aria-label="Settings"'),
     );
+
+    const healthyTopBarHtml = renderToStaticMarkup(
+      createElement(TopBar, {
+        ...BASE_TOPBAR_PROPS,
+        liveTimestamp: liveIso,
+      }),
+    );
+    expect(healthyTopBarHtml).not.toContain('aria-label="Retry live weather refresh"');
+
+    const loadingStaleTopBarHtml = renderToStaticMarkup(
+      createElement(TopBar, {
+        ...BASE_TOPBAR_PROPS,
+        sourceLabel: 'Live Open-Meteo • Stale',
+        liveTimestamp: liveIso,
+        isStale: true,
+        isLoading: true,
+      }),
+    );
+    expect(loadingStaleTopBarHtml).toContain('animate-spin');
+    expect(loadingStaleTopBarHtml).toContain('disabled=""');
 
     const liveSettings = renderToStaticMarkup(
       createElement(SettingsMenu, {

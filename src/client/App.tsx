@@ -81,6 +81,15 @@ const RADAR_FRAMES_CLIENT_TTL_MS = 2 * 60_000;
 const RADAR_FALLBACK_CLIENT_TTL_MS = 30_000;
 const DEGRADED_CLIENT_TTL_MS = 60_000;
 const MAX_CLIENT_CACHE_ENTRIES = 30;
+export const STALE_RETRY_DELAYS_MS = [30_000, 60_000, 120_000] as const;
+export const MAX_STALE_AUTO_RETRIES = 6;
+const LIVE_BACKGROUND_REFRESH_MS = 15 * 60_000;
+const MIN_VISIBILITY_RETRY_GAP_MS = 10_000;
+
+export function getStaleRetryDelayMs(attempt: number): number {
+  const idx = clamp(Math.floor(attempt), 0, STALE_RETRY_DELAYS_MS.length - 1);
+  return STALE_RETRY_DELAYS_MS[idx]!;
+}
 const apiClientCache = new Map<string, { data: unknown; fetchedAt: number; ttlMs: number | null }>();
 
 function getCachedApiEntry<T>(url: string): T | null {
@@ -292,6 +301,10 @@ export function App() {
   );
   const [focusedAlertId, setFocusedAlertId] = useState<string | null>(null);
   const [refreshTick, setRefreshTick] = useState(0);
+  const [staleRetryAttempt, setStaleRetryAttempt] = useState(0);
+  const [tabVisible, setTabVisible] = useState(() =>
+    typeof document === 'undefined' ? true : !document.hidden,
+  );
 
   const [timelineIndex, setTimelineIndex] = useState(() => initialUrl.timelineIndex ?? 0);
   const [liveForecastActive, setLiveForecastActive] = useState(
@@ -327,6 +340,13 @@ export function App() {
   const datasetAbortRef = useRef<AbortController | null>(null);
   const datasetRef = useRef<WeatherDatasetResponse | null>(null);
   datasetRef.current = dataset;
+  const isLoadingRef = useRef(isLoading);
+  isLoadingRef.current = isLoading;
+  const liveForecastActiveRef = useRef(liveForecastActive);
+  liveForecastActiveRef.current = liveForecastActive;
+  const stateDetailRef = useRef<StateDetailResponse | null>(null);
+  const lastAutoAttemptMsRef = useRef(0);
+  const resumeRefreshNeededRef = useRef(false);
   const pendingUrlTimelineRef = useRef<number | null>(initialUrl.timelineIndex ?? null);
   const initialLoadOptsRef = useRef({
     targetMode: initMode,
@@ -376,14 +396,18 @@ export function App() {
       presetId?: string;
       refresh?: boolean;
       defaultFrame?: number;
+      silent?: boolean;
     }) => {
+      if (opts.silent && isLoadingRef.current) return;
       datasetAbortRef.current?.abort();
       const controller = new AbortController();
       datasetAbortRef.current = controller;
 
-      setIsLoading(true);
-      setErrorMsg(null);
-      setIsTimelinePlaying(false);
+      if (!opts.silent) {
+        setIsLoading(true);
+        setErrorMsg(null);
+        setIsTimelinePlaying(false);
+      }
       try {
         const params = new URLSearchParams({ mode: opts.targetMode });
         if (opts.targetMode === 'historical') {
@@ -416,7 +440,13 @@ export function App() {
           { signal: controller.signal, ttlMs, forceRefresh: opts.refresh },
         );
         if (controller.signal.aborted) return;
-        setDataset(json);
+
+        const prevDataset = datasetRef.current;
+        const nextIsStale = isStaleResponse(json);
+        setErrorMsg(null);
+        if (!opts.silent || !nextIsStale || json.fetchedAt !== prevDataset?.fetchedAt) {
+          setDataset(json);
+        }
 
         const pendingTimeline = pendingUrlTimelineRef.current;
         pendingUrlTimelineRef.current = null;
@@ -440,13 +470,25 @@ export function App() {
             Math.min(Math.floor(json.timelineHours.length / 2), json.timelineHours.length - 1);
           setLiveForecastActive(false);
           setTimelineIndex(Math.max(0, fallbackIdx));
+        } else if (opts.silent && liveForecastActiveRef.current) {
+          setTimelineIndex((idx) => clamp(idx, 0, Math.max(0, json.timelineHours.length - 1)));
+          await alertsPromise;
         } else {
           setLiveForecastActive(false);
           setTimelineIndex(findNearestTimelineIndex(json.timelineHours, json.fetchedAt));
           await alertsPromise;
         }
+
+        if (
+          opts.silent &&
+          !nextIsStale &&
+          stateDetailRef.current &&
+          (isStaleResponse(prevDataset) || isStaleResponse(stateDetailRef.current))
+        ) {
+          setRefreshTick((t) => t + 1);
+        }
       } catch (err) {
-        if (!controller.signal.aborted && !isAbortError(err)) {
+        if (!controller.signal.aborted && !isAbortError(err) && !opts.silent) {
           pendingUrlTimelineRef.current = null;
           const msg = err instanceof Error ? err.message : 'Unable to load weather dataset';
           setErrorMsg(
@@ -456,7 +498,7 @@ export function App() {
           );
         }
       } finally {
-        if (!controller.signal.aborted) {
+        if (!controller.signal.aborted && !opts.silent) {
           setIsLoading(false);
         }
       }
@@ -623,6 +665,7 @@ export function App() {
     refreshTick,
     'Unable to load state weather details',
   );
+  stateDetailRef.current = stateDetail;
 
   const {
     data: stateCitiesWeather,
@@ -787,6 +830,98 @@ export function App() {
   const activeLiveTimestamp = liveDataset?.fetchedAt;
   const isStale = isStaleResponse(datasetMatch);
   const isPartialData = Boolean(datasetMatch?.warnings?.includes('partial-data'));
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const handleVisibility = () => {
+      const visible = !document.hidden;
+      if (visible) resumeRefreshNeededRef.current = true;
+      setTabVisible(visible);
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => document.removeEventListener('visibilitychange', handleVisibility);
+  }, []);
+
+  useEffect(() => {
+    if (mode !== 'live' || !isStale) {
+      setStaleRetryAttempt(0);
+    }
+  }, [mode, isStale]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || mode !== 'live' || !liveDataset) return;
+
+    const triggerSilentRefresh = (resetBackoff = false) => {
+      if (isLoadingRef.current || (typeof document !== 'undefined' && document.hidden)) return;
+      lastAutoAttemptMsRef.current = Date.now();
+      if (resetBackoff) {
+        setStaleRetryAttempt(0);
+      } else if (isStale) {
+        setStaleRetryAttempt((n) => n + 1);
+      }
+      void loadDataset({ targetMode: 'live', silent: true });
+    };
+
+    const onOnline = () => {
+      if (!isStale) return;
+      if (Date.now() - lastAutoAttemptMsRef.current < MIN_VISIBILITY_RETRY_GAP_MS) return;
+      triggerSilentRefresh(true);
+    };
+    window.addEventListener('online', onOnline);
+
+    if (!tabVisible) {
+      return () => window.removeEventListener('online', onOnline);
+    }
+
+    const liveAgeMs = (() => {
+      const ms = Date.parse(liveDataset.fetchedAt);
+      return Number.isFinite(ms) ? Math.max(0, Date.now() - ms) : 0;
+    })();
+
+    let nextAttempt = staleRetryAttempt;
+    if (resumeRefreshNeededRef.current) {
+      resumeRefreshNeededRef.current = false;
+      const gapOk = Date.now() - lastAutoAttemptMsRef.current >= MIN_VISIBILITY_RETRY_GAP_MS;
+      if (gapOk && (isStale || liveAgeMs >= LIVE_BACKGROUND_REFRESH_MS)) {
+        nextAttempt = isStale ? 1 : staleRetryAttempt;
+        triggerSilentRefresh(isStale);
+      }
+    }
+
+    let timerId: number | undefined;
+    if (isStale) {
+      if (nextAttempt < MAX_STALE_AUTO_RETRIES) {
+        timerId = window.setTimeout(
+          () => triggerSilentRefresh(false),
+          getStaleRetryDelayMs(nextAttempt),
+        );
+      }
+    } else {
+      const remainingMs =
+        liveAgeMs < 24 * 60 * 60_000
+          ? Math.max(60_000, LIVE_BACKGROUND_REFRESH_MS - liveAgeMs)
+          : LIVE_BACKGROUND_REFRESH_MS;
+      timerId = window.setTimeout(() => triggerSilentRefresh(false), remainingMs);
+    }
+
+    return () => {
+      window.removeEventListener('online', onOnline);
+      if (timerId !== undefined) window.clearTimeout(timerId);
+    };
+  }, [mode, liveDataset, isStale, staleRetryAttempt, tabVisible, loadDataset]);
+
+  const handleRefresh = useCallback(() => {
+    pendingUrlTimelineRef.current = null;
+    setStaleRetryAttempt(0);
+    setRefreshTick((t) => t + 1);
+    void loadDataset({
+      targetMode: mode,
+      start: startDate,
+      end: endDate,
+      presetId: activePresetId,
+      refresh: true,
+    });
+  }, [mode, startDate, endDate, activePresetId, loadDataset]);
   const aqUnavailable = Boolean(
     datasetMatch?.warnings?.includes('aq-unavailable') ||
       activeDetail?.warnings?.includes('aq-unavailable'),
@@ -829,17 +964,7 @@ export function App() {
         onSelectCustomDates={(s, e) => enterHistorical(s, e)}
         statesMeta={US_STATES}
         onSelectState={handleSelectState}
-        onRefresh={() => {
-          pendingUrlTimelineRef.current = null;
-          setRefreshTick((t) => t + 1);
-          void loadDataset({
-            targetMode: mode,
-            start: startDate,
-            end: endDate,
-            presetId: activePresetId,
-            refresh: true,
-          });
-        }}
+        onRefresh={handleRefresh}
         onResetView={() => setMapResetTick((t) => t + 1)}
         canResetView={mapViewModified}
         onOpenExport={() => {
@@ -875,13 +1000,23 @@ export function App() {
         <div className="no-print fixed top-20 left-1/2 z-40 flex -translate-x-1/2 items-center gap-2.5 rounded-xl border border-rose-300 bg-rose-50 px-4 py-2 text-xs font-medium text-rose-700 shadow-md dark:border-rose-500/40 dark:bg-rose-950/90 dark:text-rose-200">
           <span>{errorMsg}</span>
           {mode === 'live' && (
-            <button
-              type="button"
-              onClick={() => handleModeChange('historical')}
-              className="shrink-0 rounded-lg bg-rose-600 px-2.5 py-1 text-[11px] font-semibold text-white transition hover:bg-rose-500 dark:bg-rose-500 dark:text-slate-950"
-            >
-              Switch to Historical Archive
-            </button>
+            <div className="flex shrink-0 items-center gap-1.5">
+              <button
+                type="button"
+                onClick={handleRefresh}
+                disabled={isLoading}
+                className="rounded-lg border border-rose-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-rose-700 transition hover:bg-rose-100 disabled:opacity-50 dark:border-rose-400/40 dark:bg-rose-900/60 dark:text-rose-100 dark:hover:bg-rose-900"
+              >
+                Retry
+              </button>
+              <button
+                type="button"
+                onClick={() => handleModeChange('historical')}
+                className="rounded-lg bg-rose-600 px-2.5 py-1 text-[11px] font-semibold text-white transition hover:bg-rose-500 dark:bg-rose-500 dark:text-slate-950"
+              >
+                Switch to Historical Archive
+              </button>
+            </div>
           )}
         </div>
       )}
