@@ -471,7 +471,6 @@ describe('Colormaps, Time & UI Smoke Tests', () => {
           precipitationSumMm: idx === 0 ? 11.4 : 0,
           precipitationProbMax: idx === 0 ? 85 : 10,
           windSpeedMaxMph: 16,
-          windDirectionDomDeg: 195,
           uvIndexMax: 3,
           weatherCode: idx === 0 ? 63 : 0,
         })),

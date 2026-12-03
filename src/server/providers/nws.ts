@@ -1,6 +1,6 @@
 import { STATE_BY_CODE } from '../../shared/states';
 import type { AlertsResponse, GeoJsonFeature, WeatherAlert } from '../../shared/types';
-import { toNullProto } from '../../shared/units';
+import { compareWeatherAlerts, toNullProto } from '../../shared/units';
 import { fetchBoundedJson } from './http';
 
 const NWS_ALERTS_URL = 'https://api.weather.gov/alerts/active?status=actual';
@@ -62,19 +62,20 @@ function extractAlertStates(ugcList: string[] | undefined): string[] {
 
 const ALLOWED_GEOM_TYPES = new Set(['Polygon', 'MultiPolygon', 'GeometryCollection']);
 
-function clipText(val: string, maxLen: number): string {
+function clipText(val: unknown, maxLen: number): string {
+  if (typeof val !== 'string') return '';
   return val.length > maxLen ? val.slice(0, maxLen) : val;
 }
 
-function isValidAlertGeometry(
-  geom: NwsFeature['geometry'],
-): geom is NonNullable<NwsFeature['geometry']> & { geometries?: unknown } {
-  if (!geom || typeof geom !== 'object' || !ALLOWED_GEOM_TYPES.has(geom.type)) return false;
+function sanitizeAlertGeometry(geom: NwsFeature['geometry']): GeoJsonFeature['geometry'] | null {
+  if (!geom || typeof geom !== 'object' || !ALLOWED_GEOM_TYPES.has(geom.type)) return null;
   if (geom.type === 'GeometryCollection') {
     const geoms = (geom as { geometries?: unknown }).geometries;
-    return Array.isArray(geoms);
+    return Array.isArray(geoms) ? { type: 'GeometryCollection', geometries: geoms } : null;
   }
-  return Array.isArray(geom.coordinates);
+  return Array.isArray(geom.coordinates)
+    ? { type: geom.type, coordinates: geom.coordinates }
+    : null;
 }
 
 export function parseNwsAlerts(raw: NwsResponse): AlertsResponse {
@@ -84,28 +85,30 @@ export function parseNwsAlerts(raw: NwsResponse): AlertsResponse {
   const features = Array.isArray(raw?.features) ? raw.features : [];
 
   for (const feat of features) {
-    const props = feat.properties;
-    if (!props || !props.event) continue;
+    const props = feat?.properties;
+    const event = clipText(props?.event, 160);
+    if (!props || !event) continue;
 
     const states = extractAlertStates(props.geocode?.UGC);
     if (states.length === 0) continue;
 
-    const id = clipText(props.id ?? feat.id ?? `${props.event}-${props.effective ?? ''}`, 256);
-    if (seenAlertIds.has(id)) continue;
+    const effective = clipText(props.effective, 64);
+    const id = clipText(props.id ?? feat.id ?? `${event}-${effective}`, 256);
+    if (!id || seenAlertIds.has(id)) continue;
     seenAlertIds.add(id);
 
-    const event = clipText(props.event, 160);
+    const instruction = clipText(props.instruction, 2000);
     const alert: WeatherAlert = {
       id,
       event,
       severity: normalizeSeverity(props.severity),
-      urgency: clipText(props.urgency ?? 'Unknown', 64),
-      headline: clipText(props.headline ?? event, 400),
-      description: clipText(props.description ?? '', 4000),
-      instruction: props.instruction ? clipText(props.instruction, 2000) : null,
-      effective: clipText(props.effective ?? '', 64),
-      expires: clipText(props.expires ?? '', 64),
-      areaDesc: clipText(props.areaDesc ?? '', 500),
+      urgency: clipText(props.urgency, 64) || 'Unknown',
+      headline: clipText(props.headline, 400) || event,
+      description: clipText(props.description, 4000),
+      instruction: instruction || null,
+      effective,
+      expires: clipText(props.expires, 64),
+      areaDesc: clipText(props.areaDesc, 500),
       states,
     };
 
@@ -115,10 +118,11 @@ export function parseNwsAlerts(raw: NwsResponse): AlertsResponse {
       byState[st] = list;
     }
 
-    if (isValidAlertGeometry(feat.geometry)) {
+    const geometry = sanitizeAlertGeometry(feat.geometry);
+    if (geometry) {
       polygonFeatures.push({
         type: 'Feature',
-        geometry: feat.geometry,
+        geometry,
         properties: {
           id,
           event: alert.event,
@@ -130,16 +134,8 @@ export function parseNwsAlerts(raw: NwsResponse): AlertsResponse {
     }
   }
 
-  const severityRank: Record<WeatherAlert['severity'], number> = {
-    Extreme: 0,
-    Severe: 1,
-    Moderate: 2,
-    Minor: 3,
-    Unknown: 4,
-  };
-
   for (const code of Object.keys(byState)) {
-    byState[code]!.sort((a, b) => severityRank[a.severity] - severityRank[b.severity]);
+    byState[code]!.sort(compareWeatherAlerts);
   }
 
   return {

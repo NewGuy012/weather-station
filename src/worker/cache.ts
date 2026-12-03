@@ -30,24 +30,31 @@ const memoryJsonCache = new Map<string, MemoryEntry<unknown>>();
 const memoryBlobCache = new Map<string, MemoryEntry<Uint8Array>>();
 let memoryBlobBytes = 0;
 
+const setBoundedJson = (key: string, entry: MemoryEntry<unknown>) =>
+  setBoundedLru(memoryJsonCache, key, entry, MAX_MEMORY_ENTRIES);
+
 function setBoundedBlob(key: string, entry: MemoryEntry<Uint8Array>): void {
+  const existing = memoryBlobCache.get(key);
+  if (existing === entry) {
+    touchLru(memoryBlobCache, key, entry);
+    return;
+  }
   if (entry.value.byteLength > MAX_BLOB_MEMORY_BYTES) {
-    const existing = memoryBlobCache.get(key);
     if (existing) {
       memoryBlobCache.delete(key);
-      memoryBlobBytes -= existing.value.byteLength;
+      memoryBlobBytes = Math.max(0, memoryBlobBytes - existing.value.byteLength);
     }
     return;
   }
   setBoundedLru(memoryBlobCache, key, entry, MAX_MEMORY_ENTRIES, (old) => {
-    memoryBlobBytes -= old.value.byteLength;
+    memoryBlobBytes = Math.max(0, memoryBlobBytes - old.value.byteLength);
   });
   memoryBlobBytes += entry.value.byteLength;
   while (memoryBlobBytes > MAX_BLOB_MEMORY_BYTES) {
     const oldest = memoryBlobCache.entries().next().value;
     if (!oldest) break;
     memoryBlobCache.delete(oldest[0]);
-    memoryBlobBytes -= oldest[1].value.byteLength;
+    memoryBlobBytes = Math.max(0, memoryBlobBytes - oldest[1].value.byteLength);
   }
 }
 
@@ -171,13 +178,11 @@ export class WorkerWeatherCache {
     const edgeCache = getDefaultEdgeCache();
     if (!edgeCache) return;
 
-    const ttlSeconds =
-      ttlMs === null ? HISTORICAL_EDGE_TTL_SECONDS : Math.max(1, Math.floor(ttlMs / 1000));
     // Retain expired JSON at the edge within the configured stale grace window
     const maxAge =
-      kind === 'json' && ttlMs !== null && resolvedGraceMs !== null
-        ? Math.max(1, Math.ceil((ttlMs + resolvedGraceMs) / 1000))
-        : ttlSeconds;
+      ttlMs === null
+        ? HISTORICAL_EDGE_TTL_SECONDS
+        : Math.max(1, Math.ceil((ttlMs + (resolvedGraceMs ?? 0)) / 1000));
     const headers = new Headers({
       'Content-Type': contentType,
       'Cache-Control': `public, max-age=${maxAge}`,
@@ -205,7 +210,7 @@ export class WorkerWeatherCache {
     const hit = await this.getEntry(
       'json',
       memoryJsonCache,
-      (k, e) => setBoundedLru(memoryJsonCache, k, e, MAX_MEMORY_ENTRIES),
+      setBoundedJson,
       undefined,
       key,
       (r) => r.json(),
@@ -231,7 +236,7 @@ export class WorkerWeatherCache {
   ): Promise<void> {
     await this.setEntry(
       'json',
-      (k, e) => setBoundedLru(memoryJsonCache, k, e, MAX_MEMORY_ENTRIES),
+      setBoundedJson,
       key,
       value,
       'application/json; charset=utf-8',
@@ -248,7 +253,7 @@ export class WorkerWeatherCache {
       memoryBlobCache,
       setBoundedBlob,
       (e) => {
-        memoryBlobBytes -= e.value.byteLength;
+        memoryBlobBytes = Math.max(0, memoryBlobBytes - e.value.byteLength);
       },
       key,
       async (r) => new Uint8Array(await r.arrayBuffer()),

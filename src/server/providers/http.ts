@@ -38,6 +38,7 @@ export function logUpstreamWarning(
 export async function readBoundedBytes(res: Response, maxBytes: number): Promise<Uint8Array> {
   const declaredLen = Number(res.headers.get('content-length'));
   if (Number.isFinite(declaredLen) && declaredLen > maxBytes) {
+    await res.body?.cancel().catch(() => {});
     throw new NonRetryableError(`Upstream payload exceeds ${maxBytes} bytes`);
   }
 
@@ -187,5 +188,10 @@ export async function fetchBoundedJson<T>(
   url: string,
   opts: FetchRetryOptions & { maxBytes: number },
 ): Promise<T> {
-  return JSON.parse(await fetchBoundedText(url, opts)) as T;
+  const text = await fetchBoundedText(url, opts);
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    throw new NonRetryableError(`${opts.label} invalid JSON`);
+  }
 }

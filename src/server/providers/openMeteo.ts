@@ -1,3 +1,4 @@
+import { isoDateDaysAgo } from '../../shared/presets';
 import { STATE_BY_CODE, US_STATES } from '../../shared/states';
 import type {
   DailyPoint,
@@ -13,7 +14,7 @@ import type {
   WeatherDatasetResponse,
   WeatherMode,
 } from '../../shared/types';
-import { clamp, fToC } from '../../shared/units';
+import { cToF, clamp, fToC } from '../../shared/units';
 import { TOP_CITIES_BY_STATE, findStateCity } from '../../shared/topCities';
 import { fetchBoundedJson, logUpstreamWarning } from './http';
 
@@ -108,7 +109,6 @@ export interface OpenMeteoLocationPayload {
     precipitation_sum?: (number | null)[];
     precipitation_probability_max?: (number | null)[];
     wind_speed_10m_max?: (number | null)[];
-    wind_direction_10m_dominant?: (number | null)[];
     uv_index_max?: (number | null)[];
     weather_code?: (number | null)[];
     sunrise?: (string | null)[];
@@ -119,13 +119,11 @@ export interface OpenMeteoLocationPayload {
 interface OpenMeteoAirQualityPayload {
   current?: {
     us_aqi?: number | null;
-    pm2_5?: number | null;
     uv_index?: number | null;
   };
   hourly?: {
     time: string[];
     us_aqi?: (number | null)[];
-    pm2_5?: (number | null)[];
     uv_index?: (number | null)[];
   };
 }
@@ -153,8 +151,7 @@ function estimateDewPointF(tempF: number, rh: number): number {
   const a = 17.625;
   const b = 243.04;
   const alpha = Math.log(clampedRh / 100) + (a * tempC) / (b + tempC);
-  const dewC = (b * alpha) / (a - alpha);
-  return (dewC * 9) / 5 + 32;
+  return cToF((b * alpha) / (a - alpha));
 }
 
 export function computeTimelineStride(totalHours: number): number {
@@ -351,7 +348,6 @@ function buildCurrentMetrics(params: {
     weatherCode: liveNum(locCurrent?.weather_code) ?? repHour?.weatherCode ?? 0,
     uvIndex: aqVal(aq?.current?.uv_index, aq?.hourly?.uv_index) ?? dailySummary.uvFallback ?? null,
     usAqi: aqVal(aq?.current?.us_aqi, aq?.hourly?.us_aqi),
-    pm25: aqVal(aq?.current?.pm2_5, aq?.hourly?.pm2_5),
     tempHighF: dailySummary.tempHighF,
     tempLowF: dailySummary.tempLowF,
     sunrise: dailySummary.sunrise,
@@ -371,6 +367,30 @@ function resolveTemperatureSeed(
 
 function resolveAqHourIdx(aqTimesMap: Map<string, number>, timeStr: string | undefined): number {
   return timeStr ? (aqTimesMap.get(normalizeAqTimeKey(timeStr)) ?? -1) : -1;
+}
+
+function assembleLocationCurrent(params: {
+  mode: WeatherMode;
+  loc: OpenMeteoLocationPayload;
+  aq: OpenMeteoAirQualityPayload | null;
+  aqTimesMap: Map<string, number>;
+  repTimeStr: string | undefined;
+  repHour: Partial<HourlyPoint> | undefined;
+  currentTemp: number | null;
+  seedTemp: number;
+}): StateCurrentMetrics {
+  const temperatureF = params.currentTemp ?? params.repHour?.temperatureF ?? params.seedTemp;
+  const aqHourIdx = resolveAqHourIdx(params.aqTimesMap, params.repTimeStr);
+  const dailySummary = summarizeDailyWindow(params.loc.daily, params.mode === 'historical', temperatureF);
+  return buildCurrentMetrics({
+    mode: params.mode,
+    temperatureF,
+    locCurrent: params.loc.current,
+    aq: params.aq,
+    aqHourIdx,
+    repHour: params.repHour,
+    dailySummary,
+  });
 }
 
 function extractLocationSnapshot(
@@ -417,19 +437,17 @@ function extractLocationSnapshot(
       ? extractHourlyPoint(hourly, repHourIdx, repTimeStr!, repAqUv, repTempFallback)
       : undefined;
 
-  const temperatureF = currentTemp ?? repHour?.temperatureF ?? seedTemp;
-  const dailySummary = summarizeDailyWindow(loc.daily, opts.mode === 'historical', temperatureF);
-
   return {
     timezone: loc.timezone ?? 'UTC',
-    current: buildCurrentMetrics({
+    current: assembleLocationCurrent({
       mode: opts.mode,
-      temperatureF,
-      locCurrent: loc.current,
+      loc,
       aq,
-      aqHourIdx,
+      aqTimesMap,
+      repTimeStr,
       repHour,
-      dailySummary,
+      currentTemp,
+      seedTemp,
     }),
     timeline,
   };
@@ -477,7 +495,7 @@ interface StateChunkBatch {
   aqLocations: (OpenMeteoAirQualityPayload | null)[];
 }
 
-function assembleStatesDataset(
+export function assembleStatesDataset(
   chunks: StateChunkBatch[],
   opts: {
     mode: WeatherMode;
@@ -552,24 +570,6 @@ function assembleStatesDataset(
   };
 }
 
-export function buildBatchDataset(
-  locations: OpenMeteoLocationPayload[],
-  aqLocations: (OpenMeteoAirQualityPayload | null)[],
-  statesList: StateMeta[],
-  opts: {
-    mode: WeatherMode;
-    source: WeatherDatasetResponse['source'];
-    startDate: string;
-    endDate: string;
-    presetId?: string;
-    presetLabel?: string;
-    defaultFrameIndex?: number;
-    warnings?: DataWarning[];
-  },
-): WeatherDatasetResponse {
-  return assembleStatesDataset([{ items: statesList, locations, aqLocations }], opts);
-}
-
 export function buildCityBatchDataset(
   locations: OpenMeteoLocationPayload[],
   aqLocations: (OpenMeteoAirQualityPayload | null)[],
@@ -614,10 +614,6 @@ export function buildCityBatchDataset(
       ...extracted,
     })),
   };
-}
-
-export function isoDateDaysAgo(daysAgo: number): string {
-  return new Date(Date.now() - daysAgo * 86_400_000).toISOString().slice(0, 10);
 }
 
 export function shouldUseArchiveEndpoint(endDate: string): boolean {
@@ -701,11 +697,11 @@ async function fetchOpenMeteoPair<W, A>(opts: {
     timezone: opts.timezone,
   });
   if (!opts.isHistorical) {
-    aqParams.set('current', 'us_aqi,pm2_5,uv_index');
+    aqParams.set('current', 'us_aqi,uv_index');
   } else {
     aqParams.set('start_date', startDate);
     aqParams.set('end_date', endDate);
-    aqParams.set('hourly', 'us_aqi,pm2_5,uv_index');
+    aqParams.set('hourly', 'us_aqi,uv_index');
   }
 
   let aqRequestFailed = false;
@@ -955,7 +951,6 @@ export function buildStateDetailFromPayloads(
     precipitationSumMm: num(dailyRaw?.precipitation_sum?.[idx]),
     precipitationProbMax: optNum(dailyRaw?.precipitation_probability_max?.[idx]),
     windSpeedMaxMph: num(dailyRaw?.wind_speed_10m_max?.[idx]),
-    windDirectionDomDeg: num(dailyRaw?.wind_direction_10m_dominant?.[idx]),
     uvIndexMax: optNum(dailyRaw?.uv_index_max?.[idx]),
     weatherCode: num(dailyRaw?.weather_code?.[idx], 0),
     sunrise: dailyRaw?.sunrise?.[idx] ?? undefined,
@@ -965,21 +960,15 @@ export function buildStateDetailFromPayloads(
   const repHourIdx = opts.isHistorical
     ? clamp(Math.floor(hourly.length / 2), 0, Math.max(0, hourly.length - 1))
     : findLiveHourIndex(hTimes, weatherData.current?.time);
-  const repHour = hourly[repHourIdx];
-  const temperatureF = currentTemp ?? repHour?.temperatureF ?? seedTemp;
-
-  const repTimeStr = hTimes[repHourIdx];
-  const aqHourIdx = resolveAqHourIdx(aqTimesMap, repTimeStr);
-  const dailySummary = summarizeDailyWindow(dailyRaw, opts.isHistorical, temperatureF);
-
-  const current = buildCurrentMetrics({
+  const current = assembleLocationCurrent({
     mode: opts.isHistorical ? 'historical' : 'live',
-    temperatureF,
-    locCurrent: weatherData.current,
+    loc: weatherData,
     aq: validAq,
-    aqHourIdx,
-    repHour,
-    dailySummary,
+    aqTimesMap,
+    repTimeStr: hTimes[repHourIdx],
+    repHour: hourly[repHourIdx],
+    currentTemp,
+    seedTemp,
   });
 
   const warnings: DataWarning[] = [];
@@ -1041,7 +1030,6 @@ export async function fetchStateDetail(opts: {
       ...DAILY_BASE_FIELDS,
       ...(useArchive ? [] : ['precipitation_probability_max', 'uv_index_max']),
       'wind_speed_10m_max',
-      'wind_direction_10m_dominant',
     ],
     forecastDays: 3,
   });

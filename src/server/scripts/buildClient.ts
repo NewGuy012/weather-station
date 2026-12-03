@@ -1,14 +1,14 @@
 import { rm } from 'node:fs/promises';
 import path from 'node:path';
 import tailwind from 'bun-plugin-tailwind';
-import { ASSET_SECURITY_HEADERS } from '../api';
+import { ASSET_SECURITY_HEADERS, HSTS_HEADER } from '../api';
 
 const outDir = 'dist/client';
 
 const SECURITY_HEADERS = `/*
 ${Object.entries({
   ...ASSET_SECURITY_HEADERS,
-  'Strict-Transport-Security': 'max-age=31536000; includeSubDomains',
+  'Strict-Transport-Security': HSTS_HEADER,
 })
   .map(([k, v]) => `  ${k}: ${v}`)
   .join('\n')}

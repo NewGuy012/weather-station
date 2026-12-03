@@ -78,7 +78,6 @@ export interface StateCurrentMetrics {
   weatherCode: number;
   uvIndex: number | null;
   usAqi: number | null;
-  pm25: number | null;
   tempHighF: number;
   tempLowF: number;
   sunrise?: string;
@@ -113,7 +112,6 @@ export interface DailyPoint {
   precipitationSumMm: number;
   precipitationProbMax: number | null;
   windSpeedMaxMph: number;
-  windDirectionDomDeg: number;
   uvIndexMax: number | null;
   weatherCode: number;
   sunrise?: string;
@@ -174,7 +172,8 @@ export interface GeoJsonFeature {
   type: 'Feature';
   geometry: {
     type: string;
-    coordinates: unknown;
+    coordinates?: unknown;
+    geometries?: unknown;
   };
   properties: Record<string, string>;
 }

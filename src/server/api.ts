@@ -1,10 +1,9 @@
-import { DEFAULT_HISTORICAL_PRESET, HISTORICAL_PRESETS } from '../shared/presets';
 import {
-  RADAR_BBOX_4326,
-  type RadarRegion,
-  buildHistoricalRadarFrames,
-  formatUtcIsoSeconds,
-} from '../shared/radar';
+  DEFAULT_HISTORICAL_PRESET,
+  HISTORICAL_PRESETS,
+  validateArchiveDateRange,
+} from '../shared/presets';
+import { RADAR_BBOX_4326, type RadarRegion, formatUtcIsoSeconds } from '../shared/radar';
 import { STATE_BY_CODE } from '../shared/states';
 import { findStateCity } from '../shared/topCities';
 import type {
@@ -26,7 +25,6 @@ import {
   fetchAllStatesLive,
   fetchStateDetail,
   fetchStateTopCitiesWeather,
-  isoDateDaysAgo,
   shouldUseArchiveEndpoint,
 } from './providers/openMeteo';
 import { fetchLiveRadarFrames, fetchRadarImagePng } from './providers/radar';
@@ -46,12 +44,11 @@ const ALERTS_BROWSER_MAX_AGE_S = 120;
 const RADAR_FRAMES_BROWSER_MAX_AGE_S = 120;
 const RADAR_FALLBACK_BROWSER_MAX_AGE_S = 30;
 const LIVE_RADAR_IMAGE_BROWSER_MAX_AGE_S = 900;
-const MIN_ARCHIVE_DATE = '1940-01-01';
 const MIN_RADAR_MS = Date.UTC(1995, 0, 1);
 
 const inFlight = new Map<string, Promise<unknown>>();
 
-const HSTS_HEADER = 'max-age=31536000; includeSubDomains';
+export const HSTS_HEADER = 'max-age=31536000; includeSubDomains';
 
 export const BASE_SECURITY_HEADERS: Record<string, string> = {
   'X-Content-Type-Options': 'nosniff',
@@ -65,7 +62,7 @@ export const ASSET_SECURITY_HEADERS: Record<string, string> = {
   'Cross-Origin-Opener-Policy': 'same-origin',
   'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
   'Content-Security-Policy':
-    "default-src 'self'; script-src 'self'; script-src-attr 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'none'",
+    "default-src 'self'; script-src 'self'; script-src-attr 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'none'",
 };
 
 function securityHeaders(cacheControl: string, extraHeaders?: HeadersInit): Headers {
@@ -113,15 +110,10 @@ function parseMode(url: URL): WeatherMode {
   return url.searchParams.get('mode') === 'live' ? 'live' : 'historical';
 }
 
-function isValidIsoDate(value: string | null): value is string {
-  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
-  if (value < MIN_ARCHIVE_DATE || value > isoDateDaysAgo(-2)) return false;
-  const [y, m, d] = value.split('-').map(Number);
-  const dt = new Date(Date.UTC(y!, m! - 1, d!));
-  return dt.getUTCFullYear() === y && dt.getUTCMonth() === m! - 1 && dt.getUTCDate() === d;
-}
-
-function canonicalizeUtcTimestamp(value: string | null): { iso: string; ms: number } | null {
+function parseUtcTimestamp(
+  value: string | null,
+  opts: { liveWindowOnly?: boolean; stepMinutes?: number } = {},
+): string | null {
   if (typeof value !== 'string') return null;
   const m = value.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.000)?)?Z$/);
   if (!m) return null;
@@ -138,28 +130,12 @@ function canonicalizeUtcTimestamp(value: string | null): { iso: string; ms: numb
     return null;
   }
   const ms = dt.getTime();
-  return ms < MIN_RADAR_MS ? null : { iso: formatUtcIsoSeconds(ms), ms };
-}
-
-function parseUtcTimestamp(
-  value: string | null,
-  opts: { liveWindowOnly?: boolean; stepMinutes?: number } = {},
-): string | null {
-  const parsed = canonicalizeUtcTimestamp(value);
-  if (!parsed) return null;
   const now = Date.now();
-  if (parsed.ms > now + 10 * 60_000) return null;
-  if (opts.liveWindowOnly && parsed.ms < now - 6 * 3_600_000) return null;
-  if (opts.stepMinutes && parsed.ms % (opts.stepMinutes * 60_000) !== 0) return null;
-  return parsed.iso;
+  if (ms < MIN_RADAR_MS || ms > now + 10 * 60_000) return null;
+  if (opts.liveWindowOnly && ms < now - 6 * 3_600_000) return null;
+  if (opts.stepMinutes && ms % (opts.stepMinutes * 60_000) !== 0) return null;
+  return formatUtcIsoSeconds(ms);
 }
-
-const DEFAULT_RADAR_ANCHOR =
-  canonicalizeUtcTimestamp(
-    (seedHistorical as unknown as WeatherDatasetResponse).timelineHours[
-      DEFAULT_HISTORICAL_PRESET.defaultFrameIndex ?? 0
-    ] ?? null,
-  )?.iso ?? `${DEFAULT_HISTORICAL_PRESET.endDate}T18:00:00Z`;
 
 function resolveHistoricalRange(url: URL):
   | { ok: true; startDate: string; endDate: string; preset?: HistoricalPreset }
@@ -170,34 +146,16 @@ function resolveHistoricalRange(url: URL):
   if (presetId !== null && !preset) {
     return { ok: false, error: jsonError(400, 'Unknown historical preset') };
   }
+  if (preset) {
+    return { ok: true, startDate: preset.startDate, endDate: preset.endDate, preset };
+  }
+
   const startParam = url.searchParams.get('startDate');
   const endParam = url.searchParams.get('endDate');
-
-  if (!preset) {
-    if (startParam !== null && !isValidIsoDate(startParam)) {
-      return { ok: false, error: jsonError(400, 'Invalid startDate (expected YYYY-MM-DD in 1940..present)') };
-    }
-    if (endParam !== null && !isValidIsoDate(endParam)) {
-      return { ok: false, error: jsonError(400, 'Invalid endDate (expected YYYY-MM-DD in 1940..present)') };
-    }
-  }
-
-  const startDate = preset ? preset.startDate : startParam ?? DEFAULT_HISTORICAL_PRESET.startDate;
-  const endDate = preset ? preset.endDate : endParam ?? startParam ?? DEFAULT_HISTORICAL_PRESET.endDate;
-
-  if (startDate > endDate) {
-    return { ok: false, error: jsonError(400, 'startDate must be before or equal to endDate') };
-  }
-
-  // Cap custom ranges at 10 days to keep Open-Meteo payloads lean
-  const daySpan = Math.round(
-    (Date.parse(`${endDate}T00:00:00Z`) - Date.parse(`${startDate}T00:00:00Z`)) / 86_400_000,
-  );
-  if (daySpan > 10) {
-    return { ok: false, error: jsonError(400, 'Historical range cannot exceed 10 days') };
-  }
-
-  return { ok: true, startDate, endDate, preset };
+  const startDate = startParam ?? DEFAULT_HISTORICAL_PRESET.startDate;
+  const endDate = endParam ?? startParam ?? DEFAULT_HISTORICAL_PRESET.endDate;
+  const err = validateArchiveDateRange(startDate, endDate);
+  return err ? { ok: false, error: jsonError(400, err) } : { ok: true, startDate, endDate };
 }
 
 function coalesce<T>(key: string, fn: () => Promise<T>): Promise<T> {
@@ -555,18 +513,8 @@ async function dispatchApi(
     }
 
     if (path === '/api/radar/frames') {
-      const mode = parseMode(url);
-      if (mode === 'historical') {
-        const anchorParam = url.searchParams.get('anchor');
-        const parsedAnchor = anchorParam !== null ? parseUtcTimestamp(anchorParam) : DEFAULT_RADAR_ANCHOR;
-        if (!parsedAnchor) {
-          return jsonError(400, 'Invalid anchor timestamp');
-        }
-        return jsonResponse(
-          buildHistoricalRadarFrames(parsedAnchor, 12),
-          200,
-          'public, max-age=3600',
-        );
+      if (parseMode(url) !== 'live') {
+        return jsonError(400, 'Only live radar frames are served by this endpoint');
       }
 
       const forceRefresh = url.searchParams.get('refresh') === '1';
@@ -601,7 +549,7 @@ async function dispatchApi(
       const region = regionParam as RadarRegion;
       const ts = parseUtcTimestamp(
         url.searchParams.get('ts'),
-        mode === 'live' ? { liveWindowOnly: true } : { stepMinutes: 5 },
+        mode === 'live' ? { liveWindowOnly: true, stepMinutes: 1 } : { stepMinutes: 5 },
       );
       if (!ts) {
         return jsonError(400, 'Invalid ts query parameter');

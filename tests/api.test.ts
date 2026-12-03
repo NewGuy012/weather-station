@@ -99,9 +99,7 @@ describe('API Router & Security', () => {
       'http://localhost/api/states?mode=historical&startDate=1939-12-31&endDate=1939-12-31',
       'http://localhost/api/states?mode=historical&startDate=2099-01-01&endDate=2099-01-02',
       'http://localhost/api/state/CA?city=NotARealCity',
-      'http://localhost/api/radar/frames?mode=historical&anchor=invalid-ts',
-      'http://localhost/api/radar/frames?mode=historical&anchor=2026-02-31T00:00:00Z',
-      'http://localhost/api/radar/frames?mode=historical&anchor=2099-01-01T00:00:00Z',
+      'http://localhost/api/radar/frames?mode=historical',
       'http://localhost/api/radar/image?region=mars&ts=2026-11-18T18:00:00Z',
       'http://localhost/api/radar/image?region=toString&ts=2026-11-18T18:00:00Z',
       'http://localhost/api/radar/image?region=__proto__&ts=2026-11-18T18:00:00Z',
@@ -109,6 +107,7 @@ describe('API Router & Security', () => {
       'http://localhost/api/radar/image?region=conus&ts=2026-11-18T18:00:01Z',
       'http://localhost/api/radar/image?region=conus&ts=2026-11-18T18:00:00.123Z',
       'http://localhost/api/radar/image?mode=live&region=conus&ts=2020-01-01T00:00:00Z',
+      `http://localhost/api/radar/image?mode=live&region=conus&ts=${new Date(Math.floor(Date.now() / 60_000) * 60_000 - 59_000).toISOString()}`,
     ];
     for (const url of badRequests) {
       expect((await handleApiRequest(new Request(url), cache))?.status).toBe(400);

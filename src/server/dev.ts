@@ -17,10 +17,23 @@ function textResponse(status: number, body: string, extraHeaders?: HeadersInit):
   });
 }
 
-function fileAssetResponse(file: ReturnType<typeof Bun.file>, method: string): Response {
+function assetCacheControl(relPath: string): string {
+  if (relPath === '/index.html') return 'no-store, max-age=0';
+  if (relPath.startsWith('/chunk-') || relPath.startsWith('/favicon-')) {
+    return 'public, max-age=31536000, immutable';
+  }
+  return 'no-cache';
+}
+
+function fileAssetResponse(
+  file: ReturnType<typeof Bun.file>,
+  relPath: string,
+  method: string,
+): Response {
   return new Response(method === 'HEAD' ? null : file, {
     headers: {
       ...ASSET_SECURITY_HEADERS,
+      'Cache-Control': assetCacheControl(relPath),
       ...(method === 'HEAD'
         ? { 'Content-Type': file.type, 'Content-Length': String(file.size) }
         : {}),
@@ -42,20 +55,19 @@ async function serveBuiltAsset(pathname: string, method: string): Promise<Respon
     return textResponse(404, 'Not Found');
   }
 
-  const candidate = path.resolve(distClientDir, `.${decoded === '/' ? '/index.html' : decoded}`);
+  const relPath = decoded === '/' ? '/index.html' : decoded;
+  const candidate = path.resolve(distClientDir, `.${relPath}`);
   if (candidate.startsWith(`${distClientDir}${path.sep}`)) {
     const info = await lstat(candidate).catch(() => null);
     if (info && !info.isSymbolicLink() && info.isFile()) {
-      return fileAssetResponse(Bun.file(candidate), method);
+      return fileAssetResponse(Bun.file(candidate), relPath, method);
     }
   }
 
-  const spaEntry = path.join(distClientDir, 'index.html');
-  const spaFile = Bun.file(spaEntry);
-  if (await spaFile.exists()) {
-    return fileAssetResponse(spaFile, method);
+  if (relPath === '/index.html') {
+    return textResponse(500, 'Missing dist/client build. Run `bun run build` first.');
   }
-  return textResponse(500, 'Missing dist/client build. Run `bun run build` first.');
+  return textResponse(404, 'Not Found');
 }
 
 const server = Bun.serve({

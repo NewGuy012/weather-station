@@ -5,7 +5,7 @@ import { fetchBoundedJson, fetchNoRedirect } from '../src/server/providers/http'
 import { parseNwsAlerts } from '../src/server/providers/nws';
 import {
   type OpenMeteoLocationPayload,
-  buildBatchDataset,
+  assembleStatesDataset,
   buildCityBatchDataset,
   buildStateDetailFromPayloads,
   computeTimelineStride,
@@ -106,10 +106,26 @@ describe('Providers & Shared Utilities', () => {
     expect(computeTimelineStride(96)).toBe(2);
     expect(computeTimelineStride(120)).toBe(3);
 
-    const hist = buildBatchDataset(
-      [makeLocationPayload(33.52, -86.81, [60, 62, 64]), makeLocationPayload(61.22, -149.9, [22, 21, 20])],
-      [null, { hourly: { time: ['2026-11-15T00:00', '2026-11-15T01:00', '2026-11-15T02:00'], us_aqi: [18, 20, 19], uv_index: [0, 1, 0] } }],
-      US_STATES.slice(0, 2),
+    const hist = assembleStatesDataset(
+      [
+        {
+          items: US_STATES.slice(0, 2),
+          locations: [
+            makeLocationPayload(33.52, -86.81, [60, 62, 64]),
+            makeLocationPayload(61.22, -149.9, [22, 21, 20]),
+          ],
+          aqLocations: [
+            null,
+            {
+              hourly: {
+                time: ['2026-11-15T00:00', '2026-11-15T01:00', '2026-11-15T02:00'],
+                us_aqi: [18, 20, 19],
+                uv_index: [0, 1, 0],
+              },
+            },
+          ],
+        },
+      ],
       { mode: 'historical', source: 'open-meteo-archive', startDate: '2026-11-15', endDate: '2026-11-15', defaultFrameIndex: 1 },
     );
     expect(hist.timelineHours).toEqual(['2026-11-15T00:00Z', '2026-11-15T01:00Z', '2026-11-15T02:00Z']);
@@ -135,7 +151,7 @@ describe('Providers & Shared Utilities', () => {
           },
         }),
       ],
-      [{ current: { us_aqi: 44, pm2_5: 9.2, uv_index: 4 } }],
+      [{ current: { us_aqi: 44, uv_index: 4 } }],
       (TOP_CITIES_BY_STATE.CA ?? []).slice(0, 1),
       { code: 'CA', name: 'California' },
       { mode: 'live', startDate: '2026-11-15', endDate: '2026-11-17' },
@@ -281,10 +297,8 @@ describe('Providers & Shared Utilities', () => {
       },
     });
 
-    const partial = buildBatchDataset(
-      [alPayload, invalidAk],
-      [null, null],
-      US_STATES.slice(0, 2),
+    const partial = assembleStatesDataset(
+      [{ items: US_STATES.slice(0, 2), locations: [alPayload, invalidAk], aqLocations: [null, null] }],
       { mode: 'live', source: 'open-meteo-forecast', startDate: '2026-11-15', endDate: '2026-11-17' },
     );
     expect(partial.states.AL?.current.temperatureF).toBe(63);
@@ -306,7 +320,6 @@ describe('Providers & Shared Utilities', () => {
       hourly: {
         time: ['2026-11-15T02:00', '2026-11-15T03:00'],
         us_aqi: [92, 41],
-        pm2_5: [18.5, 8.1],
         uv_index: [6.4, 2.0],
       },
     };
@@ -330,14 +343,18 @@ describe('Providers & Shared Utilities', () => {
 
   test('merges partial 50-state batches against prior snapshots and surfaces warnings', async () => {
     const origFetch = globalThis.fetch;
-    const prevDataset = buildBatchDataset(
-      US_STATES.map((s) =>
-        makeLocationPayload(s.lat, s.lon, [55, 56, 57], {
-          current: { time: '2026-11-15T01:00', temperature_2m: 56 },
-        }),
-      ),
-      US_STATES.map(() => null),
-      US_STATES,
+    const prevDataset = assembleStatesDataset(
+      [
+        {
+          items: US_STATES,
+          locations: US_STATES.map((s) =>
+            makeLocationPayload(s.lat, s.lon, [55, 56, 57], {
+              current: { time: '2026-11-15T01:00', temperature_2m: 56 },
+            }),
+          ),
+          aqLocations: US_STATES.map(() => null),
+        },
+      ],
       { mode: 'live', source: 'open-meteo-forecast', startDate: '2026-11-15', endDate: '2026-11-17' },
     );
 
