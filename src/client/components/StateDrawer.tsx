@@ -50,6 +50,7 @@ import {
   formatTemp,
   formatTempDelta,
   formatWind,
+  isStaleResponse,
   uvCategory,
 } from '../../shared/units';
 import { getWmoInfo } from '../../shared/wmoCodes';
@@ -146,23 +147,8 @@ function formatSunTime(iso: string | undefined): string {
   return iso.slice(11, 16) || iso;
 }
 
-type SectionAccent = 'rose';
-
-const SECTION_ACCENT_STYLES: Record<
-  SectionAccent,
-  { container: string; hover: string; title: string }
-> = {
-  rose: {
-    container:
-      'border-rose-200/70 bg-rose-50/35 dark:border-rose-500/25 dark:bg-rose-950/20',
-    hover: 'hover:bg-rose-100/35 dark:hover:bg-rose-950/35',
-    title: 'text-rose-800 dark:text-rose-200',
-  },
-};
-
 interface CollapsibleSectionProps {
   sectionRef?: RefObject<HTMLDivElement | null>;
-  accent?: SectionAccent;
   highlighted?: boolean;
   expanded: boolean;
   onToggle: () => void;
@@ -175,7 +161,6 @@ interface CollapsibleSectionProps {
 
 function CollapsibleSection({
   sectionRef,
-  accent,
   highlighted = false,
   expanded,
   onToggle,
@@ -185,13 +170,12 @@ function CollapsibleSection({
   hint,
   children,
 }: CollapsibleSectionProps) {
-  const styles = highlighted && accent ? SECTION_ACCENT_STYLES[accent] : null;
   return (
     <div
       ref={sectionRef}
       className={`rounded-xl border transition-colors ${
-        styles
-          ? styles.container
+        highlighted
+          ? 'border-rose-200/70 bg-rose-50/35 dark:border-rose-500/25 dark:bg-rose-950/20'
           : 'border-slate-200/60 bg-slate-50/50 dark:border-slate-800/70 dark:bg-slate-800/30'
       }`}
     >
@@ -202,13 +186,19 @@ function CollapsibleSection({
         title={buttonTitle}
         className={`flex w-full items-center justify-between gap-2 px-3 py-2 text-left transition ${
           expanded ? 'rounded-t-xl' : 'rounded-xl'
-        } ${styles ? styles.hover : 'hover:bg-slate-100/60 dark:hover:bg-slate-800/50'}`}
+        } ${
+          highlighted
+            ? 'hover:bg-rose-100/35 dark:hover:bg-rose-950/35'
+            : 'hover:bg-slate-100/60 dark:hover:bg-slate-800/50'
+        }`}
       >
         <div className="flex items-center gap-1.5">
           {icon}
           <span
             className={`text-xs font-medium ${
-              styles ? styles.title : 'text-slate-600 dark:text-slate-300'
+              highlighted
+                ? 'text-rose-800 dark:text-rose-200'
+                : 'text-slate-600 dark:text-slate-300'
             }`}
           >
             {label}
@@ -249,7 +239,6 @@ function AlertsSection({
 
   return (
     <CollapsibleSection
-      accent="rose"
       highlighted
       expanded={isOpen}
       onToggle={() => setIsOpen((v) => !v)}
@@ -443,16 +432,13 @@ export function StateDrawer({
   const drawerAqUnavailable = Boolean(
     aqUnavailable || activeDetail?.warnings?.includes('aq-unavailable'),
   );
-  const drawerIsStale = activeDetail
-    ? Boolean(activeDetail.stale || activeDetail.warnings?.includes('stale-cache'))
-    : Boolean(isStale);
+  const drawerIsStale = activeDetail ? isStaleResponse(activeDetail) : Boolean(isStale);
   const baseCurrent = activeDetail?.current ?? snapshot.current;
-  const timelineActive = useTimeline;
-  const resolvedTimestamp =
-    (timelineActive ? activeTimelineIso : undefined) ??
-    referenceTimestamp ??
-    activeDetail?.fetchedAt;
-  const activeSlice = resolveStateSlice(snapshot, timelineIndex, timelineActive, {
+  const timelineSlotIso = useTimeline
+    ? activeTimelineIso ?? snapshot.timeline[timelineIndex]?.time
+    : undefined;
+  const resolvedTimestamp = timelineSlotIso ?? referenceTimestamp ?? activeDetail?.fetchedAt;
+  const activeSlice = resolveStateSlice(snapshot, timelineIndex, useTimeline, {
     stateCode: meta.code,
     timestamp: resolvedTimestamp,
   });
@@ -463,19 +449,18 @@ export function StateDrawer({
 
   const matchedHourlyIdx = useMemo(() => {
     const hourly = activeDetail?.hourly;
-    if (!hourly?.length || !timelineActive) return null;
-    const targetIso = activeTimelineIso ?? snapshot.timeline[timelineIndex]?.time;
-    if (targetIso) {
-      return findMatchingHourlyIndex(hourly, targetIso, activeDetail?.timezone);
+    if (!hourly?.length || !useTimeline) return null;
+    if (timelineSlotIso) {
+      return findMatchingHourlyIndex(hourly, timelineSlotIso, activeDetail?.timezone);
     }
     const denom = Math.max(1, (timelineTotal || snapshot.timeline.length) - 1);
     return clamp(Math.round((timelineIndex / denom) * (hourly.length - 1)), 0, hourly.length - 1);
   }, [
     activeDetail?.hourly,
     activeDetail?.timezone,
-    timelineActive,
-    activeTimelineIso,
-    snapshot.timeline,
+    useTimeline,
+    timelineSlotIso,
+    snapshot.timeline.length,
     timelineIndex,
     timelineTotal,
   ]);
@@ -483,7 +468,7 @@ export function StateDrawer({
   const matchedHour =
     matchedHourlyIdx !== null && activeDetail?.hourly ? activeDetail.hourly[matchedHourlyIdx] : null;
   const useStateSliceFallback =
-    timelineActive &&
+    useTimeline &&
     !matchedHour &&
     (!selectedCity || selectedCity.toLowerCase() === snapshot.city.toLowerCase());
 
@@ -507,22 +492,17 @@ export function StateDrawer({
 
   const wmo = getWmoInfo(current.weatherCode);
   const heroPhenomenon = classifySnapshotPhenomenon(current, current, stateAlerts, metric);
-  const heroTimestamp =
-    matchedHour?.time ??
-    (timelineActive ? activeTimelineIso ?? snapshot.timeline[timelineIndex]?.time : undefined) ??
-    referenceTimestamp ??
-    activeDetail?.fetchedAt;
+  const heroTimestamp = matchedHour?.time ?? resolvedTimestamp;
   const heroAnomalyF = heroTimestamp
     ? computeTempAnomalyF(current.temperatureF, meta.code, heroTimestamp, activeDetail?.lon ?? meta.lon)
     : activeSlice.tempAnomalyF;
   const aqiInfo = aqiCategory(current.usAqi);
-  const isTop10Open = detailedStateMode;
   const top10Ref = useRef<HTMLDivElement | null>(null);
-  const prevTop10OpenRef = useRef(isTop10Open);
+  const prevTop10OpenRef = useRef(detailedStateMode);
   const skipTop10ScrollRef = useRef(false);
 
   useEffect(() => {
-    if (!prevTop10OpenRef.current && isTop10Open) {
+    if (!prevTop10OpenRef.current && detailedStateMode) {
       if (skipTop10ScrollRef.current) {
         skipTop10ScrollRef.current = false;
       } else {
@@ -531,10 +511,10 @@ export function StateDrawer({
     } else {
       skipTop10ScrollRef.current = false;
     }
-    prevTop10OpenRef.current = isTop10Open;
-  }, [isTop10Open]);
+    prevTop10OpenRef.current = detailedStateMode;
+  }, [detailedStateMode]);
 
-  const top10ToggleTitle = isTop10Open
+  const top10ToggleTitle = detailedStateMode
     ? 'Collapse top 10 populated cities (D)'
     : 'Load top 10 populated cities (D)';
 
@@ -548,59 +528,48 @@ export function StateDrawer({
 
   const precipOutlook = useMemo(() => {
     const hourly = activeDetail?.hourly ?? [];
-    if (mode === 'live') {
-      const start = matchedHourlyIdx ?? 0;
-      const slice24 = hourly.slice(start, start + 24);
-      let peakProb = -1;
-      let peakProbTime = '';
-      let peakRate = 0;
-      let peakRateTime = '';
-      for (const h of slice24) {
-        if (h.precipitationProb !== null && h.precipitationProb > peakProb) {
-          peakProb = h.precipitationProb;
-          peakProbTime = h.time;
-        }
-        if (h.precipitationMm > peakRate) {
-          peakRate = h.precipitationMm;
-          peakRateTime = h.time;
-        }
+    const start = matchedHourlyIdx ?? 0;
+    const windowHours = mode === 'live' ? hourly.slice(start, start + 24) : hourly;
+    let peakProb = -1;
+    let peakProbTime = '';
+    let peakRate = 0;
+    let peakRateTime = '';
+    for (const h of windowHours) {
+      if (mode === 'live' && h.precipitationProb !== null && h.precipitationProb > peakProb) {
+        peakProb = h.precipitationProb;
+        peakProbTime = h.time;
       }
+      if (h.precipitationMm > peakRate) {
+        peakRate = h.precipitationMm;
+        peakRateTime = h.time;
+      }
+    }
+
+    if (mode === 'live') {
       if (peakProb >= 15) {
         return {
           primary: `Peak ${Math.round(peakProb)}%`,
-          sub: peakRate >= TRACE_PRECIP_MM ? `@ ${formatHourShort(peakProbTime)} • ${formatPrecipRate(peakRate, unit)}` : `@ ${formatHourShort(peakProbTime)}`,
+          sub:
+            peakRate >= TRACE_PRECIP_MM
+              ? `@ ${formatHourShort(peakProbTime)} • ${formatPrecipRate(peakRate, unit)}`
+              : `@ ${formatHourShort(peakProbTime)}`,
         };
       }
       if (peakRate >= TRACE_PRECIP_MM) {
-        return {
-          primary: formatPrecipRate(peakRate, unit),
-          sub: `@ ${formatHourShort(peakRateTime)}`,
-        };
+        return { primary: formatPrecipRate(peakRate, unit), sub: `@ ${formatHourShort(peakRateTime)}` };
       }
       if (baseCurrent.precipitationProbMax !== null && (baseCurrent.precipitationProbMax ?? 0) >= 15) {
-        return {
-          primary: `Max ${Math.round(baseCurrent.precipitationProbMax!)}%`,
-          sub: 'Today peak',
-        };
+        return { primary: `Max ${Math.round(baseCurrent.precipitationProbMax!)}%`, sub: 'Today peak' };
       }
       return { primary: 'Dry 24h', sub: 'Low chance' };
     }
 
-    let peakRate = 0;
-    let peakTime = '';
-    for (const h of hourly) {
-      if (h.precipitationMm > peakRate) {
-        peakRate = h.precipitationMm;
-        peakTime = h.time;
-      }
-    }
-    if (peakRate >= TRACE_PRECIP_MM) {
-      return {
-        primary: formatPrecipRate(peakRate, unit),
-        sub: `${peakTime.slice(5, 10)} ${formatHourShort(peakTime)}`,
-      };
-    }
-    return { primary: 'Dry', sub: 'No measurable rain' };
+    return peakRate >= TRACE_PRECIP_MM
+      ? {
+          primary: formatPrecipRate(peakRate, unit),
+          sub: `${peakRateTime.slice(5, 10)} ${formatHourShort(peakRateTime)}`,
+        }
+      : { primary: 'Dry', sub: 'No measurable rain' };
   }, [activeDetail?.hourly, mode, matchedHourlyIdx, unit, baseCurrent.precipitationProbMax]);
 
   const activeProbLabel = formatPrecipProb(current.precipitationProb);
@@ -706,10 +675,10 @@ export function StateDrawer({
             )}
             <button
               type="button"
-              disabled={!detail}
+              disabled={!activeDetail}
               onClick={onPrintState}
               aria-label="Print state weather report"
-              title={detail ? 'Print state weather report' : 'Loading state details...'}
+              title={activeDetail ? 'Print state weather report' : 'Loading state details...'}
               className="shrink-0 cursor-pointer rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 disabled:cursor-not-allowed disabled:opacity-40 dark:hover:bg-slate-800 dark:hover:text-slate-200"
             >
               <Printer size={14} />
@@ -752,11 +721,11 @@ export function StateDrawer({
               type="button"
               onClick={() => handleToggleTop10(false)}
               onPointerDown={(e) => e.stopPropagation()}
-              aria-expanded={isTop10Open}
+              aria-expanded={detailedStateMode}
               aria-label={top10ToggleTitle}
               title={top10ToggleTitle}
               className={`inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-lg border px-2 py-1 text-xs font-medium transition ${
-                isTop10Open
+                detailedStateMode
                   ? 'border-sky-200/80 bg-sky-50/70 text-sky-800 hover:bg-sky-100/70 dark:border-sky-500/35 dark:bg-sky-950/40 dark:text-sky-300 dark:hover:bg-sky-950/60'
                   : 'border-slate-200/80 bg-slate-50/90 text-slate-600 hover:border-slate-300 hover:bg-slate-100/80 dark:border-slate-700/80 dark:bg-slate-800/80 dark:text-slate-300 dark:hover:border-slate-600 dark:hover:bg-slate-800'
               }`}
@@ -764,11 +733,11 @@ export function StateDrawer({
               <MapPinned
                 size={12}
                 className={`shrink-0 ${
-                  isTop10Open ? 'text-sky-600 dark:text-sky-400' : 'text-slate-400'
+                  detailedStateMode ? 'text-sky-600 dark:text-sky-400' : 'text-slate-400'
                 }`}
               />
               <span>Top 10</span>
-              {isTop10Open ? (
+              {detailedStateMode ? (
                 <ChevronUp size={12} className="opacity-75" />
               ) : (
                 <ChevronDown size={12} className="opacity-75" />
@@ -830,7 +799,7 @@ export function StateDrawer({
               {mode === 'historical' && (
                 <div className="mt-0.5 text-[11px] text-slate-400">Window</div>
               )}
-              {mode === 'live' && timelineActive && (
+              {mode === 'live' && useTimeline && (
                 <div className="mt-0.5 text-[10px] font-semibold text-sky-600 dark:text-sky-400">
                   Forecast
                 </div>
@@ -863,14 +832,14 @@ export function StateDrawer({
 
         <CollapsibleSection
           sectionRef={top10Ref}
-          expanded={isTop10Open}
+          expanded={detailedStateMode}
           onToggle={() => handleToggleTop10(true)}
           buttonTitle={top10ToggleTitle}
           icon={
             <MapPinned
               size={13}
               className={
-                isTop10Open
+                detailedStateMode
                   ? 'text-sky-600 dark:text-sky-400'
                   : 'text-slate-400'
               }
@@ -878,7 +847,7 @@ export function StateDrawer({
           }
           label="Top 10 Cities"
           hint={
-            isTop10Open
+            detailedStateMode
               ? citiesLoading
                 ? 'Fetching...'
                 : 'Select city'
@@ -893,7 +862,7 @@ export function StateDrawer({
             ) : citiesWeather && citiesWeather.code === meta.code ? (
               <div className="space-y-1">
                 {citiesWeather.cities.map((c) => {
-                  const slice = resolveStateSlice(c, timelineIndex, timelineActive, {
+                  const slice = resolveStateSlice(c, timelineIndex, useTimeline, {
                     stateCode: meta.code,
                     timestamp: resolvedTimestamp,
                   });

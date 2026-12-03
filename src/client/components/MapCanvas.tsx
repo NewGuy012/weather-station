@@ -13,7 +13,7 @@ import type {
   TopCityMeta,
   WeatherAlert,
 } from '../../shared/types';
-import { TRACE_PRECIP_MM, clamp } from '../../shared/units';
+import { TRACE_PRECIP_MM, clamp, toNullProto } from '../../shared/units';
 import {
   MAP_HEIGHT,
   MAP_WIDTH,
@@ -62,10 +62,11 @@ import {
 
 const EMPTY_ALERTS: Record<string, WeatherAlert[]> = {};
 
-const ALERT_SEVERITY_STYLE: Record<string, { fill: string; stroke: string; pulse?: boolean }> = {
-  Extreme: { fill: 'rgba(225, 29, 72, 0.34)', stroke: '#e11d48', pulse: true },
-  Severe: { fill: 'rgba(249, 115, 22, 0.28)', stroke: '#f97316', pulse: true },
-};
+const ALERT_SEVERITY_STYLE: Record<string, { fill: string; stroke: string; pulse?: boolean }> =
+  toNullProto({
+    Extreme: { fill: 'rgba(225, 29, 72, 0.34)', stroke: '#e11d48', pulse: true },
+    Severe: { fill: 'rgba(249, 115, 22, 0.28)', stroke: '#f97316', pulse: true },
+  });
 const DEFAULT_ALERT_STYLE: { fill: string; stroke: string; pulse?: boolean } = {
   fill: 'rgba(234, 179, 8, 0.22)',
   stroke: '#eab308',
@@ -243,33 +244,23 @@ export function MapCanvas({
 
   const alertPaths = useMemo(() => {
     if (!showAlertPolygons || !alertPolygons?.features?.length) return [];
-    return alertPolygons.features
-      .map((feat, idx) => {
-        const d = projectAlertFeaturePath(feat);
-        if (!d) return null;
-        const states = (feat.properties?.states ?? '')
+    const out: Array<{ id: string; d: string; severity: string; event: string; states: string[] }> = [];
+    for (let idx = 0; idx < alertPolygons.features.length; idx++) {
+      const feat = alertPolygons.features[idx]!;
+      const d = projectAlertFeaturePath(feat);
+      if (!d) continue;
+      out.push({
+        id: feat.properties?.id ?? `poly-${idx}`,
+        d,
+        severity: feat.properties?.severity ?? 'Moderate',
+        event: feat.properties?.event ?? 'Weather Alert',
+        states: (feat.properties?.states ?? '')
           .split(',')
           .map((s) => s.trim().toUpperCase())
-          .filter((s) => Boolean(STATE_BY_CODE[s]));
-        return {
-          id: feat.properties?.id ?? `poly-${idx}`,
-          d,
-          severity: feat.properties?.severity ?? 'Moderate',
-          event: feat.properties?.event ?? 'Weather Alert',
-          states,
-        };
-      })
-      .filter(
-        (
-          item,
-        ): item is {
-          id: string;
-          d: string;
-          severity: string;
-          event: string;
-          states: string[];
-        } => item !== null,
-      );
+          .filter((s) => Boolean(STATE_BY_CODE[s])),
+      });
+    }
+    return out;
   }, [alertPolygons, showAlertPolygons]);
 
   useEffect(() => {
@@ -526,43 +517,39 @@ export function MapCanvas({
         ? stateCitiesWeather.cities
         : TOP_CITIES_BY_STATE[selectedCode] ?? [];
 
-    const projected = sourceCities
-      .map((c) => {
-        const proj = usProjection([c.lon, c.lat]);
-        if (!proj) return null;
-        if ('current' in c) {
-          const slice = resolveStateSlice(c, timelineIndex, useTimeline, {
-            stateCode: selectedCode,
-            timestamp: referenceTimestamp,
-          });
-          const rawMetric = extractMetricValue(metric, slice, c.current, precipView);
-          const displayVal = formatMetricMapValue(metric, rawMetric, unit, precipView);
-          const label = `${c.name} ${displayVal}`;
-          return {
-            rank: c.rank,
-            name: c.name,
-            px: proj[0],
-            py: proj[1],
+    const projected = sourceCities.flatMap((c) => {
+      const proj = usProjection([c.lon, c.lat]);
+      if (!proj) return [];
+      const base = { rank: c.rank, name: c.name, px: proj[0], py: proj[1] };
+      if ('current' in c) {
+        const slice = resolveStateSlice(c, timelineIndex, useTimeline, {
+          stateCode: selectedCode,
+          timestamp: referenceTimestamp,
+        });
+        const rawMetric = extractMetricValue(metric, slice, c.current, precipView);
+        const displayVal = formatMetricMapValue(metric, rawMetric, unit, precipView);
+        return [
+          {
+            ...base,
             displayVal,
             fill: interpolateColor(rawMetric, activeStops, isDark, calmZero),
             isDryPrecip: isDryPrecipValue(metric, rawMetric, precipView),
-            boxWidth: clamp(label.length * 5.6 + 22, 76, 138),
+            boxWidth: clamp(`${c.name} ${displayVal}`.length * 5.6 + 22, 76, 138),
             boxHeight: 20,
-          };
-        }
-        return {
-          rank: c.rank,
-          name: c.name,
-          px: proj[0],
-          py: proj[1],
+          },
+        ];
+      }
+      return [
+        {
+          ...base,
           displayVal: '…',
           fill: isDark ? '#38bdf8' : '#0284c7',
           isDryPrecip: false,
           boxWidth: clamp(c.name.length * 5.6 + 18, 66, 120),
           boxHeight: 18,
-        };
-      })
-      .filter((item): item is NonNullable<typeof item> => item !== null);
+        },
+      ];
+    });
     const offsets = layoutCityMarkerOffsets(
       projected.map((item) => ({
         id: item.name,

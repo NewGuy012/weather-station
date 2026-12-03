@@ -171,17 +171,6 @@ export const Settings = icon(
 );
 export const SkipBack = icon(['M19 20L9 12L19 4Z', 'M5 19V5']);
 export const SkipForward = icon(['M5 4L15 12L5 20Z', 'M19 5V19']);
-export const SlidersHorizontal = icon([
-  'M21 4h-7',
-  'M10 4H3',
-  'M21 12h-9',
-  'M8 12H3',
-  'M21 20h-5',
-  'M12 20H3',
-  'M14 2v4',
-  'M8 10v4',
-  'M16 18v4',
-]);
 export const Snowflake = icon([
   'm10 20-1.25-2.5L6 18',
   'M10 4 8.75 6.5 6 6',

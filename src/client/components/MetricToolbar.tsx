@@ -79,6 +79,23 @@ const PRECIP_VIEW_OPTIONS: ReadonlyArray<{ id: PrecipView; label: string; liveOn
   { id: 'chance', label: 'Chance', liveOnly: true },
 ];
 
+function TogglePill({ active, trackClass }: { active: boolean; trackClass: string }) {
+  return (
+    <span
+      aria-hidden="true"
+      className={`inline-flex h-3.5 w-6 shrink-0 items-center rounded-full p-0.5 transition-colors ${
+        active ? trackClass : 'bg-slate-300/85 dark:bg-slate-700'
+      }`}
+    >
+      <span
+        className={`h-2.5 w-2.5 rounded-full bg-white shadow-xs transition-transform ${
+          active ? 'translate-x-2.5' : 'translate-x-0'
+        }`}
+      />
+    </span>
+  );
+}
+
 export function MetricToolbar({
   metric,
   onMetricChange,
@@ -146,6 +163,7 @@ export function MetricToolbar({
     renderIcon: (iconClass: string) => ReactNode;
     title?: string;
     accessory?: ReactNode;
+    splitAction?: ReactNode;
   }> = [
     {
       key: 'radar',
@@ -181,24 +199,44 @@ export function MetricToolbar({
             renderIcon: (iconClass: string) => <CloudRain size={14} className={iconClass} />,
             accessory:
               showWeatherFx && fxShowcase ? (
-                <span
-                  aria-hidden="true"
-                  className="h-1.5 w-1.5 rounded-full bg-amber-400"
-                />
+                <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-amber-400" />
               ) : undefined,
           },
         ]
       : []),
-    ...(mode === 'live' && !hasAlertsFeed
+    ...(mode === 'live'
       ? [
           {
             key: 'alerts',
             label: 'Alerts',
             active: showAlertPolygons,
             onClick: onToggleAlertPolygons,
+            title: hasAlertsFeed ? 'Toggle NWS alert polygons on map' : undefined,
             accent: 'rose' as const,
             renderIcon: (iconClass: string) => <AlertTriangle size={14} className={iconClass} />,
-            accessory: alertsUnavailable ? (
+            splitAction: hasAlertsFeed ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setMetricMenuOpen(false);
+                  setAlertsMenuOpen((v) => !v);
+                }}
+                aria-expanded={alertsMenuOpen}
+                aria-haspopup="dialog"
+                aria-label={`Browse ${resolvedAlertsCount} active alerts`}
+                title="Browse active NWS alerts"
+                className={`shrink-0 cursor-pointer rounded-md px-1.5 py-0.5 tabular-nums text-[10px] font-semibold transition ${
+                  alertsMenuOpen
+                    ? 'bg-rose-600 text-white dark:bg-rose-500 dark:text-slate-950'
+                    : showAlertPolygons
+                      ? `${LAYER_ACCENT_STYLES.rose.badge} hover:ring-1 hover:ring-rose-400/60`
+                      : 'bg-slate-200/70 text-slate-600 hover:bg-slate-300/70 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'
+                }`}
+              >
+                {resolvedAlertsCount}
+              </button>
+            ) : undefined,
+            accessory: hasAlertsFeed ? undefined : alertsUnavailable ? (
               <span
                 title="NWS active weather alerts temporarily unavailable"
                 className="rounded-md bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700 dark:bg-amber-500/20 dark:text-amber-300"
@@ -242,6 +280,40 @@ export function MetricToolbar({
             const iconClass = `shrink-0 transition-colors ${
               btn.active ? styles.icon : 'text-slate-400 dark:text-slate-400'
             }`;
+            const rowTone = btn.active
+              ? styles.row
+              : 'text-slate-600 hover:bg-slate-100/85 dark:text-slate-300 dark:hover:bg-slate-800/75';
+
+            if (btn.splitAction) {
+              return (
+                <div
+                  key={btn.key}
+                  className={`flex w-full items-center gap-1 rounded-xl text-xs font-medium transition ${rowTone}`}
+                >
+                  <button
+                    type="button"
+                    onClick={btn.onClick}
+                    aria-pressed={btn.active}
+                    title={btn.title}
+                    className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-l-xl py-1.5 pl-2.5 text-left"
+                  >
+                    {btn.renderIcon(iconClass)}
+                    <span className="truncate">{btn.label}</span>
+                  </button>
+                  {btn.splitAction}
+                  <button
+                    type="button"
+                    tabIndex={-1}
+                    aria-hidden="true"
+                    onClick={btn.onClick}
+                    className="flex shrink-0 cursor-pointer items-center rounded-r-xl py-1.5 pr-2.5 pl-0.5"
+                  >
+                    <TogglePill active={btn.active} trackClass={styles.track} />
+                  </button>
+                </div>
+              );
+            }
+
             return (
               <button
                 key={btn.key}
@@ -249,11 +321,7 @@ export function MetricToolbar({
                 onClick={btn.onClick}
                 aria-pressed={btn.active}
                 title={btn.title}
-                className={`flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-1.5 text-xs font-medium transition ${
-                  btn.active
-                    ? styles.row
-                    : 'text-slate-600 hover:bg-slate-100/85 dark:text-slate-300 dark:hover:bg-slate-800/75'
-                }`}
+                className={`flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-1.5 text-xs font-medium transition ${rowTone}`}
               >
                 <span className="flex min-w-0 items-center gap-2">
                   {btn.renderIcon(iconClass)}
@@ -261,91 +329,11 @@ export function MetricToolbar({
                 </span>
                 <span className="flex shrink-0 items-center gap-1.5">
                   {btn.accessory}
-                  <span
-                    aria-hidden="true"
-                    className={`inline-flex h-3.5 w-6 shrink-0 items-center rounded-full p-0.5 transition-colors ${
-                      btn.active ? styles.track : 'bg-slate-300/85 dark:bg-slate-700'
-                    }`}
-                  >
-                    <span
-                      className={`h-2.5 w-2.5 rounded-full bg-white shadow-xs transition-transform ${
-                        btn.active ? 'translate-x-2.5' : 'translate-x-0'
-                      }`}
-                    />
-                  </span>
+                  <TogglePill active={btn.active} trackClass={styles.track} />
                 </span>
               </button>
             );
           })}
-
-          {hasAlertsFeed && (
-            <div
-              className={`flex w-full items-center gap-1 rounded-xl text-xs font-medium transition ${
-                showAlertPolygons
-                  ? LAYER_ACCENT_STYLES.rose.row
-                  : 'text-slate-600 hover:bg-slate-100/85 dark:text-slate-300 dark:hover:bg-slate-800/75'
-              }`}
-            >
-              <button
-                type="button"
-                onClick={onToggleAlertPolygons}
-                aria-pressed={showAlertPolygons}
-                title="Toggle NWS alert polygons on map"
-                className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-l-xl py-1.5 pl-2.5 text-left"
-              >
-                <AlertTriangle
-                  size={14}
-                  className={`shrink-0 transition-colors ${
-                    showAlertPolygons
-                      ? LAYER_ACCENT_STYLES.rose.icon
-                      : 'text-slate-400 dark:text-slate-400'
-                  }`}
-                />
-                <span className="truncate">Alerts</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setMetricMenuOpen(false);
-                  setAlertsMenuOpen((v) => !v);
-                }}
-                aria-expanded={alertsMenuOpen}
-                aria-haspopup="dialog"
-                aria-label={`Browse ${resolvedAlertsCount} active alerts`}
-                title="Browse active NWS alerts"
-                className={`shrink-0 cursor-pointer rounded-md px-1.5 py-0.5 tabular-nums text-[10px] font-semibold transition ${
-                  alertsMenuOpen
-                    ? 'bg-rose-600 text-white dark:bg-rose-500 dark:text-slate-950'
-                    : showAlertPolygons
-                      ? `${LAYER_ACCENT_STYLES.rose.badge} hover:ring-1 hover:ring-rose-400/60`
-                      : 'bg-slate-200/70 text-slate-600 hover:bg-slate-300/70 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'
-                }`}
-              >
-                {resolvedAlertsCount}
-              </button>
-              <button
-                type="button"
-                tabIndex={-1}
-                aria-hidden="true"
-                onClick={onToggleAlertPolygons}
-                className="flex shrink-0 cursor-pointer items-center rounded-r-xl py-1.5 pr-2.5 pl-0.5"
-              >
-                <span
-                  className={`inline-flex h-3.5 w-6 shrink-0 items-center rounded-full p-0.5 transition-colors ${
-                    showAlertPolygons
-                      ? LAYER_ACCENT_STYLES.rose.track
-                      : 'bg-slate-300/85 dark:bg-slate-700'
-                  }`}
-                >
-                  <span
-                    className={`h-2.5 w-2.5 rounded-full bg-white shadow-xs transition-transform ${
-                      showAlertPolygons ? 'translate-x-2.5' : 'translate-x-0'
-                    }`}
-                  />
-                </span>
-              </button>
-            </div>
-          )}
         </div>
 
         {alertsMenuOpen && hasAlertsFeed && onSelectAlert && (

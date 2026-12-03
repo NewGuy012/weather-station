@@ -437,13 +437,15 @@ export function WeatherEffectsOverlay({
   useEffect(() => {
     const canvas = canvasRef.current;
     const ctx = canvas?.getContext('2d');
+    const clearOverlay = () => {
+      if (!ctx) return;
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, MAP_WIDTH * CANVAS_SCALE, MAP_HEIGHT * CANVAS_SCALE);
+    };
     if (!visible) {
       runtimeMapRef.current.clear();
       drawStaticRef.current = null;
-      if (ctx) {
-        ctx.setTransform(1, 0, 0, 1, 0, 0);
-        ctx.clearRect(0, 0, MAP_WIDTH * CANVAS_SCALE, MAP_HEIGHT * CANVAS_SCALE);
-      }
+      clearOverlay();
       return;
     }
     if (!canvas || !ctx) return;
@@ -834,11 +836,6 @@ export function WeatherEffectsOverlay({
 
         ctx.restore();
       }
-    };
-
-    const clearOverlay = () => {
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.clearRect(0, 0, MAP_WIDTH * CANVAS_SCALE, MAP_HEIGHT * CANVAS_SCALE);
     };
 
     return startCanvasLoop(

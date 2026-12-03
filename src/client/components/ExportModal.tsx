@@ -468,6 +468,7 @@ function TempFilterPanel({
 
 function ExportPreviewCard({
   activeScope,
+  isCustomEmpty,
   showState,
   format,
   formatLabel,
@@ -486,6 +487,7 @@ function ExportPreviewCard({
   isDark,
 }: {
   activeScope: ExportScope;
+  isCustomEmpty: boolean;
   showState: boolean;
   format: ExportFormat;
   formatLabel: string;
@@ -503,7 +505,6 @@ function ExportPreviewCard({
   useTimeline: boolean;
   isDark: boolean;
 }) {
-  const isCustomEmpty = activeScope === 'custom' && selection.states.length === 0;
   const previewRows = selection.states.slice(0, 15);
 
   return (
@@ -962,6 +963,7 @@ export function ExportModal({
 
           <ExportPreviewCard
             activeScope={activeScope}
+            isCustomEmpty={isCustomEmpty}
             showState={showState}
             format={format}
             formatLabel={activeFormatMeta.label}

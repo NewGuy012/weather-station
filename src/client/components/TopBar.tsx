@@ -16,7 +16,12 @@ import {
   Sun,
 } from './Icons';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
-import { HISTORICAL_PRESETS } from '../../shared/presets';
+import {
+  HISTORICAL_PRESETS,
+  MIN_ARCHIVE_DATE,
+  isoDateDaysAgo,
+  validateArchiveDateRange,
+} from '../../shared/presets';
 import type {
   ColormapId,
   MetricLayer,
@@ -242,6 +247,11 @@ export function TopBar({
   }, [searchQuery, statesMeta]);
 
   const localTzAbbr = useMemo(() => getLocalTimeZoneAbbr(), []);
+  const maxArchiveDate = useMemo(() => isoDateDaysAgo(-2), []);
+  const customDateError = useMemo(
+    () => validateArchiveDateRange(customStart, customEnd),
+    [customStart, customEnd],
+  );
   const liveLabel = liveTimestamp ? formatTimestampLabel(liveTimestamp, timeZoneMode) : null;
   const liveAge = mode === 'live' && liveTimestamp ? formatRelativeAge(liveTimestamp, nowMs) : null;
   const datedSourceLabel =
@@ -421,25 +431,34 @@ export function TopBar({
                       <input
                         type="date"
                         value={customStart}
-                        min="1940-01-01"
+                        min={MIN_ARCHIVE_DATE}
+                        max={maxArchiveDate}
                         onChange={(e) => setCustomStart(e.target.value)}
                         className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-xs dark:border-slate-700 dark:bg-slate-800"
                       />
                       <input
                         type="date"
                         value={customEnd}
-                        min="1940-01-01"
+                        min={MIN_ARCHIVE_DATE}
+                        max={maxArchiveDate}
                         onChange={(e) => setCustomEnd(e.target.value)}
                         className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-xs dark:border-slate-700 dark:bg-slate-800"
                       />
                     </div>
+                    {customDateError && (
+                      <p className="mt-1.5 text-[11px] text-rose-600 dark:text-rose-400">
+                        {customDateError}
+                      </p>
+                    )}
                     <button
                       type="button"
+                      disabled={Boolean(customDateError)}
                       onClick={() => {
+                        if (customDateError) return;
                         onSelectCustomDates(customStart, customEnd);
                         setOpenMenu(null);
                       }}
-                      className="mt-2 w-full rounded-lg bg-slate-900 py-1.5 text-xs font-medium text-white hover:bg-slate-800 dark:bg-sky-500 dark:text-slate-950 dark:hover:bg-sky-400"
+                      className="mt-2 w-full rounded-lg bg-slate-900 py-1.5 text-xs font-medium text-white hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-45 dark:bg-sky-500 dark:text-slate-950 dark:hover:bg-sky-400"
                     >
                       Load Historical Window
                     </button>
@@ -610,7 +629,6 @@ interface SettingsMenuProps {
   onRefresh: () => void;
 }
 
-/** Settings popover rendered from the TopBar settings button. */
 export function SettingsMenu({
   mode,
   unit,
