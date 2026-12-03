@@ -21,6 +21,7 @@ interface HoverTooltipProps {
   x: number;
   y: number;
   alerts?: WeatherAlert[];
+  highlightedAlert?: { event: string; severity: string } | null;
   phenomenon?: WeatherPhenomenon;
 }
 
@@ -31,6 +32,7 @@ export function HoverTooltip({
   x,
   y,
   alerts = [],
+  highlightedAlert = null,
   phenomenon,
 }: HoverTooltipProps) {
   const wmo = getWmoInfo(slice.weatherCode);
@@ -122,15 +124,15 @@ export function HoverTooltip({
         </div>
       )}
 
-      {alerts.length > 0 && (
+      {(highlightedAlert || alerts.length > 0) && (
         <div className="mt-2 flex items-center gap-1 rounded-md bg-rose-500/10 px-2 py-1 text-[10px] font-medium text-rose-600 dark:text-rose-400">
-          <AlertTriangle size={11} />
-          <span className="truncate">{alerts[0]?.event}</span>
+          <AlertTriangle size={11} className="shrink-0" />
+          <span className="truncate">{highlightedAlert?.event ?? alerts[0]?.event}</span>
         </div>
       )}
 
       <div className="mt-1.5 text-[10px] text-slate-400 dark:text-slate-500">
-        Click state for forecast & details
+        {highlightedAlert ? 'Click alert polygon to inspect' : 'Click state for forecast & details'}
       </div>
     </div>
   );

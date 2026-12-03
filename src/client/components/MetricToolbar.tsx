@@ -1,12 +1,14 @@
 import { AlertTriangle, Check, ChevronDown, CloudRain, Radar, Wind } from './Icons';
-import { type ReactNode, useMemo, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   ColormapId,
   MetricLayer,
   PrecipView,
   TempUnit,
+  WeatherAlert,
   WeatherMode,
 } from '../../shared/types';
+import { getUniqueSortedAlerts } from '../utils/alerts';
 import {
   METRIC_LIST,
   getMetricDisplayLabel,
@@ -15,6 +17,7 @@ import {
   stopsToCssGradient,
 } from '../utils/scales';
 import { useDismiss } from '../utils/useDismiss';
+import { AlertsFeedPopover } from './AlertsFeedPopover';
 
 interface MetricToolbarProps {
   metric: MetricLayer;
@@ -37,6 +40,8 @@ interface MetricToolbarProps {
   onToggleAlertPolygons: () => void;
   alertsCount: number;
   alertsUnavailable?: boolean;
+  alertsByState?: Record<string, WeatherAlert[]>;
+  onSelectAlert?: (alert: WeatherAlert) => void;
 }
 
 type LayerAccent = 'sky' | 'teal' | 'indigo' | 'rose';
@@ -95,11 +100,33 @@ export function MetricToolbar({
   onToggleAlertPolygons,
   alertsCount,
   alertsUnavailable = false,
+  alertsByState,
+  onSelectAlert,
 }: MetricToolbarProps) {
   const [metricMenuOpen, setMetricMenuOpen] = useState(false);
+  const [alertsMenuOpen, setAlertsMenuOpen] = useState(false);
   const metricCardRef = useRef<HTMLDivElement | null>(null);
 
-  useDismiss(metricMenuOpen, () => setMetricMenuOpen(false), metricCardRef);
+  useDismiss(
+    metricMenuOpen || alertsMenuOpen,
+    () => {
+      setMetricMenuOpen(false);
+      setAlertsMenuOpen(false);
+    },
+    metricCardRef,
+  );
+
+  const uniqueAlerts = useMemo(
+    () => (mode === 'live' && !alertsUnavailable ? getUniqueSortedAlerts(alertsByState) : []),
+    [mode, alertsUnavailable, alertsByState],
+  );
+  const resolvedAlertsCount = uniqueAlerts.length > 0 ? uniqueAlerts.length : alertsCount;
+  const hasAlertsFeed =
+    mode === 'live' && !alertsUnavailable && uniqueAlerts.length > 0 && Boolean(onSelectAlert);
+
+  useEffect(() => {
+    if (!hasAlertsFeed && alertsMenuOpen) setAlertsMenuOpen(false);
+  }, [hasAlertsFeed, alertsMenuOpen]);
 
   const activeStops = useMemo(
     () => resolveMetricStops(metric, colormap, reverseColormap, unit, precipView),
@@ -162,7 +189,7 @@ export function MetricToolbar({
           },
         ]
       : []),
-    ...(mode === 'live'
+    ...(mode === 'live' && !hasAlertsFeed
       ? [
           {
             key: 'alerts',
@@ -186,7 +213,7 @@ export function MetricToolbar({
                     : 'bg-slate-200/70 text-slate-600 dark:bg-slate-800 dark:text-slate-400'
                 }`}
               >
-                {alertsCount}
+                {resolvedAlertsCount}
               </span>
             ),
           },
@@ -250,7 +277,87 @@ export function MetricToolbar({
               </button>
             );
           })}
+
+          {hasAlertsFeed && (
+            <div
+              className={`flex w-full items-center gap-1 rounded-xl text-xs font-medium transition ${
+                showAlertPolygons
+                  ? LAYER_ACCENT_STYLES.rose.row
+                  : 'text-slate-600 hover:bg-slate-100/85 dark:text-slate-300 dark:hover:bg-slate-800/75'
+              }`}
+            >
+              <button
+                type="button"
+                onClick={onToggleAlertPolygons}
+                aria-pressed={showAlertPolygons}
+                title="Toggle NWS alert polygons on map"
+                className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-l-xl py-1.5 pl-2.5 text-left"
+              >
+                <AlertTriangle
+                  size={14}
+                  className={`shrink-0 transition-colors ${
+                    showAlertPolygons
+                      ? LAYER_ACCENT_STYLES.rose.icon
+                      : 'text-slate-400 dark:text-slate-400'
+                  }`}
+                />
+                <span className="truncate">Alerts</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMetricMenuOpen(false);
+                  setAlertsMenuOpen((v) => !v);
+                }}
+                aria-expanded={alertsMenuOpen}
+                aria-haspopup="dialog"
+                aria-label={`Browse ${resolvedAlertsCount} active alerts`}
+                title="Browse active NWS alerts"
+                className={`shrink-0 cursor-pointer rounded-md px-1.5 py-0.5 tabular-nums text-[10px] font-semibold transition ${
+                  alertsMenuOpen
+                    ? 'bg-rose-600 text-white dark:bg-rose-500 dark:text-slate-950'
+                    : showAlertPolygons
+                      ? `${LAYER_ACCENT_STYLES.rose.badge} hover:ring-1 hover:ring-rose-400/60`
+                      : 'bg-slate-200/70 text-slate-600 hover:bg-slate-300/70 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'
+                }`}
+              >
+                {resolvedAlertsCount}
+              </button>
+              <button
+                type="button"
+                tabIndex={-1}
+                aria-hidden="true"
+                onClick={onToggleAlertPolygons}
+                className="flex shrink-0 cursor-pointer items-center rounded-r-xl py-1.5 pr-2.5 pl-0.5"
+              >
+                <span
+                  className={`inline-flex h-3.5 w-6 shrink-0 items-center rounded-full p-0.5 transition-colors ${
+                    showAlertPolygons
+                      ? LAYER_ACCENT_STYLES.rose.track
+                      : 'bg-slate-300/85 dark:bg-slate-700'
+                  }`}
+                >
+                  <span
+                    className={`h-2.5 w-2.5 rounded-full bg-white shadow-xs transition-transform ${
+                      showAlertPolygons ? 'translate-x-2.5' : 'translate-x-0'
+                    }`}
+                  />
+                </span>
+              </button>
+            </div>
+          )}
         </div>
+
+        {alertsMenuOpen && hasAlertsFeed && onSelectAlert && (
+          <AlertsFeedPopover
+            alerts={uniqueAlerts}
+            onSelectAlert={(al) => {
+              setAlertsMenuOpen(false);
+              onSelectAlert(al);
+            }}
+            onClose={() => setAlertsMenuOpen(false)}
+          />
+        )}
 
         <div className="my-2 border-t border-slate-200/70 dark:border-slate-700/60" />
 
@@ -329,7 +436,10 @@ export function MetricToolbar({
 
           <button
             type="button"
-            onClick={() => setMetricMenuOpen((v) => !v)}
+            onClick={() => {
+              setAlertsMenuOpen(false);
+              setMetricMenuOpen((v) => !v);
+            }}
             aria-expanded={metricMenuOpen}
             aria-haspopup="listbox"
             aria-label={`Map metric layer: ${metricLabel} (${unitLabel})`}

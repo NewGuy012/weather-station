@@ -1,4 +1,5 @@
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { STATE_BY_CODE } from '../../shared/states';
 import { TOP_CITIES_BY_STATE } from '../../shared/topCities';
 import type {
   CityWeatherSnapshot,
@@ -96,6 +97,7 @@ interface MapCanvasProps {
   alertsByState?: Record<string, WeatherAlert[]>;
   alertPolygons?: GeoJsonFeatureCollection | null;
   showAlertPolygons?: boolean;
+  onSelectAlertPolygon?: (stateCode: string, alertId: string) => void;
   shortcutsEnabled?: boolean;
   detailedStateMode?: boolean;
   stateCitiesWeather?: StateCitiesWeatherResponse | null;
@@ -126,6 +128,7 @@ export function MapCanvas({
   alertsByState = EMPTY_ALERTS,
   alertPolygons,
   showAlertPolygons = false,
+  onSelectAlertPolygon,
   shortcutsEnabled = true,
   detailedStateMode = false,
   stateCitiesWeather = null,
@@ -196,6 +199,11 @@ export function MapCanvas({
   ]);
 
   const [hovered, setHovered] = useState<{ code: string; x: number; y: number } | null>(null);
+  const [hoveredAlert, setHoveredAlert] = useState<{
+    id: string;
+    event: string;
+    severity: string;
+  } | null>(null);
   const [view, setView] = useState<MapViewState>(INITIAL_MAP_VIEW);
   const [spaceHeld, setSpaceHeld] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
@@ -233,13 +241,29 @@ export function MapCanvas({
       .map((feat, idx) => {
         const d = projectAlertFeaturePath(feat);
         if (!d) return null;
+        const states = (feat.properties?.states ?? '')
+          .split(',')
+          .map((s) => s.trim().toUpperCase())
+          .filter((s) => Boolean(STATE_BY_CODE[s]));
         return {
           id: feat.properties?.id ?? `poly-${idx}`,
           d,
           severity: feat.properties?.severity ?? 'Moderate',
+          event: feat.properties?.event ?? 'Weather Alert',
+          states,
         };
       })
-      .filter((item): item is { id: string; d: string; severity: string } => item !== null);
+      .filter(
+        (
+          item,
+        ): item is {
+          id: string;
+          d: string;
+          severity: string;
+          event: string;
+          states: string[];
+        } => item !== null,
+      );
   }, [alertPolygons, showAlertPolygons]);
 
   useEffect(() => {
@@ -568,7 +592,29 @@ export function MapCanvas({
   const hoveredVisual = hovered ? stateVisuals[hovered.code] : undefined;
   const isPanning = isDragging || spaceHeld;
   const handleStateHover = (code: string, e: React.MouseEvent<SVGPathElement>) => {
-    if (!isPanning) setHovered({ code, x: e.clientX, y: e.clientY });
+    if (isPanning) return;
+    setHoveredAlert(null);
+    setHovered({ code, x: e.clientX, y: e.clientY });
+  };
+
+  const resolvePolygonStateCode = (
+    polyStates: readonly string[],
+    clientX: number,
+    clientY: number,
+  ): string | null => {
+    if (polyStates.length === 1) return polyStates[0]!;
+    if (typeof document !== 'undefined' && typeof document.elementsFromPoint === 'function') {
+      let anyHit: string | null = null;
+      for (const el of document.elementsFromPoint(clientX, clientY)) {
+        if (el.tagName.toLowerCase() !== 'path') continue;
+        const code = el.getAttribute('data-state-code');
+        if (!code || !STATE_BY_CODE[code]) continue;
+        if (polyStates.includes(code)) return code;
+        if (!anyHit) anyHit = code;
+      }
+      if (anyHit && polyStates.length === 0) return anyHit;
+    }
+    return polyStates[0] ?? null;
   };
 
   return (
@@ -581,6 +627,7 @@ export function MapCanvas({
       onPointerDown={handlePointerDown}
       onMouseLeave={() => {
         setHovered(null);
+        setHoveredAlert(null);
       }}
       onClick={() => {
         if (suppressClickRef.current || spaceHeld) return;
@@ -680,17 +727,42 @@ export function MapCanvas({
           </g>
 
           {alertPaths.length > 0 && (
-            <g className="pointer-events-none">
+            <g className={isPanning ? 'pointer-events-none' : 'pointer-events-auto'}>
               {alertPaths.map((poly) => {
                 const style = ALERT_SEVERITY_STYLE[poly.severity] ?? DEFAULT_ALERT_STYLE;
+                const isHoveredAlert = hoveredAlert?.id === poly.id;
+                const hoverPoly = (e: React.MouseEvent<SVGPathElement>) => {
+                  if (isPanning) return;
+                  setHoveredAlert({ id: poly.id, event: poly.event, severity: poly.severity });
+                  const code = resolvePolygonStateCode(poly.states, e.clientX, e.clientY);
+                  if (code) setHovered({ code, x: e.clientX, y: e.clientY });
+                };
                 return (
                   <path
                     key={poly.id}
                     d={poly.d}
-                    className={showWeatherFx && style.pulse ? 'ws-alert-pulse' : undefined}
+                    className={`${showWeatherFx && style.pulse ? 'ws-alert-pulse ' : ''}${
+                      isPanning ? '' : 'cursor-pointer'
+                    }`}
                     fill={style.fill}
+                    fillOpacity={isHoveredAlert ? 0.95 : undefined}
                     stroke={style.stroke}
-                    strokeWidth={0.8}
+                    strokeWidth={
+                      (isHoveredAlert ? 1.8 : 0.8) / Math.sqrt(Math.max(1, view.zoom))
+                    }
+                    onMouseEnter={hoverPoly}
+                    onMouseMove={hoverPoly}
+                    onMouseLeave={() => {
+                      setHoveredAlert((prev) => (prev?.id === poly.id ? null : prev));
+                    }}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      if (suppressClickRef.current || spaceHeld) return;
+                      const code = resolvePolygonStateCode(poly.states, e.clientX, e.clientY);
+                      if (!code) return;
+                      if (onSelectAlertPolygon) onSelectAlertPolygon(code, poly.id);
+                      else onSelectState(code);
+                    }}
                   />
                 );
               })}
@@ -946,6 +1018,7 @@ export function MapCanvas({
           x={hovered.x}
           y={hovered.y}
           alerts={alertsByState[hovered.code]}
+          highlightedAlert={hoveredAlert}
           phenomenon={hoveredVisual.phenomenon}
         />
       )}

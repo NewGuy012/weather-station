@@ -1,10 +1,20 @@
 import { describe, expect, test } from 'bun:test';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { AlertsFeedPopover } from '../src/client/components/AlertsFeedPopover';
 import { BroadcastDock } from '../src/client/components/BroadcastDock';
+import { MapCanvas } from '../src/client/components/MapCanvas';
+import { MetricToolbar } from '../src/client/components/MetricToolbar';
 import { PrintSheet } from '../src/client/components/PrintSheet';
 import { StateDrawer } from '../src/client/components/StateDrawer';
+import { HoverTooltip } from '../src/client/components/StateTooltip';
+import {
+  countAlertsBySeverity,
+  getUniqueSortedAlerts,
+  isHighSeverityAlert,
+} from '../src/client/utils/alerts';
 import { DEFAULT_EXPORT_FILTER } from '../src/client/utils/exporters';
+import { resolveStateSlice } from '../src/client/utils/scales';
 import {
   findMatchingHourlyIndex,
   findNearestTimelineIndex,
@@ -12,7 +22,12 @@ import {
 } from '../src/client/utils/time';
 import seedHistorical from '../src/server/data/seedHistorical.json';
 import { STATE_BY_CODE } from '../src/shared/states';
-import type { HourlyPoint, StateDetailResponse, WeatherDatasetResponse } from '../src/shared/types';
+import type {
+  HourlyPoint,
+  StateDetailResponse,
+  WeatherAlert,
+  WeatherDatasetResponse,
+} from '../src/shared/types';
 
 function makeHourly(time: string, tempF: number): HourlyPoint {
   return {
@@ -188,5 +203,172 @@ describe('Live 72-Hour Forecast Sweep', () => {
       }),
     );
     expect(printForecastHtml).toContain('Live Forecast Preview');
+  });
+});
+
+describe('Interactive Alerts Feed & Clickable Polygons', () => {
+  const sampleAlerts: WeatherAlert[] = [
+    {
+      id: 'alert-minor',
+      event: 'Wind Advisory',
+      severity: 'Minor',
+      urgency: 'Expected',
+      headline: 'Gusty winds expected',
+      description: 'Winds 25 to 35 mph.',
+      instruction: null,
+      effective: '2026-12-02T12:00:00Z',
+      expires: '2026-12-03T00:00:00Z',
+      areaDesc: 'Northern Plains',
+      states: ['ND'],
+    },
+    {
+      id: 'alert-extreme',
+      event: 'Tornado Warning',
+      severity: 'Extreme',
+      urgency: 'Immediate',
+      headline: 'Tornado Warning for TX/OK border',
+      description: 'Large and dangerous tornado spotted on radar.',
+      instruction: 'Take shelter immediately.',
+      effective: '2026-12-02T18:00:00Z',
+      expires: '2026-12-02T19:00:00Z',
+      areaDesc: 'Cooke, TX; Love, OK',
+      states: ['TX', 'OK'],
+    },
+    {
+      id: 'alert-severe',
+      event: 'Severe Thunderstorm Warning',
+      severity: 'Severe',
+      urgency: 'Immediate',
+      headline: 'Severe Thunderstorm Warning',
+      description: '60 mph wind gusts and quarter size hail.',
+      instruction: 'Move indoors.',
+      effective: '2026-12-02T17:30:00Z',
+      expires: '2026-12-02T18:30:00Z',
+      areaDesc: 'Dallas County',
+      states: ['TX'],
+    },
+  ];
+
+  test('deduplicates multi-state alerts, sorts by severity, and counts high-severity alerts', () => {
+    const byState: Record<string, WeatherAlert[]> = {
+      ND: [sampleAlerts[0]!],
+      TX: [sampleAlerts[2]!, sampleAlerts[1]!],
+      OK: [sampleAlerts[1]!],
+    };
+    const unique = getUniqueSortedAlerts(byState);
+    expect(unique.map((a) => a.id)).toEqual(['alert-extreme', 'alert-severe', 'alert-minor']);
+    expect(countAlertsBySeverity(unique)).toEqual({ total: 3, severeOrExtreme: 2 });
+    expect(isHighSeverityAlert(sampleAlerts[1]!)).toBe(true);
+    expect(isHighSeverityAlert(sampleAlerts[0]!)).toBe(false);
+  });
+
+  test('renders AlertsFeedPopover, MetricToolbar feed button, auto-expanded StateDrawer alert, and interactive polygon', () => {
+    const dataset = seedHistorical as unknown as WeatherDatasetResponse;
+    const byState: Record<string, WeatherAlert[]> = {
+      ND: [sampleAlerts[0]!],
+      TX: [sampleAlerts[1]!, sampleAlerts[2]!],
+      OK: [sampleAlerts[1]!],
+    };
+
+    const feedHtml = renderToStaticMarkup(
+      createElement(AlertsFeedPopover, {
+        alerts: getUniqueSortedAlerts(byState),
+        onSelectAlert: () => {},
+        onClose: () => {},
+      }),
+    );
+    expect(feedHtml).toContain('Active NWS Alerts');
+    expect(feedHtml).toContain('All (3)');
+    expect(feedHtml).toContain('Extreme &amp; Severe (2)');
+    expect(feedHtml).toContain('Tornado Warning');
+    expect(feedHtml).toContain('TX');
+    expect(feedHtml).toContain('OK');
+
+    const toolbarHtml = renderToStaticMarkup(
+      createElement(MetricToolbar, {
+        metric: 'temperature',
+        onMetricChange: () => {},
+        unit: 'F',
+        mode: 'live',
+        showRadar: false,
+        onToggleRadar: () => {},
+        showWind: false,
+        onToggleWind: () => {},
+        showAlertPolygons: true,
+        onToggleAlertPolygons: () => {},
+        alertsCount: 3,
+        alertsByState: byState,
+        onSelectAlert: () => {},
+      }),
+    );
+    expect(toolbarHtml).toContain('aria-label="Browse 3 active alerts"');
+
+    const drawerHtml = renderToStaticMarkup(
+      createElement(StateDrawer, {
+        meta: STATE_BY_CODE.TX!,
+        snapshot: dataset.states.TX!,
+        detail: null,
+        alerts: byState.TX,
+        isLoading: false,
+        mode: 'live',
+        unit: 'F',
+        selectedCity: 'Austin',
+        onSelectCity: () => {},
+        onPrintState: () => {},
+        onClose: () => {},
+        focusedAlertId: 'alert-extreme',
+      }),
+    );
+    expect(drawerHtml).toContain('Take shelter immediately.');
+    expect(drawerHtml).toContain('Large and dangerous tornado spotted on radar.');
+
+    const tooltipHtml = renderToStaticMarkup(
+      createElement(HoverTooltip, {
+        snapshot: dataset.states.TX!,
+        slice: resolveStateSlice(dataset.states.TX!, 0, false),
+        unit: 'F',
+        x: 150,
+        y: 150,
+        alerts: byState.TX,
+        highlightedAlert: { event: 'Tornado Warning', severity: 'Extreme' },
+      }),
+    );
+    expect(tooltipHtml).toContain('Tornado Warning');
+    expect(tooltipHtml).toContain('Click alert polygon to inspect');
+
+    const mapHtml = renderToStaticMarkup(
+      createElement(MapCanvas, {
+        states: dataset.states,
+        metric: 'temperature',
+        unit: 'F',
+        isDark: true,
+        timelineIndex: 0,
+        useTimeline: false,
+        selectedCode: null,
+        onSelectState: () => {},
+        showAlertPolygons: true,
+        onSelectAlertPolygon: () => {},
+        alertPolygons: {
+          type: 'FeatureCollection',
+          features: [
+            {
+              type: 'Feature',
+              geometry: {
+                type: 'Polygon',
+                coordinates: [[[-98, 30], [-97, 30], [-97, 31], [-98, 31], [-98, 30]]],
+              },
+              properties: {
+                id: 'alert-extreme',
+                event: 'Tornado Warning',
+                severity: 'Extreme',
+                states: 'TX,OK',
+              },
+            },
+          ],
+        },
+      }),
+    );
+    expect(mapHtml).toContain('pointer-events-auto');
+    expect(mapHtml).toContain('cursor-pointer');
   });
 });

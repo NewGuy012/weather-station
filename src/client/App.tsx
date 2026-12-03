@@ -285,6 +285,7 @@ export function App() {
   const [detailedStateMode, setDetailedStateMode] = useState(
     () => initialUrl.detailedStateMode ?? false,
   );
+  const [focusedAlertId, setFocusedAlertId] = useState<string | null>(null);
   const [refreshTick, setRefreshTick] = useState(0);
 
   const [timelineIndex, setTimelineIndex] = useState(() => initialUrl.timelineIndex ?? 0);
@@ -581,6 +582,7 @@ export function App() {
   );
 
   const handleSelectState = useCallback((code: string | null) => {
+    setFocusedAlertId(null);
     setSelectedCode(code);
     setSelectedCity(code ? (STATE_BY_CODE[code]?.primaryCity ?? '') : '');
   }, []);
@@ -673,6 +675,21 @@ export function App() {
     setLiveForecastActive(false);
     setTimelineIndex(liveNowIndex);
   }, [liveNowIndex]);
+
+  const handleSelectAlertTarget = useCallback(
+    (stateCode: string, alertId: string) => {
+      const upper = stateCode.trim().toUpperCase();
+      if (!STATE_BY_CODE[upper]) return;
+      setIsTimelinePlaying(false);
+      setLiveForecastActive(false);
+      setTimelineIndex(liveNowIndex);
+      setShowAlertPolygons(true);
+      setSelectedCode(upper);
+      setSelectedCity(STATE_BY_CODE[upper]?.primaryCity ?? '');
+      setFocusedAlertId(alertId);
+    },
+    [liveNowIndex],
+  );
 
   const handleSelectPreset = (presetId: string) => {
     const preset = HISTORICAL_PRESETS.find((p) => p.id === presetId);
@@ -874,6 +891,7 @@ export function App() {
             alertsByState={activeAlertsByState}
             alertPolygons={mode === 'live' ? alertsData?.featuresGeoJson : null}
             showAlertPolygons={mode === 'live' && !isForecastPreview && showAlertPolygons}
+            onSelectAlertPolygon={handleSelectAlertTarget}
             shortcutsEnabled={!exportOpen}
             detailedStateMode={detailedStateMode}
             stateCitiesWeather={activeCitiesWeather}
@@ -980,6 +998,7 @@ export function App() {
           citiesWeather={activeCitiesWeather}
           citiesLoading={citiesLoading}
           citiesError={citiesError}
+          focusedAlertId={focusedAlertId}
         />
       )}
 
@@ -1008,6 +1027,11 @@ export function App() {
         onToggleAlertPolygons={() => setShowAlertPolygons((v) => !v)}
         alertsCount={alertsData?.totalActive ?? 0}
         alertsUnavailable={liveAlertsUnavailable}
+        alertsByState={alertsData?.byState}
+        onSelectAlert={(alert) => {
+          const target = alert.states.find((code) => Boolean(STATE_BY_CODE[code]));
+          if (target) handleSelectAlertTarget(target, alert.id);
+        }}
       />
 
       {dataset && (
