@@ -75,7 +75,7 @@ interface ExportMapPngOptions {
   filename?: string;
 }
 
-export interface ExportContext {
+interface ExportContext {
   activeScope: ExportScope;
   showState: boolean;
   activeTimestamp: string;
@@ -156,14 +156,14 @@ export function resolveActiveTimestamp(
   return useTimeline ? dataset.timelineHours[timelineIndex] ?? dataset.fetchedAt : dataset.fetchedAt;
 }
 
-export function parseTempThreshold(raw: string): number | null {
+function parseTempThreshold(raw: string): number | null {
   const trimmed = raw.trim();
   if (!trimmed) return null;
   const val = Number(trimmed);
   return Number.isFinite(val) ? val : null;
 }
 
-export function convertTempThresholdInput(
+function convertTempThresholdInput(
   raw: string,
   fromUnit: TempUnit,
   toUnit: TempUnit,
@@ -190,16 +190,7 @@ export function convertExportFilterUnit(
   };
 }
 
-export function matchesTempCondition(
-  temperatureF: number,
-  unit: TempUnit,
-  operator: TempConditionOperator,
-  threshold: number,
-): boolean {
-  return TEMP_OPERATOR_META[operator].match(convertTemp(temperatureF, unit), threshold);
-}
-
-export function getActiveTempConditions(
+function getActiveTempConditions(
   conditions: readonly TempCondition[],
 ): ParsedTempCondition[] {
   const active: ParsedTempCondition[] = [];
@@ -212,17 +203,16 @@ export function getActiveTempConditions(
   return active;
 }
 
-export function matchesTempConditions(
+function matchesTempConditions(
   temperatureF: number,
   unit: TempUnit,
   conditions: readonly ParsedTempCondition[],
   combinator: TempConditionCombinator,
 ): boolean {
   if (conditions.length === 0) return false;
-  if (combinator === 'and') {
-    return conditions.every((c) => matchesTempCondition(temperatureF, unit, c.operator, c.threshold));
-  }
-  return conditions.some((c) => matchesTempCondition(temperatureF, unit, c.operator, c.threshold));
+  const displayed = convertTemp(temperatureF, unit);
+  const check = (c: ParsedTempCondition) => TEMP_OPERATOR_META[c.operator].match(displayed, c.threshold);
+  return combinator === 'and' ? conditions.every(check) : conditions.some(check);
 }
 
 export function getStatesTempRange(

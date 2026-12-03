@@ -1,0 +1,847 @@
+import { describe, expect, test } from 'bun:test';
+import { type ComponentProps, createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import {
+  fetchCachedApiJson,
+  parseCacheControlMaxAgeMs,
+  resolveClientTtl,
+} from '../src/client/App';
+import { AlertsFeedPopover } from '../src/client/components/AlertsFeedPopover';
+import { BroadcastDock } from '../src/client/components/BroadcastDock';
+import { ExtremesBar } from '../src/client/components/ExtremesBar';
+import { HourlyChart } from '../src/client/components/HourlyChart';
+import { MapCanvas } from '../src/client/components/MapCanvas';
+import { MetricToolbar } from '../src/client/components/MetricToolbar';
+import { StateDrawer } from '../src/client/components/StateDrawer';
+import { HoverTooltip } from '../src/client/components/StateTooltip';
+import { SettingsMenu, TopBar } from '../src/client/components/TopBar';
+import {
+  countAlertsBySeverity,
+  getUniqueSortedAlerts,
+  isHighSeverityAlert,
+} from '../src/client/utils/alerts';
+import { clampDrawerOffset, getBaseRectFromRendered } from '../src/client/utils/drawerDrag';
+import {
+  MAP_HEIGHT,
+  MAP_WIDTH,
+  getUsStateGeometries,
+  projectAlertFeaturePath,
+  projectStateCity,
+} from '../src/client/utils/mapGeometry';
+import {
+  DEFAULT_ZOOM,
+  INITIAL_MAP_VIEW,
+  KEYBOARD_PAN_FAST_STEP_PX,
+  MAX_ZOOM,
+  MIN_ZOOM,
+  clampPan,
+  clampZoom,
+  computeStateFocusView,
+  getArrowPanDelta,
+  getWheelZoomFactor,
+  getZoomShortcutAction,
+  isEditableTarget,
+  isInteractiveTarget,
+  isSpaceKey,
+  isViewModified,
+  layoutCityMarkerOffsets,
+  panByOffset,
+  zoomViewState,
+} from '../src/client/utils/mapViewport';
+import {
+  COLORMAPS,
+  extractMetricValue,
+  formatMetricMapValue,
+  getMetricUnitLabel,
+  getNextColormapId,
+  interpolateColor,
+  resolveMetricStops,
+  resolveStateSlice,
+  stopsToCssGradient,
+} from '../src/client/utils/scales';
+import {
+  findMatchingHourlyIndex,
+  findNearestTimelineIndex,
+  formatHourShort,
+  formatRelativeAge,
+  formatRelativeHoursOffset,
+  formatTimeOnlyLabel,
+  formatTimestampLabel,
+} from '../src/client/utils/time';
+import {
+  type ShareableViewState,
+  parseUrlState,
+  serializeUrlState,
+} from '../src/client/utils/urlState';
+import seedHistorical from '../src/server/data/seedHistorical.json';
+import { DEFAULT_HISTORICAL_PRESET } from '../src/shared/presets';
+import { STATE_BY_CODE, US_STATES } from '../src/shared/states';
+import { TOP_CITIES_BY_STATE } from '../src/shared/topCities';
+import type {
+  HourlyPoint,
+  StateCitiesWeatherResponse,
+  StateDetailResponse,
+  WeatherAlert,
+  WeatherDatasetResponse,
+} from '../src/shared/types';
+
+const STAGE = { width: 1000, height: 625 };
+const dataset = seedHistorical as unknown as WeatherDatasetResponse;
+
+const BASE_TOPBAR_PROPS: ComponentProps<typeof TopBar> = {
+  mode: 'live',
+  onModeChange: () => {},
+  unit: 'F',
+  onUnitChange: () => {},
+  theme: 'dark',
+  onThemeToggle: () => {},
+  startDate: '2026-11-30',
+  endDate: '2026-12-02',
+  onSelectPreset: () => {},
+  onSelectCustomDates: () => {},
+  statesMeta: US_STATES,
+  onSelectState: () => {},
+  onRefresh: () => {},
+  onResetView: () => {},
+  canResetView: false,
+  onOpenExport: () => {},
+  isLoading: false,
+  sourceLabel: 'Live Open-Meteo • Fresh',
+};
+
+const BASE_DOCK_PROPS: ComponentProps<typeof BroadcastDock> = {
+  mode: 'live',
+  timelineHours: ['2026-12-02T18:00Z', '2026-12-03T00:00Z', '2026-12-03T06:00Z'],
+  timelineIndex: 0,
+  onTimelineChange: () => {},
+  isTimelinePlaying: false,
+  onToggleTimelinePlay: () => {},
+  timelineSpeed: 1,
+  onCycleTimelineSpeed: () => {},
+  showRadar: false,
+  radarFrames: [],
+  radarFrameIndex: 0,
+  onRadarFrameChange: () => {},
+  isRadarPlaying: false,
+  onToggleRadarPlay: () => {},
+  radarOpacity: 0.75,
+  onRadarOpacityChange: () => {},
+  radarLoading: false,
+  showWeatherFx: true,
+  timeZoneMode: 'utc',
+};
+
+const BASE_URL_STATE: ShareableViewState = {
+  mode: 'live',
+  startDate: DEFAULT_HISTORICAL_PRESET.startDate,
+  endDate: DEFAULT_HISTORICAL_PRESET.endDate,
+  presetId: DEFAULT_HISTORICAL_PRESET.id,
+  selectedCode: null,
+  selectedCity: '',
+  detailedStateMode: false,
+  metric: 'temperature',
+  precipView: 'rate',
+  showRadar: false,
+  showWind: false,
+  showWeatherFx: true,
+  showAlertPolygons: true,
+  timelineIndex: 0,
+  liveForecastActive: false,
+};
+
+function makeHourly(overrides: Partial<HourlyPoint> = {}): HourlyPoint {
+  return {
+    time: '2026-11-19T12:00',
+    temperatureF: 64,
+    apparentTemperatureF: 63,
+    dewPointF: 52,
+    humidity: 60,
+    precipitationMm: 0,
+    precipitationProb: 0,
+    windSpeedMph: 6,
+    windGustMph: 11,
+    windDirectionDeg: 250,
+    pressureHpa: 1015,
+    cloudCoverPct: 30,
+    uvIndex: 3,
+    weatherCode: 0,
+    ...overrides,
+  };
+}
+
+function makeDetail(overrides: Partial<StateDetailResponse> = {}): StateDetailResponse {
+  return {
+    mode: 'live',
+    code: 'CA',
+    name: 'California',
+    city: 'San Jose',
+    lat: 37.34,
+    lon: -121.89,
+    elevationM: 87,
+    timezone: 'America/Los_Angeles',
+    fetchedAt: dataset.fetchedAt,
+    cached: true,
+    startDate: '2026-11-15',
+    endDate: '2026-11-19',
+    current: dataset.states.CA!.current,
+    hourly: [makeHourly()],
+    daily: [],
+    alerts: [],
+    ...overrides,
+  };
+}
+
+const SAMPLE_ALERTS: WeatherAlert[] = [
+  {
+    id: 'alert-minor',
+    event: 'Wind Advisory',
+    severity: 'Minor',
+    urgency: 'Expected',
+    headline: 'Gusty winds expected',
+    description: 'Winds 25 to 35 mph.',
+    instruction: null,
+    effective: '2026-12-02T12:00:00Z',
+    expires: '2026-12-03T00:00:00Z',
+    areaDesc: 'Northern Plains',
+    states: ['ND'],
+  },
+  {
+    id: 'alert-extreme',
+    event: 'Tornado Warning',
+    severity: 'Extreme',
+    urgency: 'Immediate',
+    headline: 'Tornado Warning for TX/OK border',
+    description: 'Large and dangerous tornado spotted on radar.',
+    instruction: 'Take shelter immediately.',
+    effective: '2026-12-02T18:00:00Z',
+    expires: '2026-12-02T19:00:00Z',
+    areaDesc: 'Cooke, TX; Love, OK',
+    states: ['TX', 'OK'],
+  },
+  {
+    id: 'alert-severe',
+    event: 'Severe Thunderstorm Warning',
+    severity: 'Severe',
+    urgency: 'Immediate',
+    headline: 'Severe Thunderstorm Warning',
+    description: '60 mph wind gusts and quarter size hail.',
+    instruction: 'Move indoors.',
+    effective: '2026-12-02T17:30:00Z',
+    expires: '2026-12-02T18:30:00Z',
+    areaDesc: 'Dallas County',
+    states: ['TX'],
+  },
+];
+
+describe('Viewport, Geometry, URL State & Client Helpers', () => {
+  test('clamps zoom/pan, focuses states, handles shortcuts, drag bounds, and alert polygon rewinding', () => {
+    expect(clampZoom(0.2)).toBe(MIN_ZOOM);
+    expect(clampZoom(20)).toBe(MAX_ZOOM);
+    expect(clampZoom(Number.NaN)).toBe(DEFAULT_ZOOM);
+    expect(clampPan({ x: 5000, y: -5000 }, 1, STAGE)).toEqual({ x: 550, y: -343.75 });
+    expect(isViewModified(INITIAL_MAP_VIEW)).toBe(false);
+    expect(isViewModified(panByOffset(INITIAL_MAP_VIEW, 140, -60, STAGE))).toBe(true);
+    expect(getWheelZoomFactor(-100, 0, false)).toBeGreaterThan(1.1);
+    expect(zoomViewState(INITIAL_MAP_VIEW, 2, STAGE, { focalOffset: { x: 150, y: -100 } })).toEqual({
+      zoom: 2,
+      pan: { x: -150, y: 100 },
+    });
+
+    const pannedAt1x = { zoom: 1, pan: { x: -200, y: 50 } };
+    const zoomedIn = zoomViewState(pannedAt1x, 2, STAGE, { preservePanAtMinZoom: true });
+    expect(zoomViewState(zoomedIn, 1, STAGE, { preservePanAtMinZoom: true })).toEqual(pannedAt1x);
+    expect(zoomViewState(zoomedIn, 1, STAGE, { preservePanAtMinZoom: false })).toEqual(INITIAL_MAP_VIEW);
+
+    const geometries = getUsStateGeometries();
+    expect(geometries).toHaveLength(50);
+    const caGeo = geometries.find((g) => g.meta.code === 'CA')!;
+    const caFocus = computeStateFocusView({
+      bounds: caGeo.bounds,
+      mapWidth: MAP_WIDTH,
+      mapHeight: MAP_HEIGHT,
+      stageSize: STAGE,
+      viewportSize: { width: 1280, height: 700 },
+      rightInsetPx: 436,
+      fillRatio: 0.56,
+      maxZoom: 3.6,
+    });
+    expect(caFocus.zoom).toBeGreaterThanOrEqual(1.6);
+    const caCx = ((caGeo.bounds[0][0] + caGeo.bounds[1][0]) / 2 / MAP_WIDTH - 0.5) * STAGE.width;
+    expect(Math.abs(1280 / 2 + caFocus.pan.x + caFocus.zoom * caCx - (1280 - 436) / 2)).toBeLessThan(1);
+
+    const riGeo = geometries.find((g) => g.meta.code === 'RI')!;
+    expect(
+      computeStateFocusView({
+        bounds: riGeo.bounds,
+        mapWidth: MAP_WIDTH,
+        mapHeight: MAP_HEIGHT,
+        stageSize: STAGE,
+        viewportSize: { width: 1280, height: 700 },
+        rightInsetPx: 436,
+        fillRatio: 0.56,
+        maxZoom: 3.6,
+      }).zoom,
+    ).toBe(3.6);
+
+    expect(isEditableTarget({ tagName: 'INPUT' } as unknown as EventTarget)).toBe(true);
+    expect(isInteractiveTarget({ tagName: 'BUTTON' } as unknown as EventTarget)).toBe(true);
+    expect(isSpaceKey({ key: ' ', code: 'Space' })).toBe(true);
+    expect(getArrowPanDelta({ key: 'ArrowUp', shiftKey: true })).toEqual({ x: 0, y: KEYBOARD_PAN_FAST_STEP_PX });
+    expect(getZoomShortcutAction({ key: '0' })).toBe('reset');
+    expect(getZoomShortcutAction({ key: '=', metaKey: true })).toBeNull();
+
+    const offsets = layoutCityMarkerOffsets([
+      { id: 'Los Angeles', screenX: 200, screenY: 300, boxWidth: 100, boxHeight: 20 },
+      { id: 'Long Beach', screenX: 204, screenY: 305, boxWidth: 100, boxHeight: 20 },
+    ]);
+    expect(offsets['Los Angeles']).not.toEqual(offsets['Long Beach']);
+
+    const baseRect = getBaseRectFromRendered({ left: 648, top: 140, width: 420, height: 600 }, { x: -200, y: 60 });
+    expect(baseRect).toEqual({ left: 848, top: 80, width: 420, height: 600 });
+    expect(clampDrawerOffset({ x: -1200, y: -300 }, baseRect, { width: 1280, height: 800 })).toEqual({ x: -840, y: -72 });
+    expect(clampDrawerOffset({ x: 300, y: 400 }, baseRect, { width: 1280, height: 800 })).toEqual({ x: 4, y: 112 });
+
+    const laPoint = projectStateCity('CA', 'Los Angeles')!;
+    expect(projectStateCity('CA', '')).toEqual(laPoint);
+    expect(projectStateCity('CA', 'Unknown City')).toEqual(laPoint);
+    expect(projectStateCity('ZZ', 'Nowhere')).toBeNull();
+
+    const ccwPath = projectAlertFeaturePath({
+      type: 'Feature',
+      geometry: { type: 'Polygon', coordinates: [[[-119, 34], [-118, 34], [-118, 35], [-119, 35], [-119, 34]]] },
+      properties: { id: 'ccw' },
+    });
+    const cwPath = projectAlertFeaturePath({
+      type: 'Feature',
+      geometry: { type: 'Polygon', coordinates: [[[-119, 34], [-119, 35], [-118, 35], [-118, 34], [-119, 34]]] },
+      properties: { id: 'cw' },
+    });
+    expect(ccwPath).toBeTruthy();
+    expect(ccwPath).toBe(cwPath);
+    expect(ccwPath).not.toContain('-94.4,0.36');
+
+    const rfcHolePath = projectAlertFeaturePath({
+      type: 'Feature',
+      geometry: {
+        type: 'Polygon',
+        coordinates: [
+          [[-119, 34], [-117, 34], [-117, 36], [-119, 36], [-119, 34]],
+          [[-118.5, 34.5], [-118.5, 35.5], [-117.5, 35.5], [-117.5, 34.5], [-118.5, 34.5]],
+        ],
+      },
+      properties: { id: 'hole' },
+    });
+    expect(rfcHolePath?.match(/Z/g)).toHaveLength(2);
+    expect(projectAlertFeaturePath({ type: 'Feature', geometry: { type: 'Point', coordinates: [-119, 34] }, properties: {} })).toBeNull();
+
+    let deeplyNested: { type: string; coordinates?: unknown; geometries?: unknown } = {
+      type: 'Polygon',
+      coordinates: [[[-119, 34], [-118, 34], [-118, 35], [-119, 35], [-119, 34]]],
+    };
+    for (let i = 0; i < 6; i++) deeplyNested = { type: 'GeometryCollection', geometries: [deeplyNested] };
+    expect(projectAlertFeaturePath({ type: 'Feature', geometry: deeplyNested, properties: {} })).toBeNull();
+  });
+
+  test('round-trips shareable URL state and rejects invalid or prototype-polluting query params', () => {
+    expect(serializeUrlState(BASE_URL_STATE)).toBe('');
+    expect(parseUrlState('')).toEqual({});
+
+    const liveQuery = serializeUrlState({
+      ...BASE_URL_STATE,
+      selectedCode: 'ca',
+      selectedCity: 'San Francisco',
+      detailedStateMode: true,
+      metric: 'precipitation',
+      precipView: 'chance',
+      showRadar: true,
+      showWind: true,
+      showWeatherFx: false,
+      showAlertPolygons: false,
+      timelineIndex: 18,
+      liveForecastActive: true,
+    });
+    expect(parseUrlState(liveQuery)).toEqual({
+      selectedCode: 'CA',
+      selectedCity: 'San Francisco',
+      detailedStateMode: true,
+      metric: 'precipitation',
+      precipView: 'chance',
+      showRadar: true,
+      showWind: true,
+      showWeatherFx: false,
+      showAlertPolygons: false,
+      timelineIndex: 18,
+    });
+
+    expect(serializeUrlState({ ...BASE_URL_STATE, metric: 'temperatureAnomaly' })).toBe('?metric=temperatureAnomaly');
+    expect(serializeUrlState({ ...BASE_URL_STATE, selectedCode: 'CA', selectedCity: 'Los Angeles' })).toBe('?state=CA');
+
+    const presetQuery = serializeUrlState({
+      ...BASE_URL_STATE,
+      mode: 'historical',
+      presetId: 'feb-2021-freeze',
+      startDate: '2021-02-14',
+      endDate: '2021-02-17',
+      showWeatherFx: false,
+      timelineIndex: 14,
+    });
+    expect(presetQuery).toBe('?mode=historical&preset=feb-2021-freeze');
+    expect(parseUrlState(presetQuery)).toEqual({
+      mode: 'historical',
+      presetId: 'feb-2021-freeze',
+      startDate: '2021-02-14',
+      endDate: '2021-02-17',
+    });
+
+    const customHistQuery = serializeUrlState({
+      ...BASE_URL_STATE,
+      mode: 'historical',
+      presetId: undefined,
+      startDate: '2022-07-10',
+      endDate: '2022-07-12',
+      showWeatherFx: true,
+      timelineIndex: 9,
+    });
+    expect(customHistQuery).toBe('?mode=historical&start=2022-07-10&end=2022-07-12&fx=1&t=9');
+    expect(parseUrlState(customHistQuery)).toEqual({
+      mode: 'historical',
+      startDate: '2022-07-10',
+      endDate: '2022-07-12',
+      showWeatherFx: true,
+      timelineIndex: 9,
+    });
+
+    expect(parseUrlState('?state=__proto__&city=Hack&detail=1')).toEqual({});
+    expect(parseUrlState('?state=toString&metric=constructor')).toEqual({});
+    expect(parseUrlState('?state=ca&city=san+diego')).toEqual({ selectedCode: 'CA', selectedCity: 'San Diego' });
+    expect(parseUrlState('?mode=historical&start=1930-01-01&end=1930-01-02')).toEqual({ mode: 'historical' });
+    expect(parseUrlState('?mode=historical&start=2022-05-10&end=2022-05-01')).toEqual({ mode: 'historical' });
+    expect(parseUrlState('?mode=historical&start=2022-05-01&end=2022-05-20')).toEqual({ mode: 'historical' });
+    expect(parseUrlState('?mode=historical&start=2022-05-01')).toEqual({
+      mode: 'historical',
+      startDate: '2022-05-01',
+      endDate: '2022-05-01',
+    });
+    expect(parseUrlState('?mode=historical&metric=precipitation&precip=chance')).toEqual({
+      mode: 'historical',
+      metric: 'precipitation',
+    });
+    expect(parseUrlState('?t=-5')).toEqual({});
+    expect(parseUrlState('?t=999999')).toEqual({});
+  });
+
+  test('resolves scales, colormaps, forecast/timezone helpers, alerts sorting, and client fetch cache TTLs', async () => {
+    expect(resolveMetricStops('temperature', 'viridis', false)[0]?.rgb).toEqual([68, 1, 84]);
+    expect(resolveMetricStops('temperature', 'viridis', true)[0]?.rgb).toEqual([253, 231, 37]);
+    expect(interpolateColor(0, resolveMetricStops('precipitation', 'default', true), true, true)).toBe('rgb(24, 34, 52)');
+    expect(resolveMetricStops('precipitation', 'default', false, 'F', 'rate')[4]?.label).toBe('0.39+');
+    expect(resolveMetricStops('precipitation', 'default', false, 'F', 'total')[4]?.label).toBe('2+');
+    expect(resolveMetricStops('precipitation', 'default', false, 'F', 'chance')[2]?.label).toBe('50%');
+    expect(resolveMetricStops('temperatureAnomaly', 'default', false, 'F')[0]?.label).toBe('-30°');
+    expect(resolveMetricStops('temperatureAnomaly', 'default', false, 'C')[6]?.label).toBe('+17°+');
+    expect(getMetricUnitLabel('temperatureAnomaly', 'C')).toBe('Δ°C');
+    expect(formatMetricMapValue('temperatureAnomaly', -18, 'C')).toBe('-10°');
+    expect(formatMetricMapValue('precipitation', 0.1, 'F', 'rate')).toBe('<0.01');
+    expect(getNextColormapId(COLORMAPS[COLORMAPS.length - 1]!.id)).toBe('default');
+
+    expect(formatTimestampLabel('2026-11-30T20:06:25.123Z', 'utc')).toBe('Nov 30, 20:06 UTC');
+    expect(formatTimestampLabel('2026-11-30T20:06:25.123Z', 'local', 'America/Los_Angeles')).toBe('Nov 30, 12:06 PM PST');
+    expect(formatTimestampLabel('2026-11-30T20:06:25.123Z', 'local', 'Invalid/Zone')).toContain('Nov 30');
+    expect(formatTimeOnlyLabel('2026-11-30T20:05:00Z', 'utc')).toBe('20:05 UTC');
+    expect(formatHourShort('2026-11-30T00:00Z')).toBe('12a');
+    expect(formatHourShort('2026-11-30T15:00Z')).toBe('3p');
+    expect(formatRelativeAge('2026-11-30T20:00:00Z', Date.parse('2026-11-30T20:08:00Z'))).toBe('8m ago');
+
+    const timeline = ['2026-12-02T18:00Z', '2026-12-02T20:00Z', '2026-12-02T22:00Z', '2026-12-03T06:00Z'];
+    expect(findNearestTimelineIndex(timeline, '2026-12-02T20:40:00Z')).toBe(1);
+    expect(findNearestTimelineIndex(timeline, '2026-12-02T21:15:00Z')).toBe(2);
+    expect(formatRelativeHoursOffset('2026-12-02T20:00Z', '2026-12-02T20:20:00Z')).toBe('Now');
+    expect(formatRelativeHoursOffset('2026-12-03T02:00Z', '2026-12-02T20:00:00Z')).toBe('+6h');
+    expect(formatRelativeHoursOffset('2026-12-02T16:00Z', '2026-12-02T20:00:00Z')).toBe('-4h');
+
+    const dayHourly = Array.from({ length: 24 }, (_, h) =>
+      makeHourly({ time: `2026-12-02T${String(h).padStart(2, '0')}:00`, temperatureF: 50 + h }),
+    );
+    expect(findMatchingHourlyIndex(dayHourly, '2026-12-03T06:00Z', 'America/Los_Angeles')).toBe(22);
+    expect(findMatchingHourlyIndex(dayHourly, '2026-12-03T02:00Z', 'America/New_York')).toBe(21);
+    expect(findMatchingHourlyIndex(dayHourly, '2026-12-03T04:00Z', 'Pacific/Honolulu')).toBe(18);
+    expect(findMatchingHourlyIndex(dayHourly, '2026-12-02T04:00Z', 'America/Los_Angeles')).toBeNull();
+
+    const uniqueAlerts = getUniqueSortedAlerts({
+      ND: [SAMPLE_ALERTS[0]!],
+      TX: [SAMPLE_ALERTS[2]!, SAMPLE_ALERTS[1]!],
+      OK: [SAMPLE_ALERTS[1]!],
+    });
+    expect(uniqueAlerts.map((a) => a.id)).toEqual(['alert-extreme', 'alert-severe', 'alert-minor']);
+    expect(countAlertsBySeverity(uniqueAlerts)).toEqual({ total: 3, severeOrExtreme: 2 });
+    expect(isHighSeverityAlert(SAMPLE_ALERTS[1]!)).toBe(true);
+    expect(isHighSeverityAlert(SAMPLE_ALERTS[0]!)).toBe(false);
+
+    const caSlice = resolveStateSlice(dataset.states.CA!, 38, true, {
+      stateCode: 'CA',
+      timestamp: dataset.timelineHours[38],
+    });
+    expect(caSlice.precipitationTotalMm).toBeGreaterThan(15);
+    expect(caSlice.tempAnomalyF).not.toBeNull();
+    expect(extractMetricValue('temperatureAnomaly', caSlice, dataset.states.CA!.current)).toBe(caSlice.tempAnomalyF);
+
+    expect(parseCacheControlMaxAgeMs('public, max-age=180')).toBe(180_000);
+    expect(parseCacheControlMaxAgeMs('no-store')).toBe(0);
+    expect(resolveClientTtl(180_000, { stale: true }, 'no-store')).toBe(0);
+    expect(resolveClientTtl(null, { mode: 'historical' }, 'public, max-age=86400')).toBeNull();
+    expect(resolveClientTtl(120_000, { fallback: true, warnings: ['radar-fallback'] }, 'public, max-age=120')).toBe(30_000);
+    expect(resolveClientTtl(180_000, { warnings: ['aq-unavailable'] }, 'public, max-age=180')).toBe(60_000);
+    expect(resolveClientTtl(180_000, { ok: true }, 'public, max-age=45')).toBe(45_000);
+
+    const origFetch = globalThis.fetch;
+    const calls: Array<{ url: string; cache?: RequestCache }> = [];
+    let replyMode: 'fresh' | 'stale' | 'bad-json' = 'fresh';
+    globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
+      calls.push({ url: String(input), cache: init?.cache });
+      if (replyMode === 'bad-json') return Promise.resolve(new Response('<html>502</html>', { status: 200 }));
+      if (replyMode === 'stale') {
+        return Promise.resolve(
+          Response.json({ ok: true, stale: true, warnings: ['stale-cache'] }, { headers: { 'Cache-Control': 'no-store' } }),
+        );
+      }
+      return Promise.resolve(
+        Response.json({ ok: true, seq: calls.length }, { headers: { 'Cache-Control': 'public, max-age=120' } }),
+      );
+    }) as unknown as typeof fetch;
+
+    try {
+      const testUrl = '/api/test-client-cache';
+      expect((await fetchCachedApiJson<{ seq: number }>(testUrl, { ttlMs: 180_000 })).seq).toBe(1);
+      expect((await fetchCachedApiJson<{ seq: number }>(testUrl, { ttlMs: 180_000 })).seq).toBe(1);
+      expect(calls).toHaveLength(1);
+
+      replyMode = 'stale';
+      expect((await fetchCachedApiJson<{ stale?: boolean }>(testUrl, { ttlMs: 180_000, forceRefresh: true })).stale).toBe(true);
+      expect(calls[1]).toEqual({ url: `${testUrl}?refresh=1`, cache: 'no-store' });
+
+      replyMode = 'fresh';
+      expect((await fetchCachedApiJson<{ seq: number }>(testUrl, { ttlMs: 180_000 })).seq).toBe(3);
+
+      replyMode = 'bad-json';
+      await expect(fetchCachedApiJson('/api/test-bad-json', { ttlMs: 60_000 })).rejects.toThrow(/Invalid JSON/);
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+  });
+});
+
+describe('Client UI Smoke Tests', () => {
+  test('renders TopBar, SettingsMenu, ExtremesBar, MetricToolbar, AlertsFeedPopover, and BroadcastDock', () => {
+    const liveIso = '2026-11-30T20:06:25.123Z';
+    const topBarHtml = renderToStaticMarkup(
+      createElement(TopBar, {
+        ...BASE_TOPBAR_PROPS,
+        liveTimestamp: liveIso,
+        isCached: true,
+        isStale: true,
+        canResetView: true,
+        timeZoneMode: 'utc',
+        onTimeZoneModeChange: () => {},
+      }),
+    );
+    expect(topBarHtml).toContain('Nov 30, 20:06 UTC');
+    expect(topBarHtml).toContain('Stale cache');
+    expect(topBarHtml).toContain('aria-label="Reset map view"');
+    expect(topBarHtml).toContain('aria-label="Copy shareable link"');
+    expect(topBarHtml.indexOf('aria-label="Print or export briefing"')).toBeLessThan(
+      topBarHtml.indexOf('aria-label="Settings"'),
+    );
+
+    const liveSettings = renderToStaticMarkup(
+      createElement(SettingsMenu, {
+        mode: 'live',
+        unit: 'F',
+        onUnitChange: () => {},
+        theme: 'dark',
+        onThemeToggle: () => {},
+        timeZoneMode: 'local',
+        onTimeZoneModeChange: () => {},
+        metric: 'temperature',
+        precipView: 'rate',
+        colormap: 'default',
+        onColormapChange: () => {},
+        reverseColormap: false,
+        onToggleReverseColormap: () => {},
+        isLoading: false,
+        onRefresh: () => {},
+      }),
+    );
+    expect(liveSettings).toContain('Refresh Live Data');
+    expect(
+      renderToStaticMarkup(
+        createElement(SettingsMenu, {
+          mode: 'historical',
+          unit: 'F',
+          onUnitChange: () => {},
+          theme: 'dark',
+          onThemeToggle: () => {},
+          timeZoneMode: 'local',
+          metric: 'temperature',
+          precipView: 'rate',
+          colormap: 'default',
+          reverseColormap: false,
+          isLoading: false,
+          onRefresh: () => {},
+        }),
+      ),
+    ).not.toContain('Refresh Live Data');
+
+    const anomalyExtremes = renderToStaticMarkup(
+      createElement(ExtremesBar, {
+        states: dataset.states,
+        unit: 'F',
+        timelineIndex: 38,
+        useTimeline: true,
+        referenceTimestamp: dataset.timelineHours[38],
+        onSelectState: () => {},
+        mode: 'historical',
+        metric: 'temperatureAnomaly',
+      }),
+    );
+    expect(anomalyExtremes).toContain('Above');
+    expect(anomalyExtremes).toContain('Below');
+    expect(anomalyExtremes).toContain('Wet');
+
+    const byState = { ND: [SAMPLE_ALERTS[0]!], TX: [SAMPLE_ALERTS[1]!, SAMPLE_ALERTS[2]!], OK: [SAMPLE_ALERTS[1]!] };
+    const toolbarHtml = renderToStaticMarkup(
+      createElement(MetricToolbar, {
+        metric: 'precipitation',
+        onMetricChange: () => {},
+        precipView: 'rate',
+        onPrecipViewChange: () => {},
+        colormap: 'viridis',
+        reverseColormap: false,
+        onCycleColormap: () => {},
+        unit: 'F',
+        mode: 'live',
+        showRadar: false,
+        onToggleRadar: () => {},
+        showWind: false,
+        onToggleWind: () => {},
+        showWeatherFx: true,
+        onToggleWeatherFx: () => {},
+        showAlertPolygons: true,
+        onToggleAlertPolygons: () => {},
+        alertsCount: 3,
+        alertsByState: byState,
+        onSelectAlert: () => {},
+      }),
+    );
+    expect(toolbarHtml).toContain(stopsToCssGradient(resolveMetricStops('precipitation', 'viridis', false, 'F', 'rate')));
+    expect(toolbarHtml).toContain('Chance');
+    expect(toolbarHtml).toContain('aria-label="Browse 3 active alerts"');
+
+    const feedHtml = renderToStaticMarkup(
+      createElement(AlertsFeedPopover, {
+        alerts: getUniqueSortedAlerts(byState),
+        onSelectAlert: () => {},
+        onClose: () => {},
+      }),
+    );
+    expect(feedHtml).toContain('All (3)');
+    expect(feedHtml).toContain('Extreme &amp; Severe (2)');
+    expect(feedHtml).toContain('Tornado Warning');
+
+    const collapsedDock = renderToStaticMarkup(
+      createElement(BroadcastDock, {
+        ...BASE_DOCK_PROPS,
+        timelineIndex: 1,
+        isForecastPreview: true,
+        liveReferenceTime: '2026-12-02T18:00:00Z',
+        activeFxCount: 14,
+        expanded: false,
+      }),
+    );
+    expect(collapsedDock).toContain('aria-expanded="false"');
+    expect(collapsedDock).toContain('14 FX');
+    expect(collapsedDock).toContain('+6h');
+
+    const expandedLiveDock = renderToStaticMarkup(
+      createElement(BroadcastDock, {
+        ...BASE_DOCK_PROPS,
+        timelineIndex: 2,
+        isForecastPreview: true,
+        liveReferenceTime: '2026-12-02T18:00:00Z',
+        onResetToLiveNow: () => {},
+        showRadar: true,
+        radarFrames: [{ id: 'r1', timestamp: '2026-11-30T20:05:00Z', label: '20:05 UTC', source: 'noaa-mrms', hasAlaska: true, hasHawaii: true }],
+        expanded: true,
+      }),
+    );
+    expect(expandedLiveDock).toContain('Forecast Sweep');
+    expect(expandedLiveDock).toContain('+12h');
+    expect(expandedLiveDock).toContain('>Now</button>');
+    expect(expandedLiveDock).toContain('NOAA MRMS Radar');
+    expect(expandedLiveDock).toContain('20:05 UTC');
+
+    expect(
+      renderToStaticMarkup(createElement(BroadcastDock, { ...BASE_DOCK_PROPS, timelineHours: [], showWeatherFx: false })),
+    ).toBe('');
+  });
+
+  test('renders StateDrawer, HourlyChart, HoverTooltip, and MapCanvas states/alerts/cities', () => {
+    const caCitiesWeather: StateCitiesWeatherResponse = {
+      mode: 'historical',
+      code: 'CA',
+      name: 'California',
+      cached: true,
+      fetchedAt: '2026-11-24T12:00:00Z',
+      startDate: '2026-11-15',
+      endDate: '2026-11-19',
+      timelineHours: dataset.timelineHours,
+      cities: (TOP_CITIES_BY_STATE.CA ?? []).map((c) => ({
+        ...c,
+        timezone: 'UTC',
+        current: dataset.states.CA!.current,
+        timeline: dataset.states.CA!.timeline,
+      })),
+    };
+
+    const baseDrawerProps: ComponentProps<typeof StateDrawer> = {
+      meta: STATE_BY_CODE.CA!,
+      snapshot: dataset.states.CA!,
+      detail: makeDetail({
+        current: {
+          ...dataset.states.CA!.current,
+          precipitationMm: 2.8,
+          precipitationProb: 75,
+          precipitationTotalMm: 11.4,
+          precipitationProbMax: 85,
+          weatherCode: 63,
+        },
+        hourly: [
+          makeHourly({ time: '2026-12-02T10:00', temperatureF: 61, precipitationMm: 2.8, precipitationProb: 75, weatherCode: 63 }),
+          makeHourly({ time: '2026-12-02T22:00', temperatureF: 55, precipitationMm: 1.4, precipitationProb: 60, weatherCode: 61 }),
+        ],
+        daily: Array.from({ length: 5 }, (_, idx) => ({
+          date: `2026-11-${19 + idx}`,
+          tempMaxF: 64 + idx,
+          tempMinF: 53,
+          precipitationSumMm: idx === 0 ? 11.4 : 0,
+          precipitationProbMax: idx === 0 ? 85 : 10,
+          windSpeedMaxMph: 16,
+          uvIndexMax: 3,
+          weatherCode: idx === 0 ? 63 : 0,
+        })),
+      }),
+      alerts: SAMPLE_ALERTS.slice(1),
+      isLoading: false,
+      mode: 'live',
+      unit: 'F',
+      metric: 'temperatureAnomaly',
+      timelineIndex: 1,
+      timelineTotal: 2,
+      useTimeline: true,
+      activeTimelineIso: '2026-12-03T06:00Z',
+      selectedCity: 'San Jose',
+      onSelectCity: () => {},
+      onPrintState: () => {},
+      onClose: () => {},
+      citiesWeather: caCitiesWeather,
+      focusedAlertId: 'alert-extreme',
+    };
+
+    const drawerHtml = renderToStaticMarkup(createElement(StateDrawer, { ...baseDrawerProps, isStale: true }));
+    expect(drawerHtml).toContain('Today 0.45 in · Peak 60%');
+    expect(drawerHtml).toContain('3-Day Forecast');
+    expect(drawerHtml).toContain('55°F');
+    expect(drawerHtml).toContain('Forecast');
+    expect(drawerHtml).toContain('vs normal');
+    expect(drawerHtml).toContain('Take shelter immediately.');
+    expect(drawerHtml).not.toContain('Cached (stale)');
+    expect(drawerHtml).not.toContain('Fresno');
+
+    expect(
+      renderToStaticMarkup(createElement(StateDrawer, { ...baseDrawerProps, detail: null, isStale: true, detailedStateMode: true })),
+    ).toContain('Cached (stale)');
+    expect(
+      renderToStaticMarkup(createElement(StateDrawer, { ...baseDrawerProps, detailedStateMode: true })),
+    ).toContain('Fresno');
+
+    const wetHourly = Array.from({ length: 36 }, (_, idx) =>
+      makeHourly({
+        time: `2026-11-${idx < 24 ? '19' : '20'}T${String(idx % 24).padStart(2, '0')}:00`,
+        temperatureF: 61 + (idx % 7),
+        precipitationMm: idx === 26 ? 6.1 : 0,
+        weatherCode: idx === 26 ? 63 : 3,
+      }),
+    );
+    const wetChartHtml = renderToStaticMarkup(createElement(HourlyChart, { hourly: wetHourly, unit: 'F' }));
+    expect(wetChartHtml).toContain('61°–67°F');
+    expect(wetChartHtml).toContain('aria-label="Hourly precipitation chart"');
+
+    const dryChartHtml = renderToStaticMarkup(
+      createElement(HourlyChart, {
+        hourly: [makeHourly({ precipitationProb: 45 }), makeHourly({ time: '2026-11-19T13:00', precipitationProb: 20 })],
+        unit: 'F',
+      }),
+    );
+    expect(dryChartHtml).toContain('Peak 45% chance');
+    expect(dryChartHtml).not.toContain('aria-label="Hourly precipitation chart"');
+
+    const tooltipHtml = renderToStaticMarkup(
+      createElement(HoverTooltip, {
+        snapshot: dataset.states.CA!,
+        slice: { ...resolveStateSlice(dataset.states.CA!, 38, true), precipitationProb: 75, tempAnomalyF: -14.2 },
+        unit: 'F',
+        metric: 'temperatureAnomaly',
+        x: 200,
+        y: 200,
+        alerts: [SAMPLE_ALERTS[1]!],
+        highlightedAlert: { event: 'Tornado Warning', severity: 'Extreme' },
+      }),
+    );
+    expect(tooltipHtml).toContain('0.11 in/h • 75%');
+    expect(tooltipHtml).toContain('-14°F');
+    expect(tooltipHtml).toContain('Click alert polygon to inspect');
+
+    const sfPoint = projectStateCity('CA', 'San Francisco')!;
+    const alertPoly = {
+      type: 'Feature' as const,
+      geometry: { type: 'Polygon', coordinates: [[[-119, 34], [-118, 34], [-118, 35], [-119, 35], [-119, 34]]] },
+      properties: { id: 'alert-extreme', event: 'Tornado Warning', severity: 'Extreme', states: 'CA' },
+    };
+    const mapHtml = renderToStaticMarkup(
+      createElement(MapCanvas, {
+        states: dataset.states,
+        metric: 'temperatureAnomaly',
+        unit: 'F',
+        isDark: true,
+        timelineIndex: 30,
+        useTimeline: true,
+        referenceTimestamp: dataset.timelineHours[30],
+        selectedCode: 'CA',
+        selectedCity: 'San Francisco',
+        onSelectState: () => {},
+        showAlertPolygons: true,
+        onSelectAlertPolygon: () => {},
+        alertPolygons: { type: 'FeatureCollection', features: [alertPoly] },
+      }),
+    );
+    expect(mapHtml).toContain(`<circle cx="${sfPoint[0]}" cy="${sfPoint[1]}" r="4" fill="#0284c7"`);
+    expect(mapHtml).toContain(`d="${projectAlertFeaturePath(alertPoly)}"`);
+    expect(mapHtml).toContain('pointer-events-auto');
+
+    const detailedMapHtml = renderToStaticMarkup(
+      createElement(MapCanvas, {
+        states: dataset.states,
+        metric: 'temperature',
+        unit: 'F',
+        isDark: true,
+        timelineIndex: 0,
+        useTimeline: true,
+        selectedCode: 'CA',
+        selectedCity: 'San Jose',
+        detailedStateMode: true,
+        stateCitiesWeather: caCitiesWeather,
+        onSelectState: () => {},
+      }),
+    );
+    expect(detailedMapHtml).toContain('3. San Jose');
+  });
+});

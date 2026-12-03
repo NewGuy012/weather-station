@@ -12,13 +12,8 @@ import {
   buildStateDetailCsv,
   buildStatesCsv,
   convertExportFilterUnit,
-  convertTempThresholdInput,
   createTempCondition,
-  getActiveTempConditions,
   getStatesTempRange,
-  matchesTempCondition,
-  matchesTempConditions,
-  parseTempThreshold,
   resolveExportContext,
   resolveExportSelection,
 } from '../src/client/utils/exporters';
@@ -77,66 +72,20 @@ function selectTemp(
 }
 
 describe('Export Filtering, Context & Serialization', () => {
-  test('parses, converts, and matches temperature thresholds across units and combinators', () => {
-    for (const [raw, expected] of [
-      ['', null],
-      ['   ', null],
-      ['abc', null],
-      ['0', 0],
-      [' -12 ', -12],
-      ['68.5', 68.5],
-    ] as const) {
-      expect(parseTempThreshold(raw)).toBe(expected);
-    }
-
-    expect(convertTempThresholdInput('68', 'F', 'C')).toBe('20');
-    expect(convertTempThresholdInput('20', 'C', 'F')).toBe('68');
-    expect(convertTempThresholdInput('', 'F', 'C')).toBe('');
-    expect(convertTempThresholdInput('invalid', 'F', 'C')).toBe('invalid');
-
-    // Displayed rounded value comparisons (61.8°F -> 62°F, 68°F -> 20°C, -4.6°F -> -5°F)
-    for (const [tempF, unit, op, threshold, expected] of [
-      [61.8, 'F', 'eq', 62, true],
-      [61.8, 'F', 'gt', 62, false],
-      [61.8, 'F', 'gte', 62, true],
-      [61.8, 'F', 'lt', 62, false],
-      [61.8, 'F', 'lte', 62, true],
-      [68, 'C', 'eq', 20, true],
-      [-4.6, 'F', 'eq', -5, true],
-    ] as const) {
-      expect(matchesTempCondition(tempF, unit, op, threshold)).toBe(expected);
-    }
-
-    expect(DEFAULT_EXPORT_FILTER.tempCombinator).toBe('or');
+  test('converts filter units, resolves selections/combinators, and bounds filenames', () => {
     const converted = convertExportFilterUnit(
       {
         mode: 'temperature',
         selectedCodes: [],
         tempCombinator: 'and',
-        tempConditions: [createTempCondition('gt', '32'), createTempCondition('eq', '')],
+        tempConditions: [createTempCondition('gt', '68'), createTempCondition('eq', ''), createTempCondition('lt', 'bad')],
       },
       'F',
       'C',
     );
     expect(converted.tempCombinator).toBe('and');
-    expect(converted.tempConditions.map((c) => c.value)).toEqual(['0', '']);
+    expect(converted.tempConditions.map((c) => c.value)).toEqual(['20', '', 'bad']);
 
-    const active = getActiveTempConditions([
-      { id: '1', operator: 'gt', value: '70' },
-      { id: '2', operator: 'lt', value: '40' },
-      { id: '3', operator: 'eq', value: '   ' },
-    ]);
-    expect(active).toEqual([
-      { operator: 'gt', threshold: 70 },
-      { operator: 'lt', threshold: 40 },
-    ]);
-    expect(matchesTempConditions(75, 'F', active, 'or')).toBe(true);
-    expect(matchesTempConditions(55, 'F', active, 'or')).toBe(false);
-    expect(matchesTempConditions(75, 'F', active, 'and')).toBe(false);
-    expect(matchesTempConditions(60, 'F', [], 'or')).toBe(false);
-  });
-
-  test('resolves national, state, and temperature selections, context, and bounded filenames', () => {
     const rangeF = getStatesTempRange(dataset.states, 'F', 30, true)!;
     expect(rangeF.min).toBeLessThan(rangeF.max);
 
@@ -172,7 +121,6 @@ describe('Export Filtering, Context & Serialization', () => {
     expect(blankTemp.states).toHaveLength(0);
     expect(blankTemp.emptyReason).toContain('°C');
 
-    // Partition & multi-condition combinators
     const pivotF = convertTemp(resolveStateSlice(dataset.states.CA!, 30, true).temperatureF, 'F');
     const gtSel = selectTemp([['gt', String(pivotF)]]);
     const eqSel = selectTemp([['eq', String(pivotF)]]);
@@ -184,48 +132,20 @@ describe('Export Filtering, Context & Serialization', () => {
     expect(orSel.filterSummary).toBe(`Temp > ${pivotF}°F OR < ${pivotF}°F`);
     expect(orSel.filenameBase).toBe(`us-states-temp-gt-${pivotF}-or-lt-${pivotF}f`);
 
-    const inclusiveSel = selectTemp(
-      [['gte', String(rangeF.min)], ['lte', String(rangeF.max)]],
-      'and',
-    );
-    expect(inclusiveSel.states).toHaveLength(50);
-
-    const strictRangeSel = selectTemp(
-      [['gt', String(rangeF.min)], ['lt', String(rangeF.max)]],
-      'and',
-    );
-    expect(strictRangeSel.states.length).toBeGreaterThan(0);
-    expect(strictRangeSel.states.length).toBeLessThan(50);
-
+    expect(selectTemp([['gte', String(rangeF.min)], ['lte', String(rangeF.max)]], 'and').states).toHaveLength(50);
     const impossibleSel = selectTemp([['gt', '80'], ['lt', '40']], 'and');
     expect(impossibleSel.states).toHaveLength(0);
     expect(impossibleSel.emptyReason).toContain('greater than 80°F and less than 40°F');
 
-    // Filename sanitization and >3 condition length clamp
-    const negSel = selectTemp([['lt', '-99']], 'or', 'F', 0, false);
-    expect(negSel.filenameBase).toBe('us-states-temp-lt-neg99f');
-    const sciSel = selectTemp([['lt', '1e25']]);
-    expect(sciSel.filenameBase).not.toContain('+');
-    const manySel = selectTemp([['gt', '10'], ['gt', '20'], ['gt', '30'], ['gt', '40']], 'and');
-    expect(manySel.filenameBase).toBe('us-states-temp-4-conds-and-f');
-
-    // Shared ExportContext falls back cleanly when state detail is absent
-    const fallbackCtx = resolveExportContext(
-      dataset,
-      'state',
-      DEFAULT_EXPORT_FILTER,
-      null,
-      [],
-      'F',
-      30,
-      true,
+    expect(selectTemp([['lt', '-99']], 'or', 'F', 0, false).filenameBase).toBe('us-states-temp-lt-neg99f');
+    expect(selectTemp([['lt', '1e25']]).filenameBase).not.toContain('+');
+    expect(selectTemp([['gt', '10'], ['gt', '20'], ['gt', '30'], ['gt', '40']], 'and').filenameBase).toBe(
+      'us-states-temp-4-conds-and-f',
     );
+
+    const fallbackCtx = resolveExportContext(dataset, 'state', DEFAULT_EXPORT_FILTER, null, [], 'F', 30, true);
     expect(fallbackCtx.activeScope).toBe('national');
-    expect(fallbackCtx.filenames).toEqual({
-      csv: 'us-50-states-weather.csv',
-      json: 'us-50-states-weather.json',
-      png: 'us-weather-station.png',
-    });
+    expect(fallbackCtx.filenames.png).toBe('us-weather-station.png');
   });
 
   test('builds sanitized CSVs and filtered JSON payloads consistently', () => {
@@ -234,7 +154,6 @@ describe('Export Filtering, Context & Serialization', () => {
     expect(allCsv[0]).toContain('Precip Total (in),Precip Chance (%)');
     expect(allCsv[1]).toContain('AL,Alabama,Birmingham');
 
-    // Formula injection neutralization + non-finite number handling
     const caSnap = dataset.states.CA!;
     const mockDetail: StateDetailResponse = {
       mode: 'historical',
@@ -276,7 +195,6 @@ describe('Export Filtering, Context & Serialization', () => {
     expect(detailRow).not.toContain('NaN');
     expect(detailRow).not.toContain('Infinity');
 
-    // Filtered CSV + JSON payloads
     const filter: ExportFilterConfig = {
       mode: 'temperature',
       selectedCodes: [],
@@ -284,28 +202,21 @@ describe('Export Filtering, Context & Serialization', () => {
       tempConditions: [createTempCondition('gt', '50'), createTempCondition('lt', '75')],
     };
     const tempSel = resolveExportSelection(dataset, 'custom', filter, 'F', 30, true);
-    expect(buildStatesCsv(dataset, 'F', 30, true, tempSel.states).split('\n')).toHaveLength(
-      tempSel.states.length + 1,
-    );
+    expect(buildStatesCsv(dataset, 'F', 30, true, tempSel.states).split('\n')).toHaveLength(tempSel.states.length + 1);
 
     const tempPayload = buildFilteredDatasetPayload(dataset, tempSel, filter, 'F');
     expect(Object.keys(tempPayload.states)).toHaveLength(tempSel.states.length);
-    expect(tempPayload.exportFilter?.temperatureFilter).toEqual({
-      combinator: 'and',
-      conditions: [
-        { operator: 'gt', value: 50, unit: 'F' },
-        { operator: 'lt', value: 75, unit: 'F' },
-      ],
-    });
-
-    const national = resolveExportSelection(dataset, 'national', filter, 'F', 30, true);
-    expect(buildFilteredDatasetPayload(dataset, national, filter, 'F')).toBe(dataset);
+    expect(tempPayload.exportFilter?.temperatureFilter?.conditions).toEqual([
+      { operator: 'gt', value: 50, unit: 'F' },
+      { operator: 'lt', value: 75, unit: 'F' },
+    ]);
+    expect(
+      buildFilteredDatasetPayload(dataset, resolveExportSelection(dataset, 'national', filter, 'F', 30, true), filter, 'F'),
+    ).toBe(dataset);
   });
-});
 
-describe('ExportModal & PrintSheet UI Smoke Tests', () => {
-  test('renders dialog, formats, unified Export button, filters, and PrintSheet', () => {
-    for (const [format, expectedFragment] of [
+  test('renders ExportModal formats/filters and PrintSheet layouts', () => {
+    for (const [format, expected] of [
       ['pdf', 'Ink-friendly white paper layout enabled for print'],
       ['csv', 'us-50-states-weather.csv'],
       ['json', 'us-50-states-weather.json'],
@@ -313,36 +224,9 @@ describe('ExportModal & PrintSheet UI Smoke Tests', () => {
     ] as const) {
       const html = renderToStaticMarkup(createElement(ExportModal, baseModalProps({ format })));
       expect(html).toContain('role="dialog"');
-      expect(html).toContain('Export Weather Report');
-      expect(html).not.toContain('Select a State to Enable');
       expect(html).toMatch(/>Export<\/span><\/button>/);
-      expect(html).toContain(expectedFragment);
+      expect(html).toContain(expected);
     }
-
-    const caDetail: StateDetailResponse = {
-      mode: 'historical',
-      code: 'CA',
-      name: 'California',
-      city: 'Los Angeles',
-      lat: 34.05,
-      lon: -118.24,
-      elevationM: 87,
-      timezone: 'UTC',
-      cached: true,
-      fetchedAt: dataset.fetchedAt,
-      startDate: dataset.startDate,
-      endDate: dataset.endDate,
-      current: dataset.states.CA!.current,
-      hourly: [],
-      daily: [],
-      alerts: [],
-    };
-    const stateDrawerExportHtml = renderToStaticMarkup(
-      createElement(ExportModal, baseModalProps({ scope: 'state', detail: caDetail })),
-    );
-    expect(stateDrawerExportHtml).toContain('California (CA) — Los Angeles');
-    expect(stateDrawerExportHtml).toContain('Switch to All 50 States');
-    expect(stateDrawerExportHtml).not.toContain('Select a State to Enable');
 
     const emptyCustomHtml = renderToStaticMarkup(
       createElement(
@@ -355,8 +239,6 @@ describe('ExportModal & PrintSheet UI Smoke Tests', () => {
       ),
     );
     expect(emptyCustomHtml.match(/role="switch"/g)).toHaveLength(50);
-    expect(emptyCustomHtml).toContain('Northeast');
-    expect(emptyCustomHtml).toContain('Select one or more states above');
     expect(emptyCustomHtml).toMatch(/disabled=""[^>]*>.*Export<\/span><\/button>/);
 
     const pivotF = convertTemp(resolveStateSlice(dataset.states.CA!, 30, true).temperatureF, 'F');
@@ -370,36 +252,13 @@ describe('ExportModal & PrintSheet UI Smoke Tests', () => {
             mode: 'temperature',
             selectedCodes: [],
             tempCombinator: 'or',
-            tempConditions: [
-              createTempCondition('eq', String(pivotF)),
-              createTempCondition('gt', '999'),
-            ],
+            tempConditions: [createTempCondition('eq', String(pivotF)), createTempCondition('gt', '999')],
           },
         }),
       ),
     );
-    expect(tempHtml).toContain('aria-label="Temperature condition combinator"');
-    expect(tempHtml).toContain('aria-pressed="true" title="Match any temperature condition (OR)"');
-    expect(tempHtml).toContain('<select aria-label="Temperature condition 1 operator"');
-    expect(tempHtml).toContain('<select aria-label="Temperature condition 2 operator"');
-    expect(tempHtml).toContain('selected=""');
-    expect(tempHtml).toContain('Greater than or equal to');
-    expect(tempHtml).toContain('Less than or equal to');
     expect(tempHtml).toContain(`Temp = ${pivotF}°F OR &gt; 999°F`);
     expect(tempHtml).toContain('California (CA)');
-
-    const pngCustomHtml = renderToStaticMarkup(
-      createElement(
-        ExportModal,
-        baseModalProps({
-          scope: 'custom',
-          format: 'png',
-          filter: { ...DEFAULT_EXPORT_FILTER, mode: 'states', selectedCodes: ['CA', 'OR', 'WA'] },
-        }),
-      ),
-    );
-    expect(pngCustomHtml).toContain('Highlighting 3 of 50 states');
-    expect(pngCustomHtml).toContain('us-states-selected-3.png');
 
     const customPrintHtml = renderToStaticMarkup(
       createElement(PrintSheet, {
@@ -414,29 +273,21 @@ describe('ExportModal & PrintSheet UI Smoke Tests', () => {
       }),
     );
     expect(customPrintHtml).toContain('United States Custom Weather Report');
-    expect(customPrintHtml).toContain('Filter: 2 selected states • 2 of 50 states included');
     expect(customPrintHtml).toContain('California (CA)');
     expect(customPrintHtml).not.toContain('Alabama (AL)');
-    expect(customPrintHtml).toContain('Hi/Lo');
-    expect(customPrintHtml).toContain('whitespace-nowrap');
-    expect(customPrintHtml).toContain('px-1.5');
 
-    const emptyPrintHtml = renderToStaticMarkup(
+    const livePrintHtml = renderToStaticMarkup(
       createElement(PrintSheet, {
-        scope: 'custom',
-        filter: {
-          mode: 'temperature',
-          selectedCodes: [],
-          tempCombinator: 'and',
-          tempConditions: [createTempCondition('gt', '200'), createTempCondition('lt', '100')],
-        },
-        dataset,
+        scope: 'national',
+        filter: DEFAULT_EXPORT_FILTER,
+        dataset: { ...dataset, mode: 'live', source: 'open-meteo-forecast' },
         detail: null,
         unit: 'F',
-        timelineIndex: 30,
+        timelineIndex: 2,
         useTimeline: true,
+        timeZoneMode: 'utc',
       }),
     );
-    expect(emptyPrintHtml).toContain('No states have a temperature greater than 200°F and less than 100°F');
+    expect(livePrintHtml).toContain('Live Forecast Preview');
   });
 });

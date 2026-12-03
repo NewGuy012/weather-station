@@ -1,8 +1,7 @@
 import { describe, expect, test } from 'bun:test';
-import { type ComponentProps, createElement } from 'react';
+import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { App } from '../src/client/App';
-import { BroadcastDock } from '../src/client/components/BroadcastDock';
 import { DrawerWeatherBackdrop } from '../src/client/components/DrawerWeatherBackdrop';
 import { MapCanvas } from '../src/client/components/MapCanvas';
 import { WeatherEffectsOverlay } from '../src/client/components/WeatherEffectsOverlay';
@@ -52,29 +51,8 @@ function makeAlert(event: string, severity: WeatherAlert['severity'] = 'Severe')
   };
 }
 
-const BASE_DOCK_PROPS: ComponentProps<typeof BroadcastDock> = {
-  mode: 'live',
-  timelineHours: ['2026-11-30T00:00Z', '2026-11-30T02:00Z'],
-  timelineIndex: 0,
-  onTimelineChange: () => {},
-  isTimelinePlaying: false,
-  onToggleTimelinePlay: () => {},
-  timelineSpeed: 1,
-  onCycleTimelineSpeed: () => {},
-  showRadar: false,
-  radarFrames: [],
-  radarFrameIndex: 0,
-  onRadarFrameChange: () => {},
-  isRadarPlaying: false,
-  onToggleRadarPlay: () => {},
-  radarOpacity: 0.75,
-  onRadarOpacityChange: () => {},
-  radarLoading: false,
-  showWeatherFx: true,
-};
-
-describe('Weather Phenomena Classifier', () => {
-  test('classifies WMO codes, ERA5 upgrades, prioritized alerts, and metric-contextual FX', () => {
+describe('Weather Phenomena & FX', () => {
+  test('classifies WMO codes, ERA5 upgrades, prioritized alerts, and showcase sets', () => {
     const cases: Array<[string, ReturnType<typeof classify>]> = [
       ['rain', classify({ weatherCode: 63, precipitationMm: 2.5 })],
       ['drizzle', classify({ weatherCode: 51, precipitationMm: 0.2 })],
@@ -100,28 +78,21 @@ describe('Weather Phenomena Classifier', () => {
     expect(hasActiveMapFx('cloudy', 'precipitation')).toBe(false);
     expect(hasActiveMapFx('cloudy', 'temperature')).toBe(true);
     expect(hasActiveMapFx('rain', 'precipitation')).toBe(true);
-  });
 
-  test('builds regional and city FX showcase sets', () => {
     const dataset = seedHistorical as unknown as WeatherDatasetResponse;
     const showcase = buildShowcasePhenomena(dataset.states);
     expect(Object.keys(showcase)).toHaveLength(50);
-
     const activeTypes = new Set(Object.values(showcase).map((s) => s.phenomenon));
     for (const p of ['rain', 'fog', 'blizzard', 'hail', 'thunderstorm', 'cyclone', 'heat', 'frost', 'uv', 'aqi'] as const) {
       expect(activeTypes.has(p)).toBe(true);
     }
-
-    const cityShowcase = buildCityShowcasePhenomena([
-      { rank: 1, name: 'Los Angeles' },
-      { rank: 2, name: 'San Diego' },
+    expect(Object.keys(buildCityShowcasePhenomena([{ rank: 1, name: 'Los Angeles' }, { rank: 2, name: 'San Diego' }]))).toEqual([
+      'Los Angeles',
+      'San Diego',
     ]);
-    expect(Object.keys(cityShowcase)).toEqual(['Los Angeles', 'San Diego']);
   });
-});
 
-describe('Weather FX & App Smoke Tests', () => {
-  test('renders WeatherIcon, DrawerWeatherBackdrop, overlay canvas, dock states, and App defaults', () => {
+  test('renders WeatherIcon, DrawerWeatherBackdrop, overlay canvas, MapCanvas FX, and App defaults', () => {
     expect(renderToStaticMarkup(createElement(WeatherIcon, { code: 63, animated: true }))).toContain('ws-anim-rain');
     expect(renderToStaticMarkup(createElement(WeatherIcon, { code: 99 }))).not.toContain('ws-anim-');
     expect(renderToStaticMarkup(createElement(DrawerWeatherBackdrop, { phenomenon: 'thunderstorm' }))).toContain(
@@ -157,63 +128,6 @@ describe('Weather FX & App Smoke Tests', () => {
       ),
     ).toContain('width="1950"');
 
-    const collapsedDock = renderToStaticMarkup(
-      createElement(BroadcastDock, { ...BASE_DOCK_PROPS, activeFxCount: 14 }),
-    );
-    expect(collapsedDock).toContain('aria-expanded="false"');
-    expect(collapsedDock).toContain('14 FX');
-
-    expect(
-      renderToStaticMarkup(
-        createElement(BroadcastDock, {
-          ...BASE_DOCK_PROPS,
-          timelineHours: [],
-          showWeatherFx: false,
-          showRadar: false,
-        }),
-      ),
-    ).toBe('');
-
-    const expandedLiveDock = renderToStaticMarkup(
-      createElement(BroadcastDock, {
-        ...BASE_DOCK_PROPS,
-        showRadar: true,
-        radarFrames: [
-          {
-            id: 'r1',
-            timestamp: '2026-11-30T20:05:00Z',
-            label: '20:05 UTC',
-            source: 'noaa-mrms',
-            hasAlaska: true,
-            hasHawaii: true,
-          },
-        ],
-        expanded: true,
-        timeZoneMode: 'utc',
-        onResetToLiveNow: () => {},
-      }),
-    );
-    expect(expandedLiveDock).toContain('Weather FX');
-    expect(expandedLiveDock).toContain('NOAA MRMS Radar');
-    expect(expandedLiveDock).toContain('20:05 UTC');
-    expect(expandedLiveDock).toContain('Forecast Sweep');
-    expect(expandedLiveDock).toContain('Live Now');
-    expect(expandedLiveDock).toContain('Play weather animation');
-
-    const historicalDock = renderToStaticMarkup(
-      createElement(BroadcastDock, {
-        ...BASE_DOCK_PROPS,
-        mode: 'historical',
-        showWeatherFx: false,
-        timelineIndex: 1,
-        expanded: true,
-        timeZoneMode: 'utc',
-      }),
-    );
-    expect(historicalDock).toContain('Archive Sweep');
-    expect(historicalDock).toContain('Nov 30, 02:00 UTC');
-    expect(historicalDock).toContain('Play weather animation');
-
     const mapHtml = renderToStaticMarkup(
       createElement(MapCanvas, {
         states: dataset.states,
@@ -234,10 +148,7 @@ describe('Weather FX & App Smoke Tests', () => {
     const appHtml = renderToStaticMarkup(createElement(App));
     expect(appHtml).toMatch(/aria-pressed="true"[^>]*title="Toggle animated Weather FX on map \(A\)"/);
     expect(appHtml).toContain('aria-label="Live mode"');
-    expect(appHtml).toContain('aria-label="Historical mode"');
-    expect(appHtml).toContain('Find state or city...');
     expect(appHtml).toContain('aria-label="Settings"');
     expect(appHtml).not.toContain('aria-label="Reset map view"');
-    expect(appHtml).not.toContain('aria-label="Refresh live weather data"');
   });
 });

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { handleApiRequest } from '../src/server/api';
+import { ASSET_SECURITY_HEADERS, handleApiRequest } from '../src/server/api';
 import seedHistorical from '../src/server/data/seedHistorical.json';
 import { setRetryBaseDelayMs } from '../src/server/providers/http';
 import type {
@@ -58,6 +58,8 @@ describe('API Router & Security', () => {
     expect(healthRes?.headers.get('Referrer-Policy')).toBe('strict-origin-when-cross-origin');
     expect(healthRes?.headers.get('Cross-Origin-Resource-Policy')).toBe('same-origin');
     expect(healthRes?.headers.get('Content-Security-Policy')).toBe("default-src 'none'; frame-ancestors 'none'");
+    expect(ASSET_SECURITY_HEADERS['Content-Security-Policy']).toContain("img-src 'self' blob:;");
+    expect(ASSET_SECURITY_HEADERS['Content-Security-Policy']).not.toContain('data:');
     expect(healthRes?.headers.get('Cache-Control')).toBe('no-store');
     expect(healthRes?.headers.get('Strict-Transport-Security')).toBeNull();
     const healthBody = (await healthRes?.json()) as Record<string, unknown>;
