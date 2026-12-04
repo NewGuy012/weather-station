@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { type ComponentProps, createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import {
+  App,
   MAX_STALE_AUTO_RETRIES,
   STALE_RETRY_DELAYS_MS,
   fetchCachedApiJson,
@@ -11,6 +12,7 @@ import {
 } from '../src/client/App';
 import { AlertsFeedPopover } from '../src/client/components/AlertsFeedPopover';
 import { BroadcastDock } from '../src/client/components/BroadcastDock';
+import { CircularProgress } from '../src/client/components/CircularProgress';
 import { ExtremesBar } from '../src/client/components/ExtremesBar';
 import { HourlyChart } from '../src/client/components/HourlyChart';
 import { MapCanvas } from '../src/client/components/MapCanvas';
@@ -539,7 +541,24 @@ describe('Viewport, Geometry, URL State & Client Helpers', () => {
 });
 
 describe('Client UI Smoke Tests', () => {
-  test('renders TopBar, SettingsMenu, ExtremesBar, MetricToolbar, AlertsFeedPopover, and BroadcastDock', () => {
+  test('renders TopBar, SettingsMenu, ExtremesBar, MetricToolbar, AlertsFeedPopover, BroadcastDock, and initial loading state', () => {
+    const progressHtml = renderToStaticMarkup(
+      createElement(CircularProgress, { size: 48, label: 'Loading weather' }),
+    );
+    expect(progressHtml).toContain('role="progressbar"');
+    expect(progressHtml).toContain('aria-label="Loading weather"');
+    expect(progressHtml).not.toContain('aria-valuenow');
+    expect(progressHtml).toContain('width="48"');
+    expect(progressHtml).toContain('ws-anim-spinner-rotate');
+    expect(progressHtml).toContain('ws-anim-spinner-arc');
+
+    const initialAppHtml = renderToStaticMarkup(createElement(App));
+    expect(initialAppHtml).toContain('role="status"');
+    expect(initialAppHtml).toContain('role="progressbar"');
+    expect(initialAppHtml).toContain('aria-label="Loading live 50-state weather..."');
+    expect(initialAppHtml).toContain('Loading 50-state weather map...');
+    expect(initialAppHtml).toContain('ws-anim-spinner-arc');
+
     const liveIso = '2026-11-30T20:06:25.123Z';
     const topBarHtml = renderToStaticMarkup(
       createElement(TopBar, {

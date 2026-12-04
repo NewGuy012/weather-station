@@ -34,6 +34,7 @@ import { COLORMAP_BY_ID, getNextColormapId } from './utils/scales';
 import { findNearestTimelineIndex } from './utils/time';
 import { type ParsedUrlState, parseUrlState, serializeUrlState } from './utils/urlState';
 import { BroadcastDock } from './components/BroadcastDock';
+import { CircularProgress } from './components/CircularProgress';
 import { DopplerRadarOverlay } from './components/DopplerRadarOverlay';
 import { ExportModal } from './components/ExportModal';
 import { ExtremesBar } from './components/ExtremesBar';
@@ -1091,8 +1092,21 @@ export function App() {
             }
           />
         ) : isLoading ? (
-          <div className="flex h-full items-center justify-center text-sm text-slate-400">
-            Loading 50-state weather map...
+          <div
+            role="status"
+            className="flex h-full flex-col items-center justify-center gap-3.5 px-4 text-center"
+          >
+            <CircularProgress label={sourceLabel} />
+            <div className="flex flex-col items-center gap-1">
+              <span className="text-sm font-medium text-slate-600 dark:text-slate-300">
+                Loading 50-state weather map...
+              </span>
+              <span className="text-xs text-slate-400 dark:text-slate-500">
+                {mode === 'live'
+                  ? 'Fetching live weather data & NWS alerts'
+                  : 'Fetching historical archive data'}
+              </span>
+            </div>
           </div>
         ) : (
           <div className="flex h-full flex-col items-center justify-center gap-3 text-sm text-slate-500 dark:text-slate-400">

@@ -253,8 +253,42 @@ body,
   animation: ws-glint-pulse 1.8s ease-in-out infinite;
 }
 
+@keyframes ws-spinner-rotate {
+  from {
+    transform: rotate(-90deg);
+  }
+  to {
+    transform: rotate(270deg);
+  }
+}
+
+@keyframes ws-spinner-arc {
+  0% {
+    stroke-dasharray: 8 111.38;
+    stroke-dashoffset: 0;
+  }
+  50% {
+    stroke-dasharray: 84 35.38;
+    stroke-dashoffset: -30;
+  }
+  100% {
+    stroke-dasharray: 8 111.38;
+    stroke-dashoffset: -119.38;
+  }
+}
+
 .ws-anim-heat {
   animation: ws-heat-wave 1.9s ease-in-out infinite;
+}
+
+.ws-anim-spinner-rotate {
+  transform: rotate(-90deg);
+  transform-origin: center;
+  animation: ws-spinner-rotate 2s linear infinite;
+}
+
+.ws-anim-spinner-arc {
+  animation: ws-spinner-arc 1.5s ease-in-out infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
