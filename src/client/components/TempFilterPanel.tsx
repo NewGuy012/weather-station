@@ -45,6 +45,9 @@ interface TempFilterPanelProps {
   forecastDetails?: ResolvedForecastExportDetails | null;
   timeZoneMode?: TimeZoneMode;
   referenceNow?: Date;
+  lockedForecast?: boolean;
+  onQuickDayChange?: (offset: ForecastDayOffset) => void;
+  summaryBadge?: string | null;
   onUpdateFilter: (next: ExportFilterConfig) => void;
   onEditForecastSearch?: () => void;
   onClear?: () => void;
@@ -61,11 +64,14 @@ export function TempFilterPanel({
   forecastDetails,
   timeZoneMode = 'local',
   referenceNow,
+  lockedForecast = false,
+  onQuickDayChange,
+  summaryBadge,
   onUpdateFilter,
   onEditForecastSearch,
   onClear,
 }: TempFilterPanelProps) {
-  const isForecast = filter.tempSource === 'forecast' && Boolean(forecast);
+  const isForecast = lockedForecast || (filter.tempSource === 'forecast' && Boolean(forecast));
   const defaultDayOffset: ForecastDayOffset = filter.forecastPreviewOffset ?? 3;
   const forecastSlots = useMemo(
     () => (forecast ? resolveForecastDaySlots(forecast, referenceNow ?? new Date(), timeZoneMode) : []),
@@ -115,8 +121,11 @@ export function TempFilterPanel({
   const addCondition = () => {
     const next = createTempCondition('gt', '');
     if (isForecast) {
-      next.dayOffset = previewSlot?.offset ?? defaultDayOffset;
-      next.tempMetric = 'max';
+      const last = filter.tempConditions[filter.tempConditions.length - 1];
+      next.dayOffset = lockedForecast
+        ? (last?.dayOffset ?? defaultDayOffset)
+        : (previewSlot?.offset ?? defaultDayOffset);
+      next.tempMetric = lockedForecast ? (last?.tempMetric ?? 'max') : 'max';
     }
     onUpdateFilter({
       ...filter,
@@ -130,14 +139,18 @@ export function TempFilterPanel({
       return;
     }
     const first = filter.tempConditions[0];
+    const multi = filter.tempConditions.length > 1;
     const fallback = createTempCondition('gt', '');
     const base: TempCondition = first
       ? {
           id: first.id,
-          operator: filter.tempConditions.length > 1 ? 'gt' : first.operator,
+          operator: multi ? 'gt' : first.operator,
           value: '',
           ...(isForecast
-            ? { dayOffset: first.dayOffset ?? defaultDayOffset, tempMetric: first.tempMetric ?? 'max' }
+            ? {
+                dayOffset: lockedForecast && multi ? 3 : (first.dayOffset ?? defaultDayOffset),
+                tempMetric: lockedForecast && multi ? 'max' : (first.tempMetric ?? 'max'),
+              }
             : {}),
         }
       : isForecast
@@ -152,9 +165,19 @@ export function TempFilterPanel({
   const selectCls =
     'h-8 cursor-pointer appearance-none rounded-lg border border-slate-200 bg-slate-50/90 pr-7 pl-2.5 text-xs font-medium text-slate-800 transition hover:border-slate-300 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-100 dark:hover:border-slate-600 dark:[color-scheme:dark]';
   const optionCls = 'bg-white text-slate-900 dark:bg-slate-900 dark:text-slate-100';
-  const showSourceToggle = Boolean(forecast) || forecastLoading || filter.tempSource === 'forecast';
+  const showSourceToggle =
+    !lockedForecast && (Boolean(forecast) || forecastLoading || filter.tempSource === 'forecast');
+  const sharedOffset =
+    onQuickDayChange &&
+    filter.tempConditions.every((c) => c.dayOffset === filter.tempConditions[0]?.dayOffset)
+      ? (filter.tempConditions[0]?.dayOffset ?? null)
+      : null;
   const showClear =
     Boolean(onClear) || filter.tempConditions.length > 1 || filter.tempConditions.some((c) => c.value !== '');
+  const combinatorAriaLabel = lockedForecast
+    ? 'Forecast condition combinator'
+    : 'Temperature condition combinator';
+  const rowAriaPrefix = lockedForecast ? 'Condition' : 'Temperature condition';
 
   return (
     <div className="space-y-2">
@@ -197,7 +220,7 @@ export function TempFilterPanel({
             <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">Match</span>
             <div
               role="group"
-              aria-label="Temperature condition combinator"
+              aria-label={combinatorAriaLabel}
               className="flex items-center rounded-xl bg-slate-200/70 p-0.5 text-[11px] font-semibold dark:bg-slate-800"
             >
               {TEMP_COMBINATORS.map((comb) => {
@@ -220,14 +243,44 @@ export function TempFilterPanel({
                 );
               })}
             </div>
-            <span className="text-[11px] text-slate-500 dark:text-slate-400">
-              {filter.tempCombinator === 'or' ? 'any condition' : 'all conditions'}
-            </span>
+            {!lockedForecast && (
+              <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                {filter.tempCombinator === 'or' ? 'any condition' : 'all conditions'}
+              </span>
+            )}
           </div>
+
+          {onQuickDayChange && (
+            <div className="flex items-center gap-1.5">
+              <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">Day</span>
+              <div
+                role="group"
+                aria-label="Quick forecast day selector"
+                className="flex items-center rounded-xl bg-slate-200/70 p-0.5 text-[11px] font-medium dark:bg-slate-800"
+              >
+                {FORECAST_DAY_OFFSETS.map((offset) => {
+                  const active = sharedOffset === offset;
+                  const slot = forecastSlots.find((s) => s.offset === offset);
+                  return (
+                    <button
+                      key={offset}
+                      type="button"
+                      onClick={() => onQuickDayChange(offset)}
+                      aria-pressed={active}
+                      title={slot?.label ?? (offset === 0 ? 'Today' : `+${offset} Days`)}
+                      className={filterPillClass(active, 'px-2 py-0.5')}
+                    >
+                      {offset === 0 ? 'Today' : `+${offset}d`}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2 text-[11px]">
-          {isForecast && referencedSlots.length > 1 && (
+          {!lockedForecast && isForecast && referencedSlots.length > 1 && (
             <div className="flex items-center gap-1">
               <span className="text-slate-400">Day:</span>
               <div className="flex items-center rounded-lg bg-slate-200/70 p-0.5 font-medium dark:bg-slate-800">
@@ -283,7 +336,7 @@ export function TempFilterPanel({
             <div className="flex w-11 shrink-0 items-center">
               {idx === 0 ? (
                 <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                  {isForecast ? 'When' : 'Temp'}
+                  {lockedForecast ? 'Where' : isForecast ? 'When' : 'Temp'}
                 </span>
               ) : (
                 <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold tracking-wide text-slate-600 uppercase dark:bg-slate-800 dark:text-sky-400">
@@ -302,12 +355,19 @@ export function TempFilterPanel({
                         dayOffset: Number(e.target.value) as ForecastDayOffset,
                       })
                     }
-                    aria-label={`Temperature condition ${idx + 1} forecast day`}
-                    className={`${selectCls} w-36`}
+                    aria-label={`${rowAriaPrefix} ${idx + 1} forecast day`}
+                    className={`${selectCls} ${lockedForecast ? 'w-44 sm:w-48' : 'w-36'}`}
                   >
                     {FORECAST_DAY_OFFSETS.map((offset) => {
                       const slot = forecastSlots.find((s) => s.offset === offset);
-                      const fallback = offset === 0 ? 'Today' : `+${offset}d`;
+                      const fallback =
+                        offset === 0
+                          ? 'Today'
+                          : lockedForecast && offset === 1
+                            ? 'Tomorrow (+1d)'
+                            : lockedForecast
+                              ? `+${offset} Days`
+                              : `+${offset}d`;
                       return (
                         <option key={offset} value={offset} className={optionCls}>
                           {slot ? slot.label : fallback}
@@ -329,12 +389,14 @@ export function TempFilterPanel({
                         tempMetric: e.target.value as ForecastTempMetric,
                       })
                     }
-                    aria-label={`Temperature condition ${idx + 1} metric`}
-                    className={`${selectCls} w-20`}
+                    aria-label={`${rowAriaPrefix} ${idx + 1} ${lockedForecast ? 'temperature metric' : 'metric'}`}
+                    className={`${selectCls} ${lockedForecast ? 'w-32' : 'w-20'}`}
                   >
                     {FORECAST_TEMP_METRICS.map((metric) => (
                       <option key={metric} value={metric} className={optionCls}>
-                        {FORECAST_METRIC_META[metric].shortLabel}
+                        {lockedForecast
+                          ? FORECAST_METRIC_META[metric].label
+                          : FORECAST_METRIC_META[metric].shortLabel}
                       </option>
                     ))}
                   </select>
@@ -352,8 +414,8 @@ export function TempFilterPanel({
                 onChange={(e) =>
                   updateCondition(cond.id, { operator: e.target.value as TempConditionOperator })
                 }
-                aria-label={`Temperature condition ${idx + 1} operator`}
-                className={`${selectCls} w-full pr-8 ${isForecast ? 'sm:w-44' : 'sm:w-56'}`}
+                aria-label={`${rowAriaPrefix} ${idx + 1} operator`}
+                className={`${selectCls} w-full pr-8 ${lockedForecast ? 'sm:w-52' : isForecast ? 'sm:w-44' : 'sm:w-56'}`}
               >
                 {TEMP_OPERATORS.map((op) => {
                   const meta = TEMP_OPERATOR_META[op];
@@ -377,8 +439,16 @@ export function TempFilterPanel({
                 inputMode="numeric"
                 value={cond.value}
                 onChange={(e) => updateCondition(cond.id, { value: e.target.value })}
-                placeholder={unit === 'C' ? 'e.g. 20' : 'e.g. 65'}
-                aria-label={`Temperature condition ${idx + 1} threshold in degrees ${unit}`}
+                placeholder={
+                  lockedForecast
+                    ? unit === 'C'
+                      ? 'e.g. 29'
+                      : 'e.g. 85'
+                    : unit === 'C'
+                      ? 'e.g. 20'
+                      : 'e.g. 65'
+                }
+                aria-label={`${rowAriaPrefix} ${idx + 1} ${lockedForecast ? 'temperature ' : ''}threshold in degrees ${unit}`}
                 className="h-8 w-28 [appearance:textfield] rounded-lg border border-slate-200 bg-white pr-8 pl-2.5 text-xs font-semibold text-slate-900 tabular-nums placeholder:font-normal placeholder:text-slate-400 hover:border-slate-300 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white dark:hover:border-slate-600 [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
               />
               <span className="pointer-events-none absolute right-2.5 text-xs font-semibold text-slate-400">
@@ -395,7 +465,7 @@ export function TempFilterPanel({
                     tempConditions: filter.tempConditions.filter((c) => c.id !== cond.id),
                   })
                 }
-                aria-label={`Remove temperature condition ${idx + 1}`}
+                aria-label={`Remove ${lockedForecast ? 'forecast' : 'temperature'} condition ${idx + 1}`}
                 title="Remove condition"
                 className="ml-auto cursor-pointer rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-200/70 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
               >
@@ -409,14 +479,22 @@ export function TempFilterPanel({
       <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 tabular-nums dark:text-slate-400">
         <span>
           {isForecast
-            ? forecastRange
-              ? `${activeForecastSlot?.label ?? 'Forecast'} ${FORECAST_METRIC_META[rangeMetric].shortLabel} range: ${forecastRange.min}°${unit} – ${forecastRange.max}°${unit} (compared against rounded forecast °${unit})`
-              : 'Enter a forecast temperature threshold to filter states.'
+            ? forecastRange && activeForecastSlot
+              ? lockedForecast
+                ? `${activeForecastSlot.dateLabel} (${activeForecastSlot.shortLabel}) ${FORECAST_METRIC_META[rangeMetric].label} range: ${forecastRange.min}°${unit} – ${forecastRange.max}°${unit}`
+                : `${activeForecastSlot.label} ${FORECAST_METRIC_META[rangeMetric].shortLabel} range: ${forecastRange.min}°${unit} – ${forecastRange.max}°${unit} (compared against rounded forecast °${unit})`
+              : forecastLoading
+                ? 'Fetching 50-state local-day forecast...'
+                : 'Enter a forecast temperature threshold to filter states.'
             : tempRange
               ? `Snapshot temperature range: ${tempRange.min}°${unit} – ${tempRange.max}°${unit} (compared against displayed rounded temp)`
               : 'Enter a temperature threshold to filter states.'}
         </span>
-        {isForecast && onEditForecastSearch && (
+        {summaryBadge ? (
+          <span className="rounded-md bg-sky-50 px-2 py-0.5 text-[10.5px] font-semibold text-sky-700 ring-1 ring-sky-200 dark:bg-sky-500/15 dark:text-sky-300 dark:ring-sky-500/30">
+            {summaryBadge}
+          </span>
+        ) : isForecast && onEditForecastSearch ? (
           <button
             type="button"
             onClick={onEditForecastSearch}
@@ -425,7 +503,7 @@ export function TempFilterPanel({
             <CalendarSearch size={11} />
             <span>Edit in Swimming Creatures Mode</span>
           </button>
-        )}
+        ) : null}
       </div>
     </div>
   );

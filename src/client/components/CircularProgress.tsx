@@ -5,7 +5,6 @@ interface CircularProgressProps {
   className?: string;
 }
 
-/** Indeterminate circular loading indicator with track ring and sweeping arc. */
 export function CircularProgress({
   size = 44,
   strokeWidth = 3.5,

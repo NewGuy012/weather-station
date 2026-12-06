@@ -67,6 +67,7 @@ import {
   extractMetricValue,
   formatMetricMapValue,
   resolveStateSlice,
+  tempAnomalyBadgeClass,
 } from '../utils/scales';
 import {
   findMatchingHourlyIndex,
@@ -83,6 +84,7 @@ interface StateDrawerProps {
   meta: StateMeta;
   snapshot: StateWeatherSnapshot;
   detail: StateDetailResponse | null;
+  detailError?: string | null;
   alerts?: WeatherAlert[];
   alertsUnavailable?: boolean;
   aqUnavailable?: boolean;
@@ -323,6 +325,7 @@ export function StateDrawer({
   meta,
   snapshot,
   detail,
+  detailError = null,
   alerts = [],
   alertsUnavailable = false,
   aqUnavailable = false,
@@ -558,8 +561,8 @@ export function StateDrawer({
       if (peakRate >= TRACE_PRECIP_MM) {
         return { primary: formatPrecipRate(peakRate, unit), sub: `@ ${formatHourShort(peakRateTime)}` };
       }
-      if (baseCurrent.precipitationProbMax !== null && (baseCurrent.precipitationProbMax ?? 0) >= 15) {
-        return { primary: `Max ${Math.round(baseCurrent.precipitationProbMax!)}%`, sub: 'Today peak' };
+      if (baseCurrent.precipitationProbMax != null && baseCurrent.precipitationProbMax >= 15) {
+        return { primary: `Max ${Math.round(baseCurrent.precipitationProbMax)}%`, sub: 'Today peak' };
       }
       return { primary: 'Dry 24h', sub: 'Low chance' };
     }
@@ -678,7 +681,13 @@ export function StateDrawer({
               disabled={!activeDetail}
               onClick={onPrintState}
               aria-label="Print state weather report"
-              title={activeDetail ? 'Print state weather report' : 'Loading state details...'}
+              title={
+                activeDetail
+                  ? 'Print state weather report'
+                  : detailError
+                    ? 'State details unavailable'
+                    : 'Loading state details...'
+              }
               className="shrink-0 cursor-pointer rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 disabled:cursor-not-allowed disabled:opacity-40 dark:hover:bg-slate-800 dark:hover:text-slate-200"
             >
               <Printer size={14} />
@@ -777,13 +786,7 @@ export function StateDrawer({
                     (metric === 'temperatureAnomaly' || Math.abs(heroAnomalyF) >= 3) && (
                       <span
                         title="Compared against 1991–2020 NOAA NCEI state primary-city normal"
-                        className={`ml-1.5 inline-block rounded px-1.5 py-0.5 tabular-nums text-[10px] font-semibold ${
-                          heroAnomalyF >= 3
-                            ? 'bg-rose-500/12 text-rose-700 dark:bg-rose-400/15 dark:text-rose-300'
-                            : heroAnomalyF <= -3
-                              ? 'bg-sky-500/12 text-sky-700 dark:bg-sky-400/15 dark:text-sky-300'
-                              : 'bg-slate-500/12 text-slate-600 dark:bg-slate-400/15 dark:text-slate-300'
-                        }`}
+                        className={`ml-1.5 inline-block rounded px-1.5 py-0.5 tabular-nums text-[10px] font-semibold ${tempAnomalyBadgeClass(heroAnomalyF)}`}
                       >
                         {formatTempDelta(heroAnomalyF, unit)} vs normal
                       </span>
@@ -967,6 +970,14 @@ export function StateDrawer({
           hint={!isDetailedViewOpen ? 'Charts & stats' : undefined}
         >
           <div className="space-y-2.5 px-3 pb-3">
+            {detailError && !isLoading && (
+              <div
+                role="alert"
+                className="rounded-lg bg-rose-50 px-2.5 py-2 text-[11px] text-rose-700 dark:bg-rose-950/60 dark:text-rose-300"
+              >
+                {detailError}
+              </div>
+            )}
             {isLoading && !activeDetail ? (
               <div className="h-24 animate-pulse rounded-xl bg-slate-100 dark:bg-slate-800/70" />
             ) : activeDetail?.hourly?.length ? (

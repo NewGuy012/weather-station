@@ -12,7 +12,7 @@ import {
 } from '../../shared/units';
 import { type WeatherPhenomenon, classifySnapshotPhenomenon } from '../../shared/weatherPhenomena';
 import { getWmoInfo } from '../../shared/wmoCodes';
-import type { ResolvedStateSlice } from '../utils/scales';
+import { type ResolvedStateSlice, tempAnomalyBadgeClass } from '../utils/scales';
 import { WeatherIcon } from './WeatherIcon';
 
 interface HoverTooltipProps {
@@ -98,13 +98,7 @@ export function HoverTooltip({
       {slice.tempAnomalyF !== null &&
         (metric === 'temperatureAnomaly' || Math.abs(slice.tempAnomalyF) >= 3) && (
           <div
-            className={`mt-1.5 flex items-center justify-between rounded-md px-2 py-0.5 text-[10px] font-medium ${
-              slice.tempAnomalyF >= 3
-                ? 'bg-rose-500/10 text-rose-700 dark:text-rose-300'
-                : slice.tempAnomalyF <= -3
-                  ? 'bg-sky-500/10 text-sky-700 dark:text-sky-300'
-                  : 'bg-slate-500/10 text-slate-600 dark:text-slate-300'
-            }`}
+            className={`mt-1.5 flex items-center justify-between rounded-md px-2 py-0.5 text-[10px] font-medium ${tempAnomalyBadgeClass(slice.tempAnomalyF)}`}
           >
             <span>Vs 1991–2020 normal</span>
             <span className="tabular-nums font-semibold">

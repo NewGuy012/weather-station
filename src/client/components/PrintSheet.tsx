@@ -1,4 +1,4 @@
-import { memo } from 'react';
+import { memo, useState } from 'react';
 import type {
   StateDetailResponse,
   StatesForecastResponse,
@@ -15,6 +15,7 @@ import {
   formatPrecipProb,
   formatPrecipRate,
   formatTemp,
+  formatUv,
   formatWind,
 } from '../../shared/units';
 import { getWmoInfo } from '../../shared/wmoCodes';
@@ -23,9 +24,8 @@ import {
   type ExportFilterConfig,
   type ExportScope,
   resolveExportContext,
-  resolveForecastExportDetails,
 } from '../utils/exporters';
-import { FORECAST_METRIC_META } from '../utils/forecastSearch';
+import { formatMatchedChecks } from '../utils/forecastSearch';
 import { resolveStateSlice } from '../utils/scales';
 import { formatTimestampLabel } from '../utils/time';
 
@@ -56,10 +56,18 @@ export const PrintSheet = memo(function PrintSheet({
   timeZoneMode = 'local',
   referenceNow,
 }: PrintSheetProps) {
+  const [fallbackNow] = useState(() => new Date());
   if (!dataset) return null;
 
-  const resolvedNow = referenceNow ?? new Date();
-  const { activeScope, showState, activeTimestamp, selection, stateAlerts, reportTitle } = resolveExportContext(
+  const resolvedNow = referenceNow ?? fallbackNow;
+  const {
+    showState,
+    activeTimestamp,
+    selection,
+    forecastDetails,
+    stateAlerts,
+    reportTitle,
+  } = resolveExportContext(
     dataset,
     scope,
     filter,
@@ -72,10 +80,6 @@ export const PrintSheet = memo(function PrintSheet({
     timeZoneMode,
     resolvedNow,
   );
-  const forecastDetails =
-    activeScope === 'custom' && filter.mode === 'temperature' && filter.tempSource === 'forecast'
-      ? resolveForecastExportDetails(filter, forecast, unit, timeZoneMode, resolvedNow)
-      : null;
   const forecastPreviewDate = forecastDetails?.previewSlot?.date;
   const formattedTime = formatTimestampLabel(activeTimestamp, timeZoneMode);
   const totalStatesCount = forecastDetails
@@ -330,15 +334,7 @@ export const PrintSheet = memo(function PrintSheet({
                       {row.state.name} ({row.state.code})
                       {row.checks.length > 1 && (
                         <span className="ml-1 font-normal text-slate-500">
-                          [
-                          {row.checks
-                            .filter((c) => c.matched)
-                            .map(
-                              (c) =>
-                                `${c.dayShortLabel} ${FORECAST_METRIC_META[c.tempMetric].compactLabel} ${c.observedTemp ?? '—'}°`,
-                            )
-                            .join(', ')}
-                          ]
+                          [{formatMatchedChecks(row.checks)}]
                         </span>
                       )}
                     </td>
@@ -371,9 +367,7 @@ export const PrintSheet = memo(function PrintSheet({
                       {day ? (formatPrecipProb(day.precipitationProbMax) ?? '—') : '—'}
                     </td>
                     <td className="py-1 pr-0 pl-1.5 text-right whitespace-nowrap">
-                      {day && day.uvIndexMax !== null
-                        ? day.uvIndexMax.toFixed(1).replace(/\.0$/, '')
-                        : '—'}
+                      {day && day.uvIndexMax !== null ? formatUv(day.uvIndexMax) : '—'}
                     </td>
                   </tr>
                 );

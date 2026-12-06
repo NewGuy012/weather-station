@@ -38,10 +38,9 @@ import {
   getSortedStates,
   getStatesTempRange,
   resolveExportContext,
-  resolveForecastExportDetails,
   triggerDownload,
 } from '../utils/exporters';
-import { FORECAST_METRIC_META } from '../utils/forecastSearch';
+import { formatMatchedChecks } from '../utils/forecastSearch';
 import { resolveStateSlice } from '../utils/scales';
 import { formatTimestampLabel } from '../utils/time';
 import { useDismiss } from '../utils/useDismiss';
@@ -403,109 +402,86 @@ function ExportPreviewCard({
                   : `JSON export includes full current conditions, ${detail.daily.length} daily forecasts, ${detail.hourly.length} hourly points, and alerts.`}
             </p>
           </div>
-        ) : forecastDetails && forecastPreviewDate ? (
-          <div className="mt-3 max-h-56 overflow-y-auto">
-            <table className="w-full text-left text-[11px] tabular-nums">
-              <thead>
-                <tr className="border-b border-slate-200 text-[10px] text-slate-500 uppercase">
-                  <th className="py-1">State</th>
-                  <th className="py-1">City</th>
-                  <th className="py-1">High / Low (Avg)</th>
-                  <th className="py-1">Condition</th>
-                  <th className="py-1">Max Wind</th>
-                </tr>
-              </thead>
-              <tbody>
-                {forecastPreviewRows.map((row) => {
-                  const day = row.dayByDate[forecastPreviewDate];
-                  return (
-                    <tr key={row.state.code} className="border-b border-slate-100">
-                      <td className="py-1 font-medium">
-                        {row.state.name} ({row.state.code})
-                      </td>
-                      <td className="py-1 text-slate-500">{row.state.city}</td>
-                      <td className="py-1 font-semibold">
-                        {day ? (
-                          <span>
-                            {formatTemp(day.tempMaxF, unit, true)} / {formatTemp(day.tempMinF, unit)}
-                            <span className="ml-1 font-normal text-slate-500">
-                              (Avg {convertTemp(day.tempMeanF, unit)}°)
-                            </span>
-                          </span>
-                        ) : (
-                          '—'
-                        )}
-                        {row.checks.length > 1 && (
-                          <span className="ml-1.5 text-[10px] font-normal text-slate-400">
-                            [
-                            {row.checks
-                              .filter((c) => c.matched)
-                              .map(
-                                (c) =>
-                                  `${c.dayShortLabel} ${FORECAST_METRIC_META[c.tempMetric].compactLabel} ${c.observedTemp ?? '—'}°`,
-                              )
-                              .join(', ')}
-                            ]
-                          </span>
-                        )}
-                      </td>
-                      <td className="py-1">
-                        {day ? getWmoInfo(day.weatherCode).shortLabel : '—'}
-                      </td>
-                      <td className="py-1">
-                        {day ? formatWind(day.windSpeedMaxMph, unit) : '—'}
-                      </td>
+        ) : (() => {
+            const isForecastTable = Boolean(forecastDetails && forecastPreviewDate);
+            const totalRows = isForecastTable
+              ? forecastDetails!.rows.length
+              : selection.states.length;
+            const shownRows = isForecastTable ? forecastPreviewRows.length : previewRows.length;
+            return (
+              <div className="mt-3 max-h-56 overflow-y-auto">
+                <table className="w-full text-left text-[11px] tabular-nums">
+                  <thead>
+                    <tr className="border-b border-slate-200 text-[10px] text-slate-500 uppercase">
+                      <th className="py-1">State</th>
+                      <th className="py-1">City</th>
+                      <th className="py-1">{isForecastTable ? 'High / Low (Avg)' : 'Temp'}</th>
+                      <th className="py-1">Condition</th>
+                      <th className="py-1">{isForecastTable ? 'Max Wind' : 'Wind'}</th>
                     </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-            <div className="mt-2 text-center text-[10px] text-slate-400">
-              {forecastDetails.rows.length > forecastPreviewRows.length
-                ? `Showing ${forecastPreviewRows.length} of ${forecastDetails.rows.length} states in preview • All ${forecastDetails.rows.length} states included in ${formatLabel}`
-                : `Showing all ${forecastDetails.rows.length} ${
-                    forecastDetails.rows.length === 1 ? 'state' : 'states'
-                  } included in ${formatLabel}`}
-            </div>
-          </div>
-        ) : (
-          <div className="mt-3 max-h-56 overflow-y-auto">
-            <table className="w-full text-left text-[11px] tabular-nums">
-              <thead>
-                <tr className="border-b border-slate-200 text-[10px] text-slate-500 uppercase">
-                  <th className="py-1">State</th>
-                  <th className="py-1">City</th>
-                  <th className="py-1">Temp</th>
-                  <th className="py-1">Condition</th>
-                  <th className="py-1">Wind</th>
-                </tr>
-              </thead>
-              <tbody>
-                {previewRows.map((snap) => {
-                  const s = resolveStateSlice(snap, timelineIndex, useTimeline);
-                  return (
-                    <tr key={snap.code} className="border-b border-slate-100">
-                      <td className="py-1 font-medium">
-                        {snap.name} ({snap.code})
-                      </td>
-                      <td className="py-1 text-slate-500">{snap.city}</td>
-                      <td className="py-1 font-semibold">{formatTemp(s.temperatureF, unit, true)}</td>
-                      <td className="py-1">{getWmoInfo(s.weatherCode).shortLabel}</td>
-                      <td className="py-1">{formatWind(s.windSpeedMph, unit)}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-            <div className="mt-2 text-center text-[10px] text-slate-400">
-              {selection.states.length > previewRows.length
-                ? `Showing ${previewRows.length} of ${selection.states.length} states in preview • All ${selection.states.length} states included in ${formatLabel}`
-                : `Showing all ${selection.states.length} ${
-                    selection.states.length === 1 ? 'state' : 'states'
-                  } included in ${formatLabel}`}
-            </div>
-          </div>
-        )}
+                  </thead>
+                  <tbody>
+                    {isForecastTable
+                      ? forecastPreviewRows.map((row) => {
+                          const day = row.dayByDate[forecastPreviewDate!];
+                          return (
+                            <tr key={row.state.code} className="border-b border-slate-100">
+                              <td className="py-1 font-medium">
+                                {row.state.name} ({row.state.code})
+                              </td>
+                              <td className="py-1 text-slate-500">{row.state.city}</td>
+                              <td className="py-1 font-semibold">
+                                {day ? (
+                                  <span>
+                                    {formatTemp(day.tempMaxF, unit, true)} / {formatTemp(day.tempMinF, unit)}
+                                    <span className="ml-1 font-normal text-slate-500">
+                                      (Avg {convertTemp(day.tempMeanF, unit)}°)
+                                    </span>
+                                  </span>
+                                ) : (
+                                  '—'
+                                )}
+                                {row.checks.length > 1 && (
+                                  <span className="ml-1.5 text-[10px] font-normal text-slate-400">
+                                    [{formatMatchedChecks(row.checks)}]
+                                  </span>
+                                )}
+                              </td>
+                              <td className="py-1">
+                                {day ? getWmoInfo(day.weatherCode).shortLabel : '—'}
+                              </td>
+                              <td className="py-1">
+                                {day ? formatWind(day.windSpeedMaxMph, unit) : '—'}
+                              </td>
+                            </tr>
+                          );
+                        })
+                      : previewRows.map((snap) => {
+                          const s = resolveStateSlice(snap, timelineIndex, useTimeline);
+                          return (
+                            <tr key={snap.code} className="border-b border-slate-100">
+                              <td className="py-1 font-medium">
+                                {snap.name} ({snap.code})
+                              </td>
+                              <td className="py-1 text-slate-500">{snap.city}</td>
+                              <td className="py-1 font-semibold">
+                                {formatTemp(s.temperatureF, unit, true)}
+                              </td>
+                              <td className="py-1">{getWmoInfo(s.weatherCode).shortLabel}</td>
+                              <td className="py-1">{formatWind(s.windSpeedMph, unit)}</td>
+                            </tr>
+                          );
+                        })}
+                  </tbody>
+                </table>
+                <div className="mt-2 text-center text-[10px] text-slate-400">
+                  {totalRows > shownRows
+                    ? `Showing ${shownRows} of ${totalRows} states in preview • All ${totalRows} states included in ${formatLabel}`
+                    : `Showing all ${totalRows} ${totalRows === 1 ? 'state' : 'states'} included in ${formatLabel}`}
+                </div>
+              </div>
+            );
+          })()}
       </div>
     </div>
   );
@@ -574,11 +550,6 @@ export function ExportModal({
     [dataset, scope, filter, detail, alerts, unit, timelineIndex, useTimeline, forecast, timeZoneMode, resolvedNow],
   );
 
-  const forecastDetails = useMemo(
-    () => resolveForecastExportDetails(filter, forecast, unit, timeZoneMode, resolvedNow),
-    [filter, forecast, unit, timeZoneMode, resolvedNow],
-  );
-
   const tempRange = useMemo(
     () => (dataset ? getStatesTempRange(dataset.states, unit, timelineIndex, useTimeline) : null),
     [dataset, unit, timelineIndex, useTimeline],
@@ -586,13 +557,22 @@ export function ExportModal({
 
   if (!open || !dataset || !context) return null;
 
-  const { activeScope, showState, activeTimestamp, selection, stateAlerts, previewTitle, pngTitle, filenames } =
-    context;
+  const {
+    activeScope,
+    showState,
+    activeTimestamp,
+    selection,
+    forecastDetails,
+    stateAlerts,
+    previewTitle,
+    pngTitle,
+    filenames,
+  } = context;
   const formattedTimestamp = formatTimestampLabel(activeTimestamp, timeZoneMode);
   const isCustomEmpty = activeScope === 'custom' && selection.states.length === 0;
   const isSelectStates = activeScope === 'custom' && filter.mode === 'states';
   const isTempConditions = activeScope === 'custom' && filter.mode === 'temperature';
-  const isForecastSearch = isTempConditions && filter.tempSource === 'forecast' && Boolean(forecastDetails);
+  const isForecastSearch = Boolean(forecastDetails);
   const selectStatesCount = isSelectStates
     ? selection.states.length
     : filter.selectedCodes.length > 0

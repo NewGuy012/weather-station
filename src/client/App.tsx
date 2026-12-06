@@ -27,7 +27,6 @@ import {
   MAX_STALE_AUTO_RETRIES,
   RADAR_FRAMES_CLIENT_TTL_MS,
   fetchCachedApiJson,
-  getCachedApiEntry,
   getStaleRetryDelayMs,
   isAbortError,
   useWeatherEndpoint,
@@ -209,11 +208,7 @@ export function App() {
   const [forecastSearchConfig, setForecastSearchConfig] = useState<ForecastSearchConfig>(
     DEFAULT_FORECAST_SEARCH_CONFIG,
   );
-  const [forecastData, setForecastData] = useState<StatesForecastResponse | null>(null);
-  const [forecastLoading, setForecastLoading] = useState(false);
-  const [forecastError, setForecastError] = useState<string | null>(null);
   const [forecastRefreshTick, setForecastRefreshTick] = useState(0);
-  const prevForecastRefreshRef = useRef(forecastRefreshTick);
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const datasetAbortRef = useRef<AbortController | null>(null);
   const datasetRef = useRef<WeatherDatasetResponse | null>(null);
@@ -266,44 +261,18 @@ export function App() {
     return () => window.removeEventListener('keydown', handleGlobalShortcuts);
   }, [exportOpen, forecastSearchOpen, setColormap, setReverseColormap]);
 
-  useEffect(() => {
-    const forceRefresh = forecastRefreshTick !== prevForecastRefreshRef.current;
-    prevForecastRefreshRef.current = forecastRefreshTick;
-
-    if (!forecastSearchOpen && !tempMapFilterEnabled) return;
-
-    const cached = !forceRefresh
-      ? getCachedApiEntry<StatesForecastResponse>('/api/forecast/states')
-      : null;
-    if (cached) {
-      setForecastData(cached);
-      setForecastLoading(false);
-      setForecastError(null);
-      return;
-    }
-
-    const controller = new AbortController();
-    setForecastLoading(true);
-    setForecastError(null);
-
-    fetchCachedApiJson<StatesForecastResponse>('/api/forecast/states', {
-      signal: controller.signal,
-      ttlMs: LIVE_CLIENT_TTL_MS,
-      forceRefresh,
-    })
-      .then((res) => {
-        if (!controller.signal.aborted) setForecastData(res);
-      })
-      .catch((err) => {
-        if (isAbortError(err) || controller.signal.aborted) return;
-        setForecastError(err instanceof Error ? err.message : 'Unable to load 50-state forecast');
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setForecastLoading(false);
-      });
-
-    return () => controller.abort();
-  }, [forecastSearchOpen, tempMapFilterEnabled, forecastRefreshTick]);
+  const forecastUrl = forecastSearchOpen || tempMapFilterEnabled ? '/api/forecast/states' : null;
+  const {
+    data: forecastData,
+    loading: forecastLoading,
+    error: forecastError,
+  } = useWeatherEndpoint<StatesForecastResponse>(forecastUrl, {
+    ttlMs: LIVE_CLIENT_TTL_MS,
+    refreshTick: forecastRefreshTick,
+    fallbackError: 'Unable to load 50-state forecast',
+    keepPrevious: () => true,
+    clearOnNull: false,
+  });
 
   const loadDataset = useCallback(
     async (opts: {
@@ -576,15 +545,16 @@ export function App() {
   }, [detailedStateMode, selectedCode, mode, startDate, endDate, activePresetId]);
 
   const endpointTtlMs = mode === 'live' ? LIVE_CLIENT_TTL_MS : null;
-  const { data: stateDetail, loading: detailLoading } = useWeatherEndpoint<StateDetailResponse>(
-    detailUrl,
-    {
-      ttlMs: endpointTtlMs,
-      refreshTick,
-      fallbackError: 'Unable to load state weather details',
-      keepPrevious: (prev) => prev.code === selectedCode,
-    },
-  );
+  const {
+    data: stateDetail,
+    loading: detailLoading,
+    error: detailError,
+  } = useWeatherEndpoint<StateDetailResponse>(detailUrl, {
+    ttlMs: endpointTtlMs,
+    refreshTick,
+    fallbackError: 'Unable to load state weather details',
+    keepPrevious: (prev) => prev.code === selectedCode,
+  });
   stateDetailRef.current = stateDetail;
 
   const {
@@ -707,9 +677,19 @@ export function App() {
       ...prev,
       mode: 'temperature',
       tempSource: 'snapshot',
+      selectedCodes: [],
       tempConditions: [createTempCondition('gt', '')],
     }));
   }, []);
+
+  const handleEditForecastSearch = useCallback(() => {
+    if (exportFilter.tempSource === 'forecast') {
+      setForecastSearchConfig(toForecastSearchConfig(exportFilter));
+    }
+    setTempMapEditorOpen(false);
+    setExportOpen(false);
+    setForecastSearchOpen(true);
+  }, [exportFilter]);
 
   const handleToggleTempMapFilter = useCallback(() => {
     if (tempMapFilterEnabled) {
@@ -1057,13 +1037,7 @@ export function App() {
           filter={exportFilter}
           onUpdateFilter={(next) => setExportFilter({ ...next, mode: 'temperature' })}
           onClear={handleClearTempMapFilter}
-          onEditForecastSearch={() => {
-            if (exportFilter.tempSource === 'forecast') {
-              setForecastSearchConfig(toForecastSearchConfig(exportFilter));
-            }
-            setTempMapEditorOpen(false);
-            setForecastSearchOpen(true);
-          }}
+          onEditForecastSearch={handleEditForecastSearch}
           matchedCount={filteredMapView.matchedCount}
           totalCount={filteredMapView.totalCount}
           filterSummary={filteredMapView.filterSummary}
@@ -1232,6 +1206,7 @@ export function App() {
           meta={selectedMeta}
           snapshot={dataset.states[selectedCode]!}
           detail={activeDetail}
+          detailError={detailError}
           alerts={selectedAlerts}
           alertsUnavailable={liveAlertsUnavailable}
           aqUnavailable={aqUnavailable}
@@ -1368,13 +1343,7 @@ export function App() {
         isDark={theme === 'dark'}
         timeZoneMode={timeZoneMode}
         mapContainerRef={mapContainerRef}
-        onEditForecastSearch={() => {
-          if (exportFilter.tempSource === 'forecast') {
-            setForecastSearchConfig(toForecastSearchConfig(exportFilter));
-          }
-          setExportOpen(false);
-          setForecastSearchOpen(true);
-        }}
+        onEditForecastSearch={handleEditForecastSearch}
       />
 
       <ForecastSearchModal

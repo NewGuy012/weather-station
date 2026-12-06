@@ -1,11 +1,9 @@
 import {
   ArrowUpRight,
   CalendarSearch,
-  ChevronDown,
   ChevronRight,
   Download,
   MapPinned,
-  Plus,
   RefreshCw,
   X,
 } from './Icons';
@@ -23,36 +21,29 @@ import {
   formatPrecip,
   formatPrecipProb,
   formatTemp,
+  formatUv,
   formatWind,
   isStaleResponse,
   uvCategory,
 } from '../../shared/units';
 import { getWmoInfo } from '../../shared/wmoCodes';
+import type { ExportFilterConfig } from '../utils/exporters';
 import {
-  TEMP_COMBINATORS,
-  TEMP_OPERATORS,
-  TEMP_OPERATOR_META,
-  type TempConditionOperator,
-} from '../utils/tempConditions';
-import {
-  FORECAST_DAY_OFFSETS,
   FORECAST_METRIC_META,
-  FORECAST_TEMP_METRICS,
   type ForecastDayOffset,
   type ForecastSearchConfig,
   type ForecastSearchMatch,
-  type ForecastTempCondition,
   type ForecastTempMetric,
   type ResolvedForecastDaySlot,
   createForecastCondition,
   evaluateForecastSearch,
   getForecastMetricTempF,
   getForecastSearchExamples,
-  getForecastTempRange,
 } from '../utils/forecastSearch';
 import { formatTimestampLabel } from '../utils/time';
 import { useDismiss } from '../utils/useDismiss';
 import { CircularProgress } from './CircularProgress';
+import { TempFilterPanel, filterPillClass as pillClass } from './TempFilterPanel';
 import { WeatherIcon } from './WeatherIcon';
 
 type SortColumn = 'name' | 'temp' | 'precip' | 'wind' | 'humidity' | 'uv';
@@ -74,19 +65,6 @@ interface ForecastSearchModalProps {
   onViewOnMap?: (previewOffset: ForecastDayOffset) => void;
   onExport?: (previewOffset: ForecastDayOffset) => void;
 }
-
-const pillClass = (active: boolean, extra = '') =>
-  `cursor-pointer rounded-lg transition ${extra} ${
-    active
-      ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-700 dark:text-white'
-      : 'text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200'
-  }`;
-
-const secondaryBtnClass =
-  'cursor-pointer rounded-lg border border-slate-200 bg-white px-2.5 py-1 font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-40 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700';
-
-const selectClass =
-  'h-8 w-full cursor-pointer appearance-none rounded-lg border border-slate-200 bg-slate-50/90 pr-7 pl-2.5 text-xs font-medium text-slate-800 transition hover:border-slate-300 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-100 dark:hover:border-slate-600 dark:[color-scheme:dark]';
 
 function resolvePreferredTempMetric(
   config: ForecastSearchConfig,
@@ -254,7 +232,7 @@ function ForecastDayDetailCells({
         {day.uvIndexMax !== null ? (
           <div>
             <span className="text-xs font-medium text-slate-700 dark:text-slate-200">
-              {day.uvIndexMax.toFixed(1).replace(/\.0$/, '')}
+              {formatUv(day.uvIndexMax)}
             </span>
             <span className="ml-1 text-[10px] text-slate-400">({uvCategory(day.uvIndexMax)})</span>
           </div>
@@ -310,23 +288,17 @@ export function ForecastSearchModal({
     [config, activePreviewSlot],
   );
 
-  const rangeHint = useMemo(() => {
-    if (!forecast || slots.length === 0) return null;
-    const firstCond = config.conditions[0];
-    const targetSlot =
-      (firstCond && slots.find((s) => s.offset === firstCond.dayOffset)) ??
-      activePreviewSlot ??
-      slots[0];
-    if (!targetSlot) return null;
-    const metric = firstCond?.tempMetric ?? 'max';
-    const range = getForecastTempRange(forecast, targetSlot.date, metric, unit);
-    if (!range) return null;
-    return {
-      slot: targetSlot,
-      metric,
-      range,
-    };
-  }, [forecast, slots, config.conditions, activePreviewSlot, unit]);
+  const panelFilter = useMemo<ExportFilterConfig>(
+    () => ({
+      mode: 'temperature',
+      tempSource: 'forecast',
+      selectedCodes: [],
+      tempCombinator: config.combinator,
+      tempConditions: config.conditions,
+      forecastPreviewOffset: activePreviewSlot?.offset ?? 3,
+    }),
+    [config, activePreviewSlot?.offset],
+  );
 
   const sortedMatches = useMemo(() => {
     if (!evaluation) return [];
@@ -352,55 +324,11 @@ export function ForecastSearchModal({
 
   if (!open) return null;
 
-  const updateCondition = (
-    id: string,
-    patch: Partial<Omit<ForecastTempCondition, 'id'>>,
-  ) => {
-    onConfigChange({
-      ...config,
-      conditions: config.conditions.map((c) => (c.id === id ? { ...c, ...patch } : c)),
-    });
-  };
-
   const applyQuickDay = (dayOffset: ForecastDayOffset) => {
     setSelectedPreviewOffset(dayOffset);
     onConfigChange({
       ...config,
       conditions: config.conditions.map((c) => ({ ...c, dayOffset })),
-    });
-  };
-
-  const handleAddCondition = () => {
-    const last = config.conditions[config.conditions.length - 1];
-    onConfigChange({
-      ...config,
-      conditions: [
-        ...config.conditions,
-        createForecastCondition({
-          dayOffset: last?.dayOffset ?? 3,
-          tempMetric: last?.tempMetric ?? 'max',
-          operator: 'gt',
-          value: '',
-        }),
-      ],
-    });
-  };
-
-  const handleClear = () => {
-    const first = config.conditions[0];
-    onConfigChange({
-      ...config,
-      conditions: [
-        first
-          ? {
-              ...first,
-              dayOffset: config.conditions.length > 1 ? 3 : first.dayOffset,
-              tempMetric: config.conditions.length > 1 ? 'max' : first.tempMetric,
-              operator: config.conditions.length > 1 ? 'gt' : first.operator,
-              value: '',
-            }
-          : createForecastCondition({ dayOffset: 3, tempMetric: 'max', operator: 'gt', value: '' }),
-      ],
     });
   };
 
@@ -415,12 +343,8 @@ export function ForecastSearchModal({
   const ariaSortFor = (col: SortColumn) =>
     sortBy === col ? (sortDir === 'asc' ? 'ascending' : 'descending') : undefined;
 
-  const sharedOffset = config.conditions.every((c) => c.dayOffset === config.conditions[0]?.dayOffset)
-    ? config.conditions[0]?.dayOffset
-    : null;
   const totalStates = forecast ? Object.keys(forecast.states).length : 50;
   const matchedCount = evaluation?.matches.length ?? 0;
-  const hasDirtyConditions = config.conditions.length > 1 || config.conditions.some((c) => c.value !== '');
   const referencedSlots = (evaluation?.referencedOffsets ?? [])
     .map((offset) => slots.find((s) => s.offset === offset))
     .filter((s): s is ResolvedForecastDaySlot => Boolean(s));
@@ -481,247 +405,33 @@ export function ForecastSearchModal({
           </div>
         </div>
 
-        <div className="shrink-0 space-y-2.5 border-b border-slate-100 bg-slate-50/70 px-5 py-3.5 dark:border-slate-800 dark:bg-slate-900/60">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-3">
-              <div className="flex items-center gap-2">
-                <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">Match</span>
-                <div
-                  role="group"
-                  aria-label="Forecast condition combinator"
-                  className="flex items-center rounded-xl bg-slate-200/70 p-0.5 text-[11px] font-semibold dark:bg-slate-800"
-                >
-                  {TEMP_COMBINATORS.map((comb) => {
-                    const active = config.combinator === comb;
-                    return (
-                      <button
-                        key={comb}
-                        type="button"
-                        onClick={() => onConfigChange({ ...config, combinator: comb })}
-                        aria-pressed={active}
-                        title={
-                          comb === 'or'
-                            ? 'Match states satisfying any condition (OR)'
-                            : 'Match states satisfying all conditions (AND)'
-                        }
-                        className={pillClass(active, 'px-2.5 py-0.5 uppercase')}
-                      >
-                        {comb.toUpperCase()}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="flex items-center gap-1.5">
-                <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">Day</span>
-                <div
-                  role="group"
-                  aria-label="Quick forecast day selector"
-                  className="flex items-center rounded-xl bg-slate-200/70 p-0.5 text-[11px] font-medium dark:bg-slate-800"
-                >
-                  {FORECAST_DAY_OFFSETS.map((offset) => {
-                    const active = sharedOffset === offset;
-                    const slot = slots.find((s) => s.offset === offset);
-                    return (
-                      <button
-                        key={offset}
-                        type="button"
-                        onClick={() => applyQuickDay(offset)}
-                        aria-pressed={active}
-                        title={slot?.label ?? (offset === 0 ? 'Today' : `+${offset} Days`)}
-                        className={pillClass(active, 'px-2 py-0.5')}
-                      >
-                        {offset === 0 ? 'Today' : `+${offset}d`}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-2 text-[11px]">
-              <span className="font-medium text-slate-500 tabular-nums dark:text-slate-400">
-                <span className="font-semibold text-slate-800 dark:text-slate-200">{matchedCount}</span> of{' '}
-                {totalStates} matched
-              </span>
-              <button
-                type="button"
-                onClick={handleAddCondition}
-                className={`flex items-center gap-1 ${secondaryBtnClass}`}
-              >
-                <Plus size={12} />
-                <span>Add condition</span>
-              </button>
-              {hasDirtyConditions && (
-                <button
-                  type="button"
-                  onClick={handleClear}
-                  className="cursor-pointer rounded-lg px-2 py-1 font-medium text-slate-500 hover:bg-slate-200/70 hover:text-slate-700 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-200"
-                >
-                  Clear
-                </button>
-              )}
-            </div>
-          </div>
-
-          <div className="max-h-44 divide-y divide-slate-100 overflow-y-auto rounded-xl border border-slate-200 bg-white dark:divide-slate-800/80 dark:border-slate-700/80 dark:bg-slate-950/60">
-            {config.conditions.map((cond, idx) => (
-              <div
-                key={cond.id}
-                className="flex flex-wrap items-center gap-2 px-3 py-2 transition-colors hover:bg-slate-50/70 dark:hover:bg-slate-900/40"
-              >
-                <div className="flex w-12 shrink-0 items-center">
-                  {idx === 0 ? (
-                    <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                      Where
-                    </span>
-                  ) : (
-                    <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold tracking-wide text-slate-600 uppercase dark:bg-slate-800 dark:text-sky-400">
-                      {config.combinator.toUpperCase()}
-                    </span>
-                  )}
-                </div>
-
-                <div className="relative flex min-w-[11rem] flex-1 items-center sm:flex-initial">
-                  <select
-                    value={cond.dayOffset}
-                    onChange={(e) =>
-                      updateCondition(cond.id, {
-                        dayOffset: Number(e.target.value) as ForecastDayOffset,
-                      })
-                    }
-                    aria-label={`Condition ${idx + 1} forecast day`}
-                    className={`${selectClass} sm:w-48`}
-                  >
-                    {FORECAST_DAY_OFFSETS.map((offset) => {
-                      const slot = slots.find((s) => s.offset === offset);
-                      const fallbackLabel =
-                        offset === 0 ? 'Today' : offset === 1 ? 'Tomorrow (+1d)' : `+${offset} Days`;
-                      return (
-                        <option
-                          key={offset}
-                          value={offset}
-                          className="bg-white text-slate-900 dark:bg-slate-900 dark:text-slate-100"
-                        >
-                          {slot?.label ?? fallbackLabel}
-                        </option>
-                      );
-                    })}
-                  </select>
-                  <ChevronDown
-                    size={13}
-                    className="pointer-events-none absolute right-2 text-slate-400"
-                  />
-                </div>
-
-                <div className="relative flex min-w-[7.5rem] items-center">
-                  <select
-                    value={cond.tempMetric}
-                    onChange={(e) =>
-                      updateCondition(cond.id, {
-                        tempMetric: e.target.value as ForecastTempMetric,
-                      })
-                    }
-                    aria-label={`Condition ${idx + 1} temperature metric`}
-                    className={`${selectClass} sm:w-32`}
-                  >
-                    {FORECAST_TEMP_METRICS.map((m) => (
-                      <option
-                        key={m}
-                        value={m}
-                        className="bg-white text-slate-900 dark:bg-slate-900 dark:text-slate-100"
-                      >
-                        {FORECAST_METRIC_META[m].label}
-                      </option>
-                    ))}
-                  </select>
-                  <ChevronDown
-                    size={13}
-                    className="pointer-events-none absolute right-2 text-slate-400"
-                  />
-                </div>
-
-                <div className="relative flex min-w-[10.5rem] flex-1 items-center sm:flex-initial">
-                  <select
-                    value={cond.operator}
-                    onChange={(e) =>
-                      updateCondition(cond.id, {
-                        operator: e.target.value as TempConditionOperator,
-                      })
-                    }
-                    aria-label={`Condition ${idx + 1} operator`}
-                    className={`${selectClass} sm:w-52`}
-                  >
-                    {TEMP_OPERATORS.map((op) => {
-                      const meta = TEMP_OPERATOR_META[op];
-                      return (
-                        <option
-                          key={op}
-                          value={op}
-                          className="bg-white text-slate-900 dark:bg-slate-900 dark:text-slate-100"
-                        >
-                          {meta.symbol} {meta.label}
-                        </option>
-                      );
-                    })}
-                  </select>
-                  <ChevronDown
-                    size={13}
-                    className="pointer-events-none absolute right-2 text-slate-400"
-                  />
-                </div>
-
-                <div className="relative flex shrink-0 items-center">
-                  <input
-                    type="number"
-                    step="1"
-                    inputMode="numeric"
-                    value={cond.value}
-                    onChange={(e) => updateCondition(cond.id, { value: e.target.value })}
-                    placeholder={unit === 'C' ? 'e.g. 29' : 'e.g. 85'}
-                    aria-label={`Condition ${idx + 1} temperature threshold in degrees ${unit}`}
-                    className="h-8 w-28 [appearance:textfield] rounded-lg border border-slate-200 bg-white pr-8 pl-2.5 text-xs font-semibold text-slate-900 tabular-nums placeholder:font-normal placeholder:text-slate-400 hover:border-slate-300 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white dark:hover:border-slate-600 [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
-                  />
-                  <span className="pointer-events-none absolute right-2.5 text-xs font-semibold text-slate-400">
-                    °{unit}
-                  </span>
-                </div>
-
-                {config.conditions.length > 1 && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onConfigChange({
-                        ...config,
-                        conditions: config.conditions.filter((c) => c.id !== cond.id),
-                      })
-                    }
-                    aria-label={`Remove forecast condition ${idx + 1}`}
-                    title="Remove condition"
-                    className="ml-auto cursor-pointer rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-200/70 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
-                  >
-                    <X size={13} />
-                  </button>
-                )}
-              </div>
-            ))}
-          </div>
-
-          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 tabular-nums dark:text-slate-400">
-            <span>
-              {rangeHint
-                ? `${rangeHint.slot.dateLabel} (${rangeHint.slot.shortLabel}) ${FORECAST_METRIC_META[rangeHint.metric].label} range: ${rangeHint.range.min}°${unit} – ${rangeHint.range.max}°${unit}`
-                : isLoading
-                  ? 'Fetching 50-state local-day forecast...'
-                  : 'Enter a temperature threshold to query forecasted states.'}
-            </span>
-            {evaluation?.filterSummary && (
-              <span className="rounded-md bg-sky-50 px-2 py-0.5 text-[10.5px] font-semibold text-sky-700 ring-1 ring-sky-200 dark:bg-sky-500/15 dark:text-sky-300 dark:ring-sky-500/30">
-                {evaluation.filterSummary}
-              </span>
-            )}
-          </div>
+        <div className="shrink-0 border-b border-slate-100 bg-slate-50/70 px-5 py-3.5 dark:border-slate-800 dark:bg-slate-900/60">
+          <TempFilterPanel
+            filter={panelFilter}
+            matchedCount={matchedCount}
+            totalCount={totalStates}
+            unit={unit}
+            tempRange={null}
+            forecast={forecast}
+            forecastLoading={isLoading}
+            timeZoneMode={timeZoneMode}
+            referenceNow={referenceNow}
+            lockedForecast
+            onQuickDayChange={applyQuickDay}
+            summaryBadge={evaluation?.filterSummary}
+            onUpdateFilter={(next) =>
+              onConfigChange({
+                combinator: next.tempCombinator,
+                conditions: next.tempConditions.map((c) => ({
+                  id: c.id,
+                  dayOffset: c.dayOffset ?? 3,
+                  tempMetric: c.tempMetric ?? 'max',
+                  operator: c.operator,
+                  value: c.value,
+                })),
+              })
+            }
+          />
         </div>
 
         <div className="min-h-0 flex-1 overflow-y-auto bg-white dark:bg-slate-900">

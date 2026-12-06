@@ -1,7 +1,8 @@
 import { CalendarSearch, ChevronDown, Thermometer, X } from './Icons';
-import { useEffect, useRef } from 'react';
+import { useRef } from 'react';
 import type { StatesForecastResponse, TempUnit, TimeZoneMode } from '../../shared/types';
 import type { ExportFilterConfig, ResolvedForecastExportDetails } from '../utils/exporters';
+import { useDismiss } from '../utils/useDismiss';
 import { TempFilterPanel, filterPillClass } from './TempFilterPanel';
 
 interface MapTempConditionsBarProps {
@@ -48,27 +49,7 @@ export function MapTempConditionsBar({
   referenceNow,
 }: MapTempConditionsBarProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const onCloseRef = useRef(onCloseEditor);
-  onCloseRef.current = onCloseEditor;
-
-  useEffect(() => {
-    if (!open || !editorOpen) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onCloseRef.current();
-    };
-    const onPointerDown = (e: PointerEvent) => {
-      const target = e.target as Element | null;
-      if (containerRef.current?.contains(target)) return;
-      if (target?.closest?.('[data-temp-filter-trigger]')) return;
-      onCloseRef.current();
-    };
-    window.addEventListener('keydown', onKey);
-    window.addEventListener('pointerdown', onPointerDown);
-    return () => {
-      window.removeEventListener('keydown', onKey);
-      window.removeEventListener('pointerdown', onPointerDown);
-    };
-  }, [open, editorOpen]);
+  useDismiss(open && editorOpen, onCloseEditor, containerRef, '[data-temp-filter-trigger]');
 
   if (!open) return null;
 

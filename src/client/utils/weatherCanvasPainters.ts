@@ -110,7 +110,6 @@ export interface LightningSegment {
   isBranch: boolean;
 }
 
-/** Generates a jagged branching lightning bolt path downward from `(startX, startY)`. */
 export function generateLightningSegments(
   startX: number,
   startY: number,
@@ -149,7 +148,6 @@ export function generateLightningSegments(
   return segments;
 }
 
-/** Double-flicker return-stroke brightness curve over normalized age `u in [0, 1]`. */
 export function lightningFlickerAlpha(u: number): number {
   if (u < 0 || u > 1) return 0;
   if (u < 0.16) return 1;

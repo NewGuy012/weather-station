@@ -498,3 +498,9 @@ export function isColorLight(rgbStr: string): boolean {
   const lum = (0.299 * Number(m[0]) + 0.587 * Number(m[1]) + 0.114 * Number(m[2])) / 255;
   return lum > 0.57;
 }
+
+export function tempAnomalyBadgeClass(anomalyF: number): string {
+  if (anomalyF >= 3) return 'bg-rose-500/12 text-rose-700 dark:bg-rose-400/15 dark:text-rose-300';
+  if (anomalyF <= -3) return 'bg-sky-500/12 text-sky-700 dark:bg-sky-400/15 dark:text-sky-300';
+  return 'bg-slate-500/12 text-slate-600 dark:bg-slate-400/15 dark:text-slate-300';
+}
