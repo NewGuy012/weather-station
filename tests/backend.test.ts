@@ -11,10 +11,12 @@ import { parseNwsAlerts } from '../src/server/providers/nws';
 import {
   type OpenMeteoLocationPayload,
   assembleStatesDataset,
+  assembleStatesForecastDataset,
   buildCityBatchDataset,
   buildStateDetailFromPayloads,
   computeTimelineStride,
   ensureUtcIso,
+  fetchAllStatesForecast,
   fetchAllStatesLive,
   fetchStateDetail,
 } from '../src/server/providers/openMeteo';
@@ -359,6 +361,120 @@ describe('Providers & Shared Utilities', () => {
         expect(rateLimitedWeatherCalls).toBe(2);
         expect(isRateLimitError(batchErr)).toBe(true);
         expect(getUpstreamRetryDelayMs(batchErr)).toBeGreaterThan(20_000);
+
+        // Forecast batching: daily-only fields, timezone=auto, past_days=1, forecast_days=5, mean fallback, and 429 wave abort
+        const forecastUnit = assembleStatesForecastDataset(
+          [
+            {
+              items: US_STATES.slice(0, 2),
+              locations: [
+                {
+                  latitude: 33.52,
+                  longitude: -86.81,
+                  timezone: 'America/Chicago',
+                  daily: {
+                    time: ['2026-12-04', '2026-12-05', '2026-12-06', '2026-12-07', '2026-12-08'],
+                    temperature_2m_max: [65, 70, 74, 80, 86],
+                    temperature_2m_min: [45, 48, 52, 56, 62],
+                    temperature_2m_mean: [55, null, 63, 68, 74],
+                    apparent_temperature_max: [64, null, 75, 82, 89],
+                    apparent_temperature_min: [44, 47, null, 55, 61],
+                    weather_code: [0, 1, 2, 61, 0],
+                    precipitation_sum: [0, 0, 1.2, 8.4, 0],
+                    precipitation_probability_max: [5, 10, 40, 80, 10],
+                    wind_speed_10m_max: [8, 10, 14, 18, 9],
+                    wind_direction_10m_dominant: [180, 200, 225, 270, 310],
+                    relative_humidity_2m_mean: [55, 60, 72, 85, 50],
+                    uv_index_max: [4, 5, 4, 2, 6],
+                  },
+                },
+                {
+                  latitude: 61.22,
+                  longitude: -149.9,
+                  timezone: 'America/Anchorage',
+                  daily: {
+                    time: ['2026-12-05', '2026-12-06', '2026-12-07', '2026-12-08'],
+                    temperature_2m_max: [20, 22, 24, 26],
+                    temperature_2m_min: [10, 12, 14, 16],
+                  },
+                },
+              ],
+            },
+          ],
+          { hasRejectedChunk: true },
+        );
+        expect(forecastUnit.dates).toEqual(['2026-12-05', '2026-12-06', '2026-12-07', '2026-12-08']);
+        expect(forecastUnit.states.AL?.timezone).toBe('America/Chicago');
+        expect(forecastUnit.states.AL?.days[1]?.tempMeanF).toBe(59);
+        expect(forecastUnit.states.AL?.days[1]?.apparentTempMaxF).toBe(70);
+        expect(forecastUnit.states.AK?.days[0]?.windDirectionDominantDeg).toBe(0);
+        expect(forecastUnit.warnings).toContain('partial-data');
+
+        let fcMaxInFlight = 0;
+        let fcInFlight = 0;
+        const fcUrls: URL[] = [];
+        globalThis.fetch = (async (input: RequestInfo | URL) => {
+          fcInFlight += 1;
+          fcMaxInFlight = Math.max(fcMaxInFlight, fcInFlight);
+          try {
+            const urlObj = new URL(String(input));
+            fcUrls.push(urlObj);
+            const lats = (urlObj.searchParams.get('latitude') ?? '').split(',').filter(Boolean);
+            await Promise.resolve();
+            return Response.json(
+              lats.map((latStr) => ({
+                latitude: Number(latStr),
+                longitude: -95,
+                timezone: 'America/Chicago',
+                daily: {
+                  time: ['2026-12-04', '2026-12-05', '2026-12-06', '2026-12-07', '2026-12-08', '2026-12-09'],
+                  temperature_2m_max: [62, 68, 72, 78, 86, 84],
+                  temperature_2m_min: [42, 46, 50, 54, 60, 58],
+                  temperature_2m_mean: [52, 57, 61, 66, 73, 71],
+                  precipitation_sum: [0, 0, 0, 2, 0, 0],
+                  precipitation_probability_max: [10, 15, 20, 60, 10, 10],
+                  wind_speed_10m_max: [10, 11, 12, 15, 9, 8],
+                  wind_direction_10m_dominant: [180, 190, 200, 210, 220, 230],
+                  relative_humidity_2m_mean: [50, 55, 60, 75, 52, 48],
+                  uv_index_max: [4, 5, 5, 3, 6, 6],
+                  weather_code: [0, 1, 2, 61, 0, 1],
+                },
+              })),
+            );
+          } finally {
+            fcInFlight -= 1;
+          }
+        }) as unknown as typeof fetch;
+
+        const fcRes = await fetchAllStatesForecast();
+        expect(Object.keys(fcRes.states)).toHaveLength(50);
+        expect(fcMaxInFlight).toBeLessThanOrEqual(2);
+        expect(fcUrls).toHaveLength(3);
+        expect(fcUrls.every((u) => u.hostname === 'api.open-meteo.com')).toBe(true);
+        expect(fcUrls[0]?.searchParams.get('timezone')).toBe('auto');
+        expect(fcUrls[0]?.searchParams.get('past_days')).toBe('1');
+        expect(fcUrls[0]?.searchParams.get('forecast_days')).toBe('5');
+        expect(fcUrls[0]?.searchParams.get('daily')).toContain('temperature_2m_mean');
+        expect(fcUrls[0]?.searchParams.get('daily')).toContain('relative_humidity_2m_mean');
+
+        let fcRateCalls = 0;
+        globalThis.fetch = (() => {
+          fcRateCalls += 1;
+          return Promise.resolve(
+            new Response('rate limited', {
+              status: 429,
+              headers: { 'X-RateLimit-Reset': String(resetSec) },
+            }),
+          );
+        }) as unknown as typeof fetch;
+        let fcErr: unknown;
+        try {
+          await fetchAllStatesForecast();
+        } catch (err) {
+          fcErr = err;
+        }
+        expect(fcRateCalls).toBe(2);
+        expect(isRateLimitError(fcErr)).toBe(true);
       } finally {
         globalThis.fetch = origFetch;
       }

@@ -129,6 +129,44 @@ export interface StateWeatherSnapshot {
   timeline: TimelinePoint[];
 }
 
+export interface ForecastDaySummary {
+  /** Local calendar date in YYYY-MM-DD */
+  date: string;
+  tempMaxF: number;
+  tempMinF: number;
+  tempMeanF: number;
+  apparentTempMaxF: number;
+  apparentTempMinF: number;
+  weatherCode: number;
+  precipitationSumMm: number;
+  precipitationProbMax: number | null;
+  windSpeedMaxMph: number;
+  windDirectionDominantDeg: number;
+  humidityMean: number | null;
+  uvIndexMax: number | null;
+}
+
+export interface StateForecastSnapshot {
+  code: string;
+  name: string;
+  city: string;
+  lat: number;
+  lon: number;
+  timezone: string;
+  days: ForecastDaySummary[];
+}
+
+export interface StatesForecastResponse {
+  source: 'open-meteo-forecast';
+  cached: boolean;
+  stale?: boolean;
+  warnings?: DataWarning[];
+  fetchedAt: string;
+  /** Canonical sorted YYYY-MM-DD dates shared across fetched states */
+  dates: string[];
+  states: Record<string, StateForecastSnapshot>;
+}
+
 export type DataWarning =
   | 'stale-cache'
   | 'partial-data'

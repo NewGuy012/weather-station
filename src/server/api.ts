@@ -14,6 +14,7 @@ import type {
   RadarFramesResponse,
   StateCitiesWeatherResponse,
   StateDetailResponse,
+  StatesForecastResponse,
   WeatherDatasetResponse,
   WeatherMode,
 } from '../shared/types';
@@ -23,6 +24,7 @@ import seedHistorical from './data/seedHistorical.json';
 import { getUpstreamRetryDelayMs, isRateLimitError, logUpstreamWarning } from './providers/http';
 import { fetchActiveNwsAlerts } from './providers/nws';
 import {
+  fetchAllStatesForecast,
   fetchAllStatesHistorical,
   fetchAllStatesLive,
   fetchStateDetail,
@@ -461,6 +463,22 @@ async function dispatchApi(
         forceRefresh,
       );
       return jsonResponse(dataset, 200, weatherCacheControl(ttl, dataset, expiresAt));
+    }
+
+    if (path === '/api/forecast/states') {
+      const forceRefresh = url.searchParams.get('refresh') === '1';
+      const { data: forecast, expiresAt } = await cachedJson<StatesForecastResponse>(
+        cache,
+        'live:forecast:states',
+        weatherCachePolicy(LIVE_WEATHER_TTL_MS, { minWriteIntervalMs: 5 * 60_000 }),
+        (previous) => fetchAllStatesForecast(previous?.states),
+        forceRefresh,
+      );
+      return jsonResponse(
+        forecast,
+        200,
+        weatherCacheControl(LIVE_WEATHER_TTL_MS, forecast, expiresAt),
+      );
     }
 
     if (path.startsWith('/api/state/')) {

@@ -7,6 +7,7 @@ import type {
   RadarFramesResponse,
   StateCitiesWeatherResponse,
   StateDetailResponse,
+  StatesForecastResponse,
   WeatherDatasetResponse,
 } from '../src/shared/types';
 import { type KvCacheNamespace, WorkerWeatherCache, clearWorkerMemoryCache } from '../src/worker/cache';
@@ -565,6 +566,39 @@ describe('Cloudflare Worker Entrypoint & Cache', () => {
         expect(coldLiveJson.stale).toBeUndefined();
         expect(upstreamCalls).toBe(callsAfterLive);
 
+        // 1b. Forecast states endpoint populates L3 KV (json:live:forecast:states), supports HEAD, and hydrates cold isolates
+        expect(
+          (await workerApp.fetch(new Request('http://localhost/api/forecast/states', { method: 'POST' }), env, ctx))
+            .status,
+        ).toBe(405);
+        const fcRes = await workerApp.fetch(new Request('http://localhost/api/forecast/states'), env, ctx);
+        expect(fcRes.status).toBe(200);
+        expect(fcRes.headers.get('Cache-Control')).toBe('public, max-age=180');
+        const fcJson = (await fcRes.json()) as StatesForecastResponse;
+        expect(fcJson.cached).toBe(false);
+        expect(fcJson.dates).toEqual(['2026-12-01']);
+        expect(Object.keys(fcJson.states)).toHaveLength(50);
+        await Promise.allSettled(waitUntilOps);
+        waitUntilOps.length = 0;
+        expect(kvPuts.some((p) => p.key === 'json:live:forecast:states' && p.expirationTtl === 22_500)).toBe(true);
+
+        const fcHead = await workerApp.fetch(
+          new Request('http://localhost/api/forecast/states', { method: 'HEAD' }),
+          env,
+          ctx,
+        );
+        expect(fcHead.status).toBe(200);
+        expect(await fcHead.text()).toBe('');
+
+        const callsAfterForecast = upstreamCalls;
+        clearWorkerMemoryCache();
+        const coldFcRes = await workerApp.fetch(new Request('http://localhost/api/forecast/states'), env, ctx);
+        expect(coldFcRes.status).toBe(200);
+        const coldFcJson = (await coldFcRes.json()) as StatesForecastResponse;
+        expect(coldFcJson.cached).toBe(true);
+        expect(Object.keys(coldFcJson.states)).toHaveLength(50);
+        expect(upstreamCalls).toBe(callsAfterForecast);
+
         // 2. Non-seed curated preset persists to KV (7d TTL = 604,800s) and hydrates cold isolates
         const presetRes = await workerApp.fetch(
           new Request('http://localhost/api/states?mode=historical&preset=jan-2024-arctic'),
@@ -641,6 +675,28 @@ describe('Cloudflare Worker Entrypoint & Cache', () => {
         expect(coldStaleJson.fetchedAt).toBe('kv-stale-t');
         expect(coldStaleJson.stale).toBe(true);
         expect(coldStaleJson.warnings).toContain('stale-cache');
+
+        store.set('json:live:forecast:states', {
+          value: JSON.stringify({
+            v: { ...coldFcJson, cached: false, fetchedAt: 'kv-forecast-stale-t' },
+            c: now - 1_200_000,
+            e: now - 300_000,
+            s: now + 5 * 60 * 60_000,
+          }),
+          expirationTtl: 22_500,
+        });
+        clearWorkerMemoryCache();
+        const coldForecastStaleRes = await workerApp.fetch(
+          new Request('http://localhost/api/forecast/states'),
+          env,
+          ctx,
+        );
+        expect(coldForecastStaleRes.status).toBe(200);
+        expect(coldForecastStaleRes.headers.get('Cache-Control')).toBe('no-store');
+        const coldForecastStaleJson = (await coldForecastStaleRes.json()) as StatesForecastResponse;
+        expect(coldForecastStaleJson.fetchedAt).toBe('kv-forecast-stale-t');
+        expect(coldForecastStaleJson.stale).toBe(true);
+        expect(coldForecastStaleJson.warnings).toContain('stale-cache');
 
         // 5. Write throttling skips rapid degraded writes, but degraded -> healthy recovery writes immediately
         clearWorkerMemoryCache();
