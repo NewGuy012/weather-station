@@ -1,6 +1,7 @@
 import { memo } from 'react';
 import type {
   StateDetailResponse,
+  StatesForecastResponse,
   TempUnit,
   TimeZoneMode,
   WeatherAlert,
@@ -32,27 +33,32 @@ interface PrintSheetProps {
   scope: ExportScope;
   filter?: ExportFilterConfig;
   dataset: WeatherDatasetResponse | null;
+  forecast?: StatesForecastResponse | null;
   detail: StateDetailResponse | null;
   alerts?: WeatherAlert[];
   unit: TempUnit;
   timelineIndex: number;
   useTimeline: boolean;
   timeZoneMode?: TimeZoneMode;
+  referenceNow?: Date;
 }
 
 export const PrintSheet = memo(function PrintSheet({
   scope,
   filter = DEFAULT_EXPORT_FILTER,
   dataset,
+  forecast = null,
   detail,
   alerts = [],
   unit,
   timelineIndex,
   useTimeline,
   timeZoneMode = 'local',
+  referenceNow,
 }: PrintSheetProps) {
   if (!dataset) return null;
 
+  const resolvedNow = referenceNow ?? new Date();
   const { activeScope, showState, activeTimestamp, selection, stateAlerts, reportTitle } = resolveExportContext(
     dataset,
     scope,
@@ -62,11 +68,13 @@ export const PrintSheet = memo(function PrintSheet({
     unit,
     timelineIndex,
     useTimeline,
+    forecast,
     timeZoneMode,
+    resolvedNow,
   );
   const forecastDetails =
-    activeScope === 'custom' && filter.mode === 'forecast'
-      ? resolveForecastExportDetails(filter, unit, timeZoneMode)
+    activeScope === 'custom' && filter.mode === 'temperature' && filter.tempSource === 'forecast'
+      ? resolveForecastExportDetails(filter, forecast, unit, timeZoneMode, resolvedNow)
       : null;
   const forecastPreviewDate = forecastDetails?.previewSlot?.date;
   const formattedTime = formatTimestampLabel(activeTimestamp, timeZoneMode);

@@ -30,6 +30,7 @@ import {
   convertExportFilterUnit,
   createTempCondition,
   resolveActiveTimestamp,
+  toForecastSearchConfig,
 } from './utils/exporters';
 import {
   DEFAULT_FORECAST_SEARCH_CONFIG,
@@ -797,19 +798,22 @@ export function App() {
     const matchedCodes = evaluation.matches.map((m) => m.state.code);
     const mappedTempConditions = forecastSearchConfig.conditions
       .filter((c) => c.value.trim().length > 0)
-      .map((c) => createTempCondition(c.operator, c.value));
+      .map((c) => ({
+        ...createTempCondition(c.operator, c.value),
+        dayOffset: c.dayOffset,
+        tempMetric: c.tempMetric,
+      }));
 
     setExportFilter({
-      mode: 'forecast',
+      mode: 'temperature',
+      tempSource: 'forecast',
       selectedCodes: matchedCodes,
       tempCombinator: forecastSearchConfig.combinator,
       tempConditions:
-        mappedTempConditions.length > 0 ? mappedTempConditions : [createTempCondition('gt', '')],
-      forecastContext: {
-        forecast: forecastData,
-        config: forecastSearchConfig,
-        previewOffset,
-      },
+        mappedTempConditions.length > 0
+          ? mappedTempConditions
+          : [{ ...createTempCondition('gt', ''), dayOffset: previewOffset, tempMetric: 'max' }],
+      forecastPreviewOffset: previewOffset,
     });
     setExportScope('custom');
     setForecastSearchOpen(false);
@@ -1066,6 +1070,9 @@ export function App() {
         onResetView={() => setMapResetTick((t) => t + 1)}
         canResetView={mapViewModified}
         onOpenExport={() => {
+          setExportFilter((prev) =>
+            prev.tempSource === 'forecast' ? { ...prev, tempSource: 'snapshot' } : prev,
+          );
           setExportScope('national');
           setExportOpen(true);
         }}
@@ -1356,6 +1363,7 @@ export function App() {
         filter={exportFilter}
         onFilterChange={setExportFilter}
         dataset={dataset}
+        forecast={forecastData}
         detail={activeDetail}
         alerts={selectedAlerts}
         unit={unit}
@@ -1365,6 +1373,9 @@ export function App() {
         timeZoneMode={timeZoneMode}
         mapContainerRef={mapContainerRef}
         onEditForecastSearch={() => {
+          if (exportFilter.tempSource === 'forecast') {
+            setForecastSearchConfig(toForecastSearchConfig(exportFilter));
+          }
           setExportOpen(false);
           setForecastSearchOpen(true);
         }}
@@ -1389,6 +1400,7 @@ export function App() {
         scope={exportScope}
         filter={exportFilter}
         dataset={dataset}
+        forecast={forecastData}
         detail={activeDetail}
         alerts={selectedAlerts}
         unit={unit}

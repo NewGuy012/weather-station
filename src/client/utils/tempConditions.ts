@@ -3,11 +3,15 @@ import { cToF, convertTemp, fToC } from '../../shared/units';
 
 export type TempConditionOperator = 'gt' | 'gte' | 'eq' | 'lte' | 'lt';
 export type TempConditionCombinator = 'or' | 'and';
+export type ForecastTempMetric = 'max' | 'min' | 'mean';
+export type ForecastDayOffset = 0 | 1 | 2 | 3;
 
 export interface TempCondition {
   id: string;
   operator: TempConditionOperator;
   value: string;
+  dayOffset?: ForecastDayOffset;
+  tempMetric?: ForecastTempMetric;
 }
 
 export interface ParsedTempCondition {

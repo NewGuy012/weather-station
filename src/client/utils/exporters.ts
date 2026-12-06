@@ -25,7 +25,6 @@ import {
   type ForecastSearchMatch,
   type ForecastTempMetric,
   type ResolvedForecastDaySlot,
-  convertForecastSearchUnit,
   evaluateForecastSearch,
 } from './forecastSearch';
 import { resolveStateSlice } from './scales';
@@ -47,6 +46,8 @@ export {
   TEMP_COMBINATORS,
   TEMP_OPERATORS,
   TEMP_OPERATOR_META,
+  type ForecastDayOffset,
+  type ForecastTempMetric,
   type TempCondition,
   type TempConditionCombinator,
   type TempConditionOperator,
@@ -58,14 +59,8 @@ export {
 
 export type ExportScope = 'national' | 'custom' | 'state';
 export type ExportFormat = 'pdf' | 'csv' | 'json' | 'png';
-export type CustomFilterMode = 'states' | 'temperature' | 'forecast';
-
-export interface ForecastExportContext {
-  forecast: StatesForecastResponse;
-  config: ForecastSearchConfig;
-  previewOffset: ForecastDayOffset;
-  localNowMs?: number;
-}
+export type CustomFilterMode = 'states' | 'temperature';
+export type TempFilterSource = 'snapshot' | 'forecast';
 
 export interface ResolvedForecastExportDetails {
   forecast: StatesForecastResponse;
@@ -74,15 +69,15 @@ export interface ResolvedForecastExportDetails {
   previewSlot: ResolvedForecastDaySlot | null;
   referencedSlots: ResolvedForecastDaySlot[];
   rows: ForecastSearchMatch[];
-  matchedTotalCount: number;
 }
 
 export interface ExportFilterConfig {
   mode: CustomFilterMode;
   selectedCodes: string[];
+  tempSource?: TempFilterSource;
   tempCombinator: TempConditionCombinator;
   tempConditions: TempCondition[];
-  forecastContext?: ForecastExportContext;
+  forecastPreviewOffset?: ForecastDayOffset;
 }
 
 export interface ResolvedExportSelection {
@@ -95,6 +90,7 @@ export interface ResolvedExportSelection {
 
 interface ExportFilterMetadata {
   mode: CustomFilterMode;
+  tempSource?: TempFilterSource;
   summary: string | null;
   matchedCount: number;
   totalStates: number;
@@ -204,14 +200,6 @@ export function convertExportFilterUnit(
       ...cond,
       value: convertTempThresholdInput(cond.value, fromUnit, toUnit),
     })),
-    ...(filter.forecastContext
-      ? {
-          forecastContext: {
-            ...filter.forecastContext,
-            config: convertForecastSearchUnit(filter.forecastContext.config, fromUnit, toUnit),
-          },
-        }
-      : {}),
   };
 }
 
@@ -260,27 +248,42 @@ function formatThresholdSlug(threshold: number): string {
     .replace(/[^a-zA-Z0-9_-]/g, '-');
 }
 
+export function toForecastSearchConfig(filter: ExportFilterConfig): ForecastSearchConfig {
+  return {
+    combinator: filter.tempCombinator,
+    conditions: filter.tempConditions.map((cond) => ({
+      id: cond.id,
+      dayOffset: cond.dayOffset ?? 3,
+      tempMetric: cond.tempMetric ?? 'max',
+      operator: cond.operator,
+      value: cond.value,
+    })),
+  };
+}
+
 export function resolveForecastExportDetails(
   filter: ExportFilterConfig,
+  forecast: StatesForecastResponse | null | undefined,
   unit: TempUnit,
   timeZoneMode: TimeZoneMode = 'local',
+  localNow = new Date(),
 ): ResolvedForecastExportDetails | null {
-  if (filter.mode !== 'forecast' || !filter.forecastContext) return null;
-  const { forecast, config, previewOffset, localNowMs } = filter.forecastContext;
-  const localNow = localNowMs !== undefined ? new Date(localNowMs) : new Date();
+  if (filter.mode !== 'temperature' || filter.tempSource !== 'forecast' || !forecast) {
+    return null;
+  }
+  const config = toForecastSearchConfig(filter);
   const evaluation = evaluateForecastSearch(forecast, config, unit, localNow, timeZoneMode);
   const slotByOffset = new Map(evaluation.slots.map((s) => [s.offset, s]));
   const referencedSlots = evaluation.referencedOffsets
     .map((offset) => slotByOffset.get(offset))
     .filter((s): s is ResolvedForecastDaySlot => Boolean(s));
   const previewSlot =
-    slotByOffset.get(previewOffset) ??
+    (filter.forecastPreviewOffset !== undefined
+      ? slotByOffset.get(filter.forecastPreviewOffset)
+      : undefined) ??
     referencedSlots[referencedSlots.length - 1] ??
     evaluation.slots[0] ??
     null;
-
-  const selectedSet = new Set(filter.selectedCodes);
-  const rows = evaluation.matches.filter((m) => selectedSet.has(m.state.code));
 
   return {
     forecast,
@@ -288,8 +291,7 @@ export function resolveForecastExportDetails(
     evaluation,
     previewSlot,
     referencedSlots,
-    rows,
-    matchedTotalCount: evaluation.matches.length,
+    rows: evaluation.matches,
   };
 }
 
@@ -353,7 +355,9 @@ export function resolveExportSelection(
   unit: TempUnit,
   timelineIndex: number,
   useTimeline: boolean,
+  forecast: StatesForecastResponse | null = null,
   timeZoneMode: TimeZoneMode = 'local',
+  localNow = new Date(),
 ): ResolvedExportSelection {
   const allSorted = getSortedStates(dataset.states);
   if (scope !== 'custom') {
@@ -385,15 +389,15 @@ export function resolveExportSelection(
     };
   }
 
-  if (filter.mode === 'forecast') {
-    const details = resolveForecastExportDetails(filter, unit, timeZoneMode);
+  if (filter.tempSource === 'forecast' && forecast) {
+    const details = resolveForecastExportDetails(filter, forecast, unit, timeZoneMode, localNow);
     if (!details || !details.previewSlot) {
       return {
         states: [],
         isFiltered: true,
         filterSummary: null,
         filenameBase: 'us-states-forecast',
-        emptyReason: 'Run a search in Swimming Creatures Mode to populate forecast export data.',
+        emptyReason: `Enter a temperature value in °${unit} to filter forecasted states.`,
       };
     }
 
@@ -432,19 +436,12 @@ export function resolveExportSelection(
           )
         : 'us-states-forecast';
 
-    const emptyReason =
-      details.evaluation.activeConditionCount === 0 || details.matchedTotalCount === 0
-        ? details.evaluation.emptyReason
-        : states.length === 0
-          ? 'Select one or more matched states above to include in your report.'
-          : null;
-
     return {
       states,
       isFiltered: true,
       filterSummary: details.evaluation.filterSummary,
       filenameBase,
-      emptyReason,
+      emptyReason: details.evaluation.emptyReason,
     };
   }
 
@@ -505,7 +502,9 @@ export function resolveExportContext(
   unit: TempUnit,
   timelineIndex: number,
   useTimeline: boolean,
+  forecast: StatesForecastResponse | null = null,
   timeZoneMode: TimeZoneMode = 'local',
+  localNow = new Date(),
 ): ExportContext {
   const activeScope: ExportScope = scope === 'state' && !detail ? 'national' : scope;
   const showState = activeScope === 'state' && detail !== null;
@@ -517,12 +516,18 @@ export function resolveExportContext(
     unit,
     timelineIndex,
     useTimeline,
+    forecast,
     timeZoneMode,
+    localNow,
   );
   const stateAlerts = detail?.alerts.length ? detail.alerts : alerts;
   const count = selection.states.length;
   const stateCountLabel = `${count} ${count === 1 ? 'State' : 'States'}`;
-  const isForecastMode = activeScope === 'custom' && filter.mode === 'forecast' && Boolean(filter.forecastContext);
+  const isForecastMode =
+    activeScope === 'custom' &&
+    filter.mode === 'temperature' &&
+    filter.tempSource === 'forecast' &&
+    Boolean(forecast);
 
   let reportTitle: string;
   let previewTitle: string;
@@ -546,7 +551,7 @@ export function resolveExportContext(
         ? 'United States Custom Weather Report'
         : 'United States 50-State Weather Report';
     previewTitle = isForecastMode
-      ? `Swimming Creatures Forecast Preview (${stateCountLabel})`
+      ? `Custom Forecast Briefing Preview (${stateCountLabel})`
       : activeScope === 'custom'
         ? `Custom Weather Briefing Preview (${stateCountLabel})`
         : '50-State Weather Briefing Preview';
@@ -579,58 +584,59 @@ export function buildFilteredDatasetPayload(
   selection: ResolvedExportSelection,
   filter: ExportFilterConfig,
   unit: TempUnit,
+  forecast: StatesForecastResponse | null = null,
   timeZoneMode: TimeZoneMode = 'local',
+  localNow = new Date(),
 ): FilteredDatasetPayload {
   if (!selection.isFiltered) return dataset;
 
-  if (filter.mode === 'forecast') {
-    const details = resolveForecastExportDetails(filter, unit, timeZoneMode);
-    if (details) {
-      const states: Record<string, StateForecastSnapshot> = {};
-      for (const row of details.rows) {
-        states[row.state.code] = row.state;
-      }
-      const slotByOffset = new Map(details.evaluation.slots.map((s) => [s.offset, s]));
-      const activeConditions = details.config.conditions
-        .map((c) => {
-          const threshold = parseTempThreshold(c.value);
-          const slot = slotByOffset.get(c.dayOffset);
-          if (threshold === null || !slot) return null;
-          return {
-            dayOffset: c.dayOffset,
-            date: slot.date,
-            tempMetric: c.tempMetric,
-            operator: c.operator,
-            value: threshold,
-            unit,
-          };
-        })
-        .filter((c): c is NonNullable<typeof c> => Boolean(c));
-
-      return {
-        source: details.forecast.source,
-        fetchedAt: details.forecast.fetchedAt,
-        forecastDate: details.previewSlot?.date ?? null,
-        forecastLabel: details.previewSlot?.label ?? null,
-        dates: details.forecast.dates,
-        states,
-        exportFilter: {
-          mode: 'forecast',
-          summary: selection.filterSummary,
-          matchedCount: details.rows.length,
-          totalStates: Object.keys(details.forecast.states).length,
-          selectedCodes: details.rows.map((r) => r.state.code),
-          ...(activeConditions.length > 0
-            ? {
-                temperatureFilter: {
-                  combinator: details.config.combinator,
-                  conditions: activeConditions,
-                },
-              }
-            : {}),
-        },
-      };
+  const details = resolveForecastExportDetails(filter, forecast, unit, timeZoneMode, localNow);
+  if (details) {
+    const states: Record<string, StateForecastSnapshot> = {};
+    for (const row of details.rows) {
+      states[row.state.code] = row.state;
     }
+    const slotByOffset = new Map(details.evaluation.slots.map((s) => [s.offset, s]));
+    const activeConditions = details.config.conditions
+      .map((c) => {
+        const threshold = parseTempThreshold(c.value);
+        const slot = slotByOffset.get(c.dayOffset);
+        if (threshold === null || !slot) return null;
+        return {
+          dayOffset: c.dayOffset,
+          date: slot.date,
+          tempMetric: c.tempMetric,
+          operator: c.operator,
+          value: threshold,
+          unit,
+        };
+      })
+      .filter((c): c is NonNullable<typeof c> => Boolean(c));
+
+    return {
+      source: details.forecast.source,
+      fetchedAt: details.forecast.fetchedAt,
+      forecastDate: details.previewSlot?.date ?? null,
+      forecastLabel: details.previewSlot?.label ?? null,
+      dates: details.forecast.dates,
+      states,
+      exportFilter: {
+        mode: 'temperature',
+        tempSource: 'forecast',
+        summary: selection.filterSummary,
+        matchedCount: details.rows.length,
+        totalStates: Object.keys(details.forecast.states).length,
+        selectedCodes: details.rows.map((r) => r.state.code),
+        ...(activeConditions.length > 0
+          ? {
+              temperatureFilter: {
+                combinator: details.config.combinator,
+                conditions: activeConditions,
+              },
+            }
+          : {}),
+      },
+    };
   }
 
   const states: Record<string, StateWeatherSnapshot> = {};

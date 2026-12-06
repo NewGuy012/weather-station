@@ -17,6 +17,7 @@ import { REGION_STATE_CODES, US_REGIONS } from '../../shared/states';
 import type {
   StateDetailResponse,
   StateWeatherSnapshot,
+  StatesForecastResponse,
   TempUnit,
   TimeZoneMode,
   USRegion,
@@ -37,6 +38,7 @@ import {
   TEMP_OPERATOR_META,
   type TempCondition,
   type TempConditionOperator,
+  type TempFilterSource,
   buildFilteredDatasetPayload,
   buildForecastStatesCsv,
   buildStateDetailCsv,
@@ -49,7 +51,15 @@ import {
   resolveForecastExportDetails,
   triggerDownload,
 } from '../utils/exporters';
-import { FORECAST_METRIC_META, type ForecastDayOffset } from '../utils/forecastSearch';
+import {
+  FORECAST_DAY_OFFSETS,
+  FORECAST_METRIC_META,
+  FORECAST_TEMP_METRICS,
+  type ForecastDayOffset,
+  type ForecastTempMetric,
+  getForecastTempRange,
+  resolveForecastDaySlots,
+} from '../utils/forecastSearch';
 import { resolveStateSlice } from '../utils/scales';
 import { formatTimestampLabel } from '../utils/time';
 import { useDismiss } from '../utils/useDismiss';
@@ -93,6 +103,7 @@ interface ExportModalProps {
   filter: ExportFilterConfig;
   onFilterChange: (next: ExportFilterConfig) => void;
   dataset: WeatherDatasetResponse | null;
+  forecast?: StatesForecastResponse | null;
   detail: StateDetailResponse | null;
   alerts?: WeatherAlert[];
   unit: TempUnit;
@@ -100,6 +111,7 @@ interface ExportModalProps {
   useTimeline: boolean;
   isDark: boolean;
   timeZoneMode?: TimeZoneMode;
+  referenceNow?: Date;
   mapContainerRef: React.RefObject<HTMLDivElement | null>;
   onEditForecastSearch?: () => void;
 }
@@ -288,82 +300,206 @@ function TempFilterPanel({
   totalCount,
   unit,
   tempRange,
+  forecast,
+  forecastDetails,
+  timeZoneMode = 'local',
+  referenceNow,
   onUpdateFilter,
+  onEditForecastSearch,
 }: {
   filter: ExportFilterConfig;
   matchedCount: number;
   totalCount: number;
   unit: TempUnit;
   tempRange: { min: number; max: number } | null;
+  forecast?: StatesForecastResponse | null;
+  forecastDetails?: ResolvedForecastExportDetails | null;
+  timeZoneMode?: TimeZoneMode;
+  referenceNow?: Date;
   onUpdateFilter: (next: ExportFilterConfig) => void;
+  onEditForecastSearch?: () => void;
 }) {
-  const updateCondition = (id: string, patch: Partial<Pick<TempCondition, 'operator' | 'value'>>) => {
+  const isForecast = filter.tempSource === 'forecast' && Boolean(forecast);
+  const defaultDayOffset: ForecastDayOffset = filter.forecastPreviewOffset ?? 3;
+  const forecastSlots = useMemo(
+    () => (forecast ? resolveForecastDaySlots(forecast, referenceNow ?? new Date(), timeZoneMode) : []),
+    [forecast, referenceNow, timeZoneMode],
+  );
+  const referencedSlots = forecastDetails?.referencedSlots ?? [];
+  const previewSlot = forecastDetails?.previewSlot ?? null;
+  const firstCond = filter.tempConditions[0];
+  const activeForecastSlot =
+    previewSlot ??
+    forecastSlots.find((s) => s.offset === (firstCond?.dayOffset ?? defaultDayOffset)) ??
+    forecastSlots[0] ??
+    null;
+  const rangeMetric: ForecastTempMetric = firstCond?.tempMetric ?? 'max';
+  const forecastRange = useMemo(() => {
+    if (!isForecast || !forecast || !activeForecastSlot) return null;
+    return getForecastTempRange(forecast, activeForecastSlot.date, rangeMetric, unit);
+  }, [isForecast, forecast, activeForecastSlot, rangeMetric, unit]);
+
+  const setTempSource = (nextSource: TempFilterSource) => {
+    onUpdateFilter({
+      ...filter,
+      tempSource: nextSource,
+      ...(nextSource === 'forecast'
+        ? {
+            forecastPreviewOffset: filter.forecastPreviewOffset ?? 3,
+            tempConditions: filter.tempConditions.map((c) => ({
+              ...c,
+              dayOffset: c.dayOffset ?? 3,
+              tempMetric: c.tempMetric ?? 'max',
+            })),
+          }
+        : {}),
+    });
+  };
+
+  const updateCondition = (
+    id: string,
+    patch: Partial<Pick<TempCondition, 'dayOffset' | 'tempMetric' | 'operator' | 'value'>>,
+  ) => {
     onUpdateFilter({
       ...filter,
       tempConditions: filter.tempConditions.map((c) => (c.id === id ? { ...c, ...patch } : c)),
     });
   };
 
-  const clearConditions = () => {
-    const first = filter.tempConditions[0];
+  const addCondition = () => {
+    const next = createTempCondition('gt', '');
+    if (isForecast) {
+      next.dayOffset = previewSlot?.offset ?? defaultDayOffset;
+      next.tempMetric = 'max';
+    }
     onUpdateFilter({
       ...filter,
-      tempConditions: [
-        first
-          ? { id: first.id, operator: filter.tempConditions.length > 1 ? 'gt' : first.operator, value: '' }
-          : createTempCondition('gt', ''),
-      ],
+      tempConditions: [...filter.tempConditions, next],
     });
   };
+
+  const clearConditions = () => {
+    const first = filter.tempConditions[0];
+    const fallback = createTempCondition('gt', '');
+    const base: TempCondition = first
+      ? {
+          id: first.id,
+          operator: filter.tempConditions.length > 1 ? 'gt' : first.operator,
+          value: '',
+          ...(isForecast
+            ? { dayOffset: first.dayOffset ?? defaultDayOffset, tempMetric: first.tempMetric ?? 'max' }
+            : {}),
+        }
+      : isForecast
+        ? { ...fallback, dayOffset: defaultDayOffset, tempMetric: 'max' }
+        : fallback;
+    onUpdateFilter({
+      ...filter,
+      tempConditions: [base],
+    });
+  };
+
+  const selectCls =
+    'h-8 cursor-pointer appearance-none rounded-lg border border-slate-200 bg-slate-50/90 pr-7 pl-2.5 text-xs font-medium text-slate-800 transition hover:border-slate-300 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-100 dark:hover:border-slate-600 dark:[color-scheme:dark]';
+  const optionCls = 'bg-white text-slate-900 dark:bg-slate-900 dark:text-slate-100';
 
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">Match</span>
-          <div
-            role="group"
-            aria-label="Temperature condition combinator"
-            className="flex items-center rounded-xl bg-slate-200/70 p-0.5 text-[11px] font-semibold dark:bg-slate-800"
-          >
-            {TEMP_COMBINATORS.map((comb) => {
-              const active = filter.tempCombinator === comb;
-              return (
+        <div className="flex flex-wrap items-center gap-2.5">
+          {forecast && (
+            <div className="flex items-center gap-1.5">
+              <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">Source</span>
+              <div
+                role="group"
+                aria-label="Temperature condition data source"
+                className="flex items-center rounded-xl bg-slate-200/70 p-0.5 text-[11px] font-semibold dark:bg-slate-800"
+              >
                 <button
-                  key={comb}
                   type="button"
-                  onClick={() => onUpdateFilter({ ...filter, tempCombinator: comb })}
-                  aria-pressed={active}
-                  title={
-                    comb === 'or'
-                      ? 'Match any temperature condition (OR)'
-                      : 'Match all temperature conditions (AND)'
-                  }
-                  className={pillClass(active, 'px-2.5 py-0.5 uppercase')}
+                  onClick={() => setTempSource('snapshot')}
+                  aria-pressed={!isForecast}
+                  className={pillClass(!isForecast, 'px-2.5 py-0.5')}
                 >
-                  {comb.toUpperCase()}
+                  Snapshot
                 </button>
-              );
-            })}
+                <button
+                  type="button"
+                  onClick={() => setTempSource('forecast')}
+                  aria-pressed={isForecast}
+                  className={pillClass(isForecast, 'flex items-center gap-1 px-2.5 py-0.5')}
+                >
+                  <CalendarSearch size={11} />
+                  <span>Forecast</span>
+                </button>
+              </div>
+            </div>
+          )}
+
+          <div className="flex items-center gap-2">
+            <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">Match</span>
+            <div
+              role="group"
+              aria-label="Temperature condition combinator"
+              className="flex items-center rounded-xl bg-slate-200/70 p-0.5 text-[11px] font-semibold dark:bg-slate-800"
+            >
+              {TEMP_COMBINATORS.map((comb) => {
+                const active = filter.tempCombinator === comb;
+                return (
+                  <button
+                    key={comb}
+                    type="button"
+                    onClick={() => onUpdateFilter({ ...filter, tempCombinator: comb })}
+                    aria-pressed={active}
+                    title={
+                      comb === 'or'
+                        ? 'Match any temperature condition (OR)'
+                        : 'Match all temperature conditions (AND)'
+                    }
+                    className={pillClass(active, 'px-2.5 py-0.5 uppercase')}
+                  >
+                    {comb.toUpperCase()}
+                  </button>
+                );
+              })}
+            </div>
+            <span className="text-[11px] text-slate-500 dark:text-slate-400">
+              {filter.tempCombinator === 'or' ? 'any condition' : 'all conditions'}
+            </span>
           </div>
-          <span className="text-[11px] text-slate-500 dark:text-slate-400">
-            {filter.tempCombinator === 'or' ? 'any condition' : 'all conditions'}
-          </span>
         </div>
 
-        <div className="flex items-center gap-2 text-[11px]">
+        <div className="flex flex-wrap items-center gap-2 text-[11px]">
+          {isForecast && referencedSlots.length > 1 && (
+            <div className="flex items-center gap-1">
+              <span className="text-slate-400">Day:</span>
+              <div className="flex items-center rounded-lg bg-slate-200/70 p-0.5 font-medium dark:bg-slate-800">
+                {referencedSlots.map((slot) => {
+                  const active = previewSlot?.offset === slot.offset;
+                  return (
+                    <button
+                      key={slot.offset}
+                      type="button"
+                      onClick={() =>
+                        onUpdateFilter({ ...filter, forecastPreviewOffset: slot.offset })
+                      }
+                      aria-pressed={active}
+                      className={pillClass(active, 'px-2 py-0.5')}
+                    >
+                      {slot.shortLabel}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
           <span className="font-medium text-slate-500 tabular-nums dark:text-slate-400">
             <span className="font-semibold text-slate-800 dark:text-slate-200">{matchedCount}</span> of{' '}
             {totalCount} matched
           </span>
           <button
             type="button"
-            onClick={() =>
-              onUpdateFilter({
-                ...filter,
-                tempConditions: [...filter.tempConditions, createTempCondition('gt', '')],
-              })
-            }
+            onClick={addCondition}
             className={`flex items-center gap-1 ${secondaryBtnClass}`}
           >
             <Plus size={12} />
@@ -389,7 +525,9 @@ function TempFilterPanel({
           >
             <div className="flex w-11 shrink-0 items-center">
               {idx === 0 ? (
-                <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">Temp</span>
+                <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                  {isForecast ? 'When' : 'Temp'}
+                </span>
               ) : (
                 <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold tracking-wide text-slate-600 uppercase dark:bg-slate-800 dark:text-sky-400">
                   {filter.tempCombinator.toUpperCase()}
@@ -397,23 +535,73 @@ function TempFilterPanel({
               )}
             </div>
 
-            <div className="relative flex min-w-[11rem] flex-1 items-center sm:flex-initial">
+            {isForecast && (
+              <>
+                <div className="relative flex items-center">
+                  <select
+                    value={cond.dayOffset ?? defaultDayOffset}
+                    onChange={(e) =>
+                      updateCondition(cond.id, {
+                        dayOffset: Number(e.target.value) as ForecastDayOffset,
+                      })
+                    }
+                    aria-label={`Temperature condition ${idx + 1} forecast day`}
+                    className={`${selectCls} w-36`}
+                  >
+                    {FORECAST_DAY_OFFSETS.map((offset) => {
+                      const slot = forecastSlots.find((s) => s.offset === offset);
+                      const fallback = offset === 0 ? 'Today' : `+${offset}d`;
+                      return (
+                        <option key={offset} value={offset} className={optionCls}>
+                          {slot ? slot.label : fallback}
+                        </option>
+                      );
+                    })}
+                  </select>
+                  <ChevronDown
+                    size={13}
+                    className="pointer-events-none absolute right-2 text-slate-400"
+                  />
+                </div>
+
+                <div className="relative flex items-center">
+                  <select
+                    value={cond.tempMetric ?? 'max'}
+                    onChange={(e) =>
+                      updateCondition(cond.id, {
+                        tempMetric: e.target.value as ForecastTempMetric,
+                      })
+                    }
+                    aria-label={`Temperature condition ${idx + 1} metric`}
+                    className={`${selectCls} w-20`}
+                  >
+                    {FORECAST_TEMP_METRICS.map((metric) => (
+                      <option key={metric} value={metric} className={optionCls}>
+                        {FORECAST_METRIC_META[metric].shortLabel}
+                      </option>
+                    ))}
+                  </select>
+                  <ChevronDown
+                    size={13}
+                    className="pointer-events-none absolute right-2 text-slate-400"
+                  />
+                </div>
+              </>
+            )}
+
+            <div className="relative flex min-w-[10.5rem] flex-1 items-center sm:flex-initial">
               <select
                 value={cond.operator}
                 onChange={(e) =>
                   updateCondition(cond.id, { operator: e.target.value as TempConditionOperator })
                 }
                 aria-label={`Temperature condition ${idx + 1} operator`}
-                className="h-8 w-full cursor-pointer appearance-none rounded-lg border border-slate-200 bg-slate-50/90 pr-8 pl-2.5 text-xs font-medium text-slate-800 transition hover:border-slate-300 focus:border-sky-500 focus:outline-none sm:w-56 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-100 dark:hover:border-slate-600 dark:[color-scheme:dark]"
+                className={`${selectCls} w-full pr-8 ${isForecast ? 'sm:w-44' : 'sm:w-56'}`}
               >
                 {TEMP_OPERATORS.map((op) => {
                   const meta = TEMP_OPERATOR_META[op];
                   return (
-                    <option
-                      key={op}
-                      value={op}
-                      className="bg-white text-slate-900 dark:bg-slate-900 dark:text-slate-100"
-                    >
+                    <option key={op} value={op} className={optionCls}>
                       {meta.symbol} {meta.label}
                     </option>
                   );
@@ -461,170 +649,27 @@ function TempFilterPanel({
         ))}
       </div>
 
-      <div className="text-[11px] text-slate-500 tabular-nums dark:text-slate-400">
-        {tempRange
-          ? `Snapshot temperature range: ${tempRange.min}°${unit} – ${tempRange.max}°${unit} (compared against displayed rounded temp)`
-          : 'Enter a temperature threshold to filter states.'}
+      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 tabular-nums dark:text-slate-400">
+        <span>
+          {isForecast
+            ? forecastRange
+              ? `${activeForecastSlot?.label ?? 'Forecast'} ${FORECAST_METRIC_META[rangeMetric].shortLabel} range: ${forecastRange.min}°${unit} – ${forecastRange.max}°${unit} (compared against rounded forecast °${unit})`
+              : 'Enter a forecast temperature threshold to filter states.'
+            : tempRange
+              ? `Snapshot temperature range: ${tempRange.min}°${unit} – ${tempRange.max}°${unit} (compared against displayed rounded temp)`
+              : 'Enter a temperature threshold to filter states.'}
+        </span>
+        {isForecast && onEditForecastSearch && (
+          <button
+            type="button"
+            onClick={onEditForecastSearch}
+            className={`flex items-center gap-1 ${secondaryBtnClass}`}
+          >
+            <CalendarSearch size={11} />
+            <span>Edit in Swimming Creatures Mode</span>
+          </button>
+        )}
       </div>
-    </div>
-  );
-}
-
-function ForecastExportFilterPanel({
-  filter,
-  details,
-  unit,
-  onUpdateFilter,
-  onEditForecastSearch,
-}: {
-  filter: ExportFilterConfig;
-  details: ResolvedForecastExportDetails;
-  unit: TempUnit;
-  onUpdateFilter: (next: ExportFilterConfig) => void;
-  onEditForecastSearch?: () => void;
-}) {
-  const { evaluation, previewSlot, referencedSlots, rows } = details;
-  const selectedSet = new Set(filter.selectedCodes);
-  const allMatchedCodes = evaluation.matches.map((m) => m.state.code);
-  const allChecked =
-    allMatchedCodes.length > 0 && allMatchedCodes.every((code) => selectedSet.has(code));
-
-  const toggleCode = (code: string) => {
-    const next = new Set(filter.selectedCodes);
-    if (next.has(code)) next.delete(code);
-    else next.add(code);
-    onUpdateFilter({ ...filter, selectedCodes: Array.from(next) });
-  };
-
-  const setPreviewOffset = (offset: ForecastDayOffset) => {
-    if (!filter.forecastContext) return;
-    onUpdateFilter({
-      ...filter,
-      forecastContext: { ...filter.forecastContext, previewOffset: offset },
-    });
-  };
-
-  return (
-    <div className="space-y-2.5">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-2 text-[11px]">
-          <span className="font-medium text-slate-500 dark:text-slate-400">
-            Temperature Conditions ({details.config.combinator.toUpperCase()}):
-          </span>
-          {evaluation.filterSummary && (
-            <span className="rounded-md bg-sky-50 px-2 py-0.5 font-semibold text-sky-700 ring-1 ring-sky-200 dark:bg-sky-500/15 dark:text-sky-300 dark:ring-sky-500/30">
-              {evaluation.filterSummary}
-            </span>
-          )}
-        </div>
-
-        <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-          {referencedSlots.length > 1 && (
-            <div className="flex items-center gap-1">
-              <span className="text-slate-400">Day:</span>
-              <div className="flex items-center rounded-lg bg-slate-200/70 p-0.5 font-medium dark:bg-slate-800">
-                {referencedSlots.map((slot) => {
-                  const active = previewSlot?.offset === slot.offset;
-                  return (
-                    <button
-                      key={slot.offset}
-                      type="button"
-                      onClick={() => setPreviewOffset(slot.offset)}
-                      aria-pressed={active}
-                      className={pillClass(active, 'px-2 py-0.5')}
-                    >
-                      {slot.shortLabel}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-          {onEditForecastSearch && (
-            <button
-              type="button"
-              onClick={onEditForecastSearch}
-              className={secondaryBtnClass}
-            >
-              Edit in Swimming Creatures Mode
-            </button>
-          )}
-        </div>
-      </div>
-
-      {evaluation.matches.length > 0 && (
-        <div className="space-y-1.5">
-          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-            <span className="font-medium text-slate-500 tabular-nums dark:text-slate-400">
-              <span className="font-semibold text-slate-800 dark:text-slate-200">{rows.length}</span> of{' '}
-              {evaluation.matches.length} matched states selected
-            </span>
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => onUpdateFilter({ ...filter, selectedCodes: allMatchedCodes })}
-                disabled={allChecked}
-                className={secondaryBtnClass}
-              >
-                Select All Matched
-              </button>
-              <button
-                type="button"
-                onClick={() => onUpdateFilter({ ...filter, selectedCodes: [] })}
-                disabled={rows.length === 0}
-                className={secondaryBtnClass}
-              >
-                Clear
-              </button>
-            </div>
-          </div>
-
-          <div className="max-h-36 overflow-y-auto rounded-xl border border-slate-200 bg-white p-2 dark:border-slate-700/80 dark:bg-slate-950/60">
-            <div className="grid grid-cols-2 gap-1 sm:grid-cols-3 md:grid-cols-4">
-              {evaluation.matches.map(({ state, dayByDate }) => {
-                const checked = selectedSet.has(state.code);
-                const day = previewSlot ? dayByDate[previewSlot.date] : undefined;
-                return (
-                  <button
-                    key={state.code}
-                    type="button"
-                    role="switch"
-                    aria-checked={checked}
-                    onClick={() => toggleCode(state.code)}
-                    title={
-                      day
-                        ? `${state.name} (${state.code}) — High ${formatTemp(day.tempMaxF, unit, true)} / Low ${formatTemp(day.tempMinF, unit, true)}`
-                        : `${state.name} (${state.code})`
-                    }
-                    className={`flex items-center justify-between gap-1.5 rounded-lg border px-2 py-1 text-left text-[11px] transition ${
-                      checked
-                        ? 'border-sky-500/70 bg-sky-50 text-sky-950 dark:border-sky-400/60 dark:bg-sky-500/20 dark:text-sky-100'
-                        : 'border-transparent bg-slate-50/70 text-slate-700 hover:border-slate-200 hover:bg-slate-100 dark:bg-slate-900/70 dark:text-slate-300 dark:hover:border-slate-700 dark:hover:bg-slate-800'
-                    }`}
-                  >
-                    <span className="flex min-w-0 items-center gap-1.5">
-                      <span
-                        aria-hidden="true"
-                        className={`flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded border ${
-                          checked
-                            ? 'border-sky-600 bg-sky-600 text-white dark:border-sky-400 dark:bg-sky-400 dark:text-slate-950'
-                            : 'border-slate-300 bg-white dark:border-slate-600 dark:bg-slate-950'
-                        }`}
-                      >
-                        {checked && <Check size={9} />}
-                      </span>
-                      <span className="truncate font-medium">{state.name}</span>
-                    </span>
-                    <span className="shrink-0 text-[10px] text-slate-400 tabular-nums">
-                      {day ? formatTemp(day.tempMaxF, unit) : state.code}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }
@@ -879,6 +924,7 @@ export function ExportModal({
   filter,
   onFilterChange,
   dataset,
+  forecast = null,
   detail,
   alerts = [],
   unit,
@@ -886,11 +932,14 @@ export function ExportModal({
   useTimeline,
   isDark,
   timeZoneMode = 'local',
+  referenceNow,
   mapContainerRef,
   onEditForecastSearch,
 }: ExportModalProps) {
   const [pngBusy, setPngBusy] = useState(false);
   const [pngError, setPngError] = useState<string | null>(null);
+  const [fallbackNow] = useState(() => new Date());
+  const resolvedNow = referenceNow ?? fallbackNow;
   useDismiss(open, onClose);
 
   const setFormat = (next: ExportFormat) => {
@@ -920,15 +969,17 @@ export function ExportModal({
             unit,
             timelineIndex,
             useTimeline,
+            forecast,
             timeZoneMode,
+            resolvedNow,
           )
         : null,
-    [dataset, scope, filter, detail, alerts, unit, timelineIndex, useTimeline, timeZoneMode],
+    [dataset, scope, filter, detail, alerts, unit, timelineIndex, useTimeline, forecast, timeZoneMode, resolvedNow],
   );
 
   const forecastDetails = useMemo(
-    () => resolveForecastExportDetails(filter, unit, timeZoneMode),
-    [filter, unit, timeZoneMode],
+    () => resolveForecastExportDetails(filter, forecast, unit, timeZoneMode, resolvedNow),
+    [filter, forecast, unit, timeZoneMode, resolvedNow],
   );
 
   const tempRange = useMemo(
@@ -944,14 +995,13 @@ export function ExportModal({
   const isCustomEmpty = activeScope === 'custom' && selection.states.length === 0;
   const isSelectStates = activeScope === 'custom' && filter.mode === 'states';
   const isTempConditions = activeScope === 'custom' && filter.mode === 'temperature';
-  const isForecastSearch = activeScope === 'custom' && filter.mode === 'forecast' && Boolean(forecastDetails);
+  const isForecastSearch = isTempConditions && filter.tempSource === 'forecast' && Boolean(forecastDetails);
   const selectStatesCount = isSelectStates
     ? selection.states.length
     : filter.selectedCodes.length > 0
       ? filter.selectedCodes.length
       : null;
   const tempConditionsCount = isTempConditions ? selection.states.length : null;
-  const forecastCount = isForecastSearch ? selection.states.length : null;
 
   const selectCustomScope = (mode: CustomFilterMode) => {
     onScopeChange('custom');
@@ -1012,7 +1062,7 @@ export function ExportModal({
           JSON.stringify(
             showState && detail
               ? detail
-              : buildFilteredDatasetPayload(dataset, selection, filter, unit, timeZoneMode),
+              : buildFilteredDatasetPayload(dataset, selection, filter, unit, forecast, timeZoneMode, resolvedNow),
             null,
             2,
           ),
@@ -1131,20 +1181,6 @@ export function ExportModal({
                     <span className={countBadgeClass(isTempConditions)}>{tempConditionsCount}</span>
                   )}
                 </button>
-                {filter.forecastContext && (
-                  <button
-                    type="button"
-                    onClick={() => selectCustomScope('forecast')}
-                    aria-pressed={isForecastSearch}
-                    className={pillClass(isForecastSearch, 'flex items-center gap-1.5 px-3 py-1.5')}
-                  >
-                    <CalendarSearch size={12} />
-                    <span>Swimming Creatures</span>
-                    {forecastCount !== null && (
-                      <span className={countBadgeClass(isForecastSearch)}>{forecastCount}</span>
-                    )}
-                  </button>
-                )}
               </div>
             </div>
           )}
@@ -1213,22 +1249,23 @@ export function ExportModal({
                   useTimeline={useTimeline}
                   onChangeSelectedCodes={(selectedCodes) => updateFilter({ ...filter, selectedCodes })}
                 />
-              ) : filter.mode === 'forecast' && forecastDetails ? (
-                <ForecastExportFilterPanel
-                  filter={filter}
-                  details={forecastDetails}
-                  unit={unit}
-                  onUpdateFilter={updateFilter}
-                  onEditForecastSearch={onEditForecastSearch}
-                />
               ) : (
                 <TempFilterPanel
                   filter={filter}
                   matchedCount={selection.states.length}
-                  totalCount={allSortedStates.length}
+                  totalCount={
+                    isForecastSearch && forecastDetails
+                      ? Object.keys(forecastDetails.forecast.states).length
+                      : allSortedStates.length
+                  }
                   unit={unit}
                   tempRange={tempRange}
+                  forecast={forecast}
+                  forecastDetails={isForecastSearch ? forecastDetails : null}
+                  timeZoneMode={timeZoneMode}
+                  referenceNow={resolvedNow}
                   onUpdateFilter={updateFilter}
+                  onEditForecastSearch={onEditForecastSearch}
                 />
               )}
             </div>
@@ -1245,7 +1282,11 @@ export function ExportModal({
             selection={selection}
             forecastDetails={isForecastSearch ? forecastDetails : null}
             stateAlerts={stateAlerts}
-            totalStatesCount={allSortedStates.length}
+            totalStatesCount={
+              isForecastSearch && forecastDetails
+                ? Object.keys(forecastDetails.forecast.states).length
+                : allSortedStates.length
+            }
             previewTitle={previewTitle}
             pngTitle={pngTitle}
             pngFilename={filenames.png}

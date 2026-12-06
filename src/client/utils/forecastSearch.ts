@@ -7,6 +7,8 @@ import type {
 } from '../../shared/types';
 import { convertTemp } from '../../shared/units';
 import {
+  type ForecastDayOffset,
+  type ForecastTempMetric,
   TEMP_OPERATOR_META,
   type TempConditionCombinator,
   type TempConditionOperator,
@@ -16,8 +18,7 @@ import {
 } from './tempConditions';
 import { formatUtcDateLabel } from './time';
 
-export type ForecastTempMetric = 'max' | 'min' | 'mean';
-export type ForecastDayOffset = 0 | 1 | 2 | 3;
+export type { ForecastDayOffset, ForecastTempMetric };
 
 export interface ForecastTempCondition {
   id: string;
