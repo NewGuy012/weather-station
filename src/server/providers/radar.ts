@@ -33,8 +33,7 @@ export function parseNoaaCapabilitiesTimes(xml: string, maxFrames = 12): string[
     if (!ISO_UTC_TS_RE.test(trimmed)) continue;
     const ms = Date.parse(trimmed);
     if (!Number.isFinite(ms)) continue;
-    // NOAA MRMS timestamps carry non-zero second offsets (e.g. :09Z, :55Z) and advertise
-    // nearestValue="1". Snap to the nearest minute so /api/radar/image keeps minute-bounded keys.
+    // Snap NOAA MRMS second offsets (nearestValue="1") to whole minutes for bounded cache keys
     const canonical = formatUtcIsoSeconds(Math.round(ms / 60_000) * 60_000);
     if (!seen.has(canonical)) {
       seen.add(canonical);

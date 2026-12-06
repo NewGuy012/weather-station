@@ -2,6 +2,7 @@ import { clamp } from '../../shared/units';
 
 const DEFAULT_RETRIES = 2;
 const MAX_RETRY_AFTER_MS = 2000;
+const TEXT_DECODER = new TextDecoder();
 let defaultRetryBaseMs = 250;
 
 export function setRetryBaseDelayMs(ms: number): void {
@@ -30,23 +31,29 @@ class RetryableHttpError extends Error {
   }
 }
 
-export function isRateLimitError(err: unknown): boolean {
+function findInErrorChain<T>(err: unknown, match: (cur: unknown) => T | undefined): T | undefined {
   for (let cur: unknown = err, depth = 0; cur && depth < 4; depth += 1) {
-    if (cur instanceof RateLimitError) return true;
-    if (cur instanceof RetryableHttpError && cur.status === 429) return true;
-    cur = cur instanceof Error ? cur.cause : null;
-  }
-  return false;
-}
-
-export function getUpstreamRetryDelayMs(err: unknown): number | undefined {
-  for (let cur: unknown = err, depth = 0; cur && depth < 4; depth += 1) {
-    if (cur instanceof RateLimitError && cur.retryAfterMs !== undefined) {
-      return cur.retryAfterMs;
-    }
+    const found = match(cur);
+    if (found !== undefined) return found;
     cur = cur instanceof Error ? cur.cause : null;
   }
   return undefined;
+}
+
+export function isRateLimitError(err: unknown): boolean {
+  return Boolean(
+    findInErrorChain(err, (cur) =>
+      cur instanceof RateLimitError || (cur instanceof RetryableHttpError && cur.status === 429)
+        ? true
+        : undefined,
+    ),
+  );
+}
+
+export function getUpstreamRetryDelayMs(err: unknown): number | undefined {
+  return findInErrorChain(err, (cur) =>
+    cur instanceof RateLimitError && cur.retryAfterMs !== undefined ? cur.retryAfterMs : undefined,
+  );
 }
 
 interface FetchRetryOptions {
@@ -116,36 +123,33 @@ function isRetryableStatus(status: number): boolean {
   return status === 429 || (status >= 500 && status <= 504);
 }
 
-function parseRawRetryAfterMs(headerValue: string | null, now = Date.now()): number | undefined {
-  if (!headerValue) return undefined;
-  const trimmed = headerValue.trim();
+function parseDelayHeaderMs(
+  headerValue: string | null,
+  mode: 'retry-after' | 'reset',
+  now = Date.now(),
+): number | undefined {
+  const trimmed = headerValue?.trim();
   if (!trimmed) return undefined;
   if (/^\d+(\.\d+)?$/.test(trimmed)) {
-    return Math.max(0, Math.round(Number(trimmed) * 1000));
+    const val = Number(trimmed);
+    if (!Number.isFinite(val)) return undefined;
+    // Values >= 1e9 are Unix epoch seconds (e.g. Open-Meteo X-RateLimit-Reset)
+    const rawMs = mode === 'reset' && val >= 1_000_000_000 ? val * 1000 - now : val * 1000;
+    return Math.max(0, Math.round(rawMs));
   }
-  const timestamp = Date.parse(trimmed);
-  if (Number.isFinite(timestamp)) {
-    return Math.max(0, timestamp - now);
+  if (mode === 'retry-after') {
+    const timestamp = Date.parse(trimmed);
+    if (Number.isFinite(timestamp)) return Math.max(0, timestamp - now);
   }
   return undefined;
 }
 
-function parseRateLimitResetMs(headerValue: string | null, now = Date.now()): number | undefined {
-  if (!headerValue) return undefined;
-  const trimmed = headerValue.trim();
-  if (!/^\d+(\.\d+)?$/.test(trimmed)) return undefined;
-  const val = Number(trimmed);
-  if (!Number.isFinite(val)) return undefined;
-  // Values >= 1e9 are Unix epoch seconds (e.g. Open-Meteo X-RateLimit-Reset)
-  const rawMs = val >= 1_000_000_000 ? val * 1000 - now : val * 1000;
-  return Math.max(0, Math.round(rawMs));
-}
-
 function parseUpstreamRetryDelayMs(res: Response, now = Date.now()): number | undefined {
   return (
-    parseRawRetryAfterMs(res.headers.get('retry-after'), now) ??
-    parseRateLimitResetMs(
+    parseDelayHeaderMs(res.headers.get('retry-after'), 'retry-after', now) ??
+    parseDelayHeaderMs(
       res.headers.get('x-ratelimit-reset') ?? res.headers.get('ratelimit-reset'),
+      'reset',
       now,
     )
   );
@@ -240,7 +244,7 @@ export async function fetchBoundedText(
 ): Promise<string> {
   return retryWithBackoff(opts, async (attempt, maxRetries) => {
     const res = await fetchValidatedResponse(url, opts, attempt, maxRetries, false);
-    return new TextDecoder().decode(await readBoundedBytes(res, opts.maxBytes));
+    return TEXT_DECODER.decode(await readBoundedBytes(res, opts.maxBytes));
   });
 }
 

@@ -61,21 +61,25 @@ function extractAlertStates(ugcList: string[] | undefined): string[] {
 }
 
 const ALLOWED_GEOM_TYPES = new Set(['Polygon', 'MultiPolygon', 'GeometryCollection']);
+const MAX_GEO_DEPTH = 4;
 
 function clipText(val: unknown, maxLen: number): string {
   if (typeof val !== 'string') return '';
   return val.length > maxLen ? val.slice(0, maxLen) : val;
 }
 
-function sanitizeAlertGeometry(geom: NwsFeature['geometry']): GeoJsonFeature['geometry'] | null {
-  if (!geom || typeof geom !== 'object' || !ALLOWED_GEOM_TYPES.has(geom.type)) return null;
-  if (geom.type === 'GeometryCollection') {
-    const geoms = (geom as { geometries?: unknown }).geometries;
-    return Array.isArray(geoms) ? { type: 'GeometryCollection', geometries: geoms } : null;
+function sanitizeAlertGeometry(geom: unknown, depth = 0): GeoJsonFeature['geometry'] | null {
+  if (depth > MAX_GEO_DEPTH || !geom || typeof geom !== 'object') return null;
+  const g = geom as { type?: unknown; coordinates?: unknown; geometries?: unknown };
+  if (typeof g.type !== 'string' || !ALLOWED_GEOM_TYPES.has(g.type)) return null;
+  if (g.type === 'GeometryCollection') {
+    if (!Array.isArray(g.geometries)) return null;
+    const geometries = g.geometries
+      .map((sub) => sanitizeAlertGeometry(sub, depth + 1))
+      .filter((sub): sub is GeoJsonFeature['geometry'] => sub !== null);
+    return geometries.length > 0 ? { type: 'GeometryCollection', geometries } : null;
   }
-  return Array.isArray(geom.coordinates)
-    ? { type: geom.type, coordinates: geom.coordinates }
-    : null;
+  return Array.isArray(g.coordinates) ? { type: g.type, coordinates: g.coordinates } : null;
 }
 
 export function parseNwsAlerts(raw: NwsResponse): AlertsResponse {

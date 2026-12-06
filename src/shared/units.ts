@@ -136,6 +136,10 @@ export function aqiCategory(aqi: number | null): { label: string; color: string 
   return { label: 'Hazardous', color: '#991B1B' };
 }
 
+export function formatUv(uv: number): string {
+  return uv.toFixed(1).replace(/\.0$/, '');
+}
+
 export function uvCategory(uv: number | null): string {
   if (uv === null || !Number.isFinite(uv)) return 'N/A';
   if (uv < 3) return 'Low';

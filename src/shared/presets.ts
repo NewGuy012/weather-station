@@ -46,7 +46,7 @@ export const HISTORICAL_PRESETS: HistoricalPreset[] = [
 export const DEFAULT_HISTORICAL_PRESET = HISTORICAL_PRESETS[0]!;
 
 export const MIN_ARCHIVE_DATE = '1940-01-01';
-export const MAX_HISTORICAL_SPAN_DAYS = 10;
+const MAX_HISTORICAL_SPAN_DAYS = 10;
 
 export function isoDateDaysAgo(daysAgo: number): string {
   return new Date(Date.now() - daysAgo * 86_400_000).toISOString().slice(0, 10);

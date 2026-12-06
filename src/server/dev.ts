@@ -1,7 +1,7 @@
 import { lstat } from 'node:fs/promises';
 import path from 'node:path';
 import homepage from '../../index.html';
-import { ASSET_SECURITY_HEADERS, BASE_SECURITY_HEADERS } from './api';
+import { API_SECURITY_HEADERS, ASSET_SECURITY_HEADERS } from './api';
 import worker from '../worker/index';
 
 const isProd = process.env.NODE_ENV === 'production';
@@ -13,7 +13,7 @@ const distClientDir = path.resolve(process.cwd(), 'dist/client');
 function textResponse(status: number, body: string, extraHeaders?: HeadersInit): Response {
   return new Response(body, {
     status,
-    headers: { ...BASE_SECURITY_HEADERS, ...extraHeaders },
+    headers: { ...API_SECURITY_HEADERS, ...extraHeaders },
   });
 }
 

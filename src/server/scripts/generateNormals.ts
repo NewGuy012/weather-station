@@ -62,7 +62,7 @@ for (const st of US_STATES) {
     .filter((s) => s.state === st.code && s.id.startsWith('US'))
     .map((s) => ({ ...s, distKm: haversineKm(st.lat, st.lon, s.lat, s.lon) }))
     .sort((a, b) => {
-      // Prefer nearby USW airport/city NWS stations (within 35 km) for high data completeness
+      // Favor USW airport/NWS stations (+12 km penalty for non-USW) for completeness
       const aScore = a.distKm + (a.id.startsWith('USW') ? 0 : 12);
       const bScore = b.distKm + (b.id.startsWith('USW') ? 0 : 12);
       return aScore - bScore;

@@ -227,15 +227,6 @@ function buildTimeIndexMap(times: string[] | undefined): Map<string, number> {
   return map;
 }
 
-function findFirstValidTempF(temps: (number | null)[] | undefined): number | null {
-  if (!temps) return null;
-  for (const val of temps) {
-    const n = optNum(val);
-    if (n !== null) return n;
-  }
-  return null;
-}
-
 function resolveHourlyTempF(
   temps: (number | null)[] | undefined,
   idx: number,
@@ -388,7 +379,8 @@ function resolveTemperatureSeed(
   isHistorical: boolean,
 ): { currentTemp: number | null; seedTemp: number } | null {
   const currentTemp = !isHistorical ? optNum(loc.current?.temperature_2m) : null;
-  const firstHourlyTemp = findFirstValidTempF(loc.hourly?.temperature_2m);
+  const firstHourlyTemp =
+    loc.hourly?.temperature_2m?.find((v): v is number => typeof v === 'number' && Number.isFinite(v)) ?? null;
   if (currentTemp === null && firstHourlyTemp === null) return null;
   return { currentTemp, seedTemp: currentTemp ?? firstHourlyTemp! };
 }
@@ -523,6 +515,33 @@ interface StateChunkBatch {
   aqLocations: (OpenMeteoAirQualityPayload | null)[];
 }
 
+function backfillStatesAndWarnings<T>(
+  states: Record<string, T>,
+  opts: {
+    fullUsCoverage?: boolean;
+    backfillStates?: Record<string, T>;
+    hasRejectedChunk?: boolean;
+    droppedLocations: number;
+    warnings?: DataWarning[];
+  },
+): DataWarning[] | undefined {
+  let backfilledMissing = false;
+  if (opts.fullUsCoverage) {
+    for (const meta of US_STATES) {
+      if (states[meta.code]) continue;
+      backfilledMissing = true;
+      const prev = opts.backfillStates?.[meta.code];
+      if (prev) states[meta.code] = prev;
+    }
+  }
+  const warningList = new Set<DataWarning>();
+  if (opts.hasRejectedChunk || backfilledMissing || opts.droppedLocations > 0) {
+    warningList.add('partial-data');
+  }
+  for (const w of opts.warnings ?? []) warningList.add(w);
+  return warningList.size > 0 ? Array.from(warningList) : undefined;
+}
+
 export function assembleStatesDataset(
   chunks: StateChunkBatch[],
   opts: {
@@ -566,28 +585,13 @@ export function assembleStatesDataset(
   if (opts.fullUsCoverage && freshCount === 0) {
     throw new Error('All Open-Meteo state batches failed');
   }
-
-  let backfilledMissing = false;
-  if (opts.fullUsCoverage) {
-    for (const meta of US_STATES) {
-      if (states[meta.code]) continue;
-      backfilledMissing = true;
-      const prev = opts.backfillStates?.[meta.code];
-      if (prev) states[meta.code] = prev;
-    }
-  }
-
-  const warningList = new Set<DataWarning>();
-  if (opts.hasRejectedChunk || backfilledMissing || droppedLocations > 0) {
-    warningList.add('partial-data');
-  }
-  for (const w of opts.warnings ?? []) warningList.add(w);
+  const warnings = backfillStatesAndWarnings(states, { ...opts, droppedLocations });
 
   return {
     mode: opts.mode,
     source: opts.source,
     cached: false,
-    ...(warningList.size > 0 ? { warnings: Array.from(warningList) } : {}),
+    ...(warnings ? { warnings } : {}),
     fetchedAt: new Date().toISOString(),
     startDate: opts.startDate,
     endDate: opts.endDate,
@@ -761,11 +765,8 @@ async function fetchOpenMeteoPair<W, A>(opts: {
   };
 }
 
-function validateOpenMeteoBatchPayload(
-  raw: OpenMeteoLocationPayload | OpenMeteoLocationPayload[] | null | undefined,
-  expectedCount: number,
-): OpenMeteoLocationPayload[] {
-  if (!raw || isOpenMeteoError(raw)) {
+function assertOpenMeteoOk(raw: unknown): void {
+  if (!raw || typeof raw !== 'object' || isOpenMeteoError(raw)) {
     const reason =
       raw && typeof raw === 'object' && 'reason' in raw
         ? String((raw as { reason?: unknown }).reason ?? '')
@@ -777,10 +778,18 @@ function validateOpenMeteoBatchPayload(
       reason ? `Open-Meteo returned an error payload: ${reason}` : 'Open-Meteo returned an error payload',
     );
   }
-  const locations = normalizeArrayPayload(raw);
+}
+
+function validateOpenMeteoBatchPayload(
+  raw: OpenMeteoLocationPayload | OpenMeteoLocationPayload[] | null | undefined,
+  expectedCount: number,
+): OpenMeteoLocationPayload[] {
+  assertOpenMeteoOk(raw);
+  const locations = normalizeArrayPayload(raw!);
   if (locations.length !== expectedCount) {
     throw new Error(`Open-Meteo location count mismatch (${locations.length}/${expectedCount})`);
   }
+  for (const loc of locations) assertOpenMeteoOk(loc);
   return locations;
 }
 
@@ -1054,24 +1063,16 @@ export function assembleStatesForecastDataset(
   if (freshStates.length === 0) {
     throw new Error('All Open-Meteo forecast batches failed');
   }
-
-  let backfilledMissing = false;
-  for (const meta of US_STATES) {
-    if (states[meta.code]) continue;
-    backfilledMissing = true;
-    const prev = opts.backfillStates?.[meta.code];
-    if (prev) states[meta.code] = prev;
-  }
-
-  const warningList = new Set<DataWarning>();
-  if (opts.hasRejectedChunk || backfilledMissing || droppedLocations > 0) {
-    warningList.add('partial-data');
-  }
+  const warnings = backfillStatesAndWarnings(states, {
+    ...opts,
+    fullUsCoverage: true,
+    droppedLocations,
+  });
 
   return {
     source: 'open-meteo-forecast',
     cached: false,
-    ...(warningList.size > 0 ? { warnings: Array.from(warningList) } : {}),
+    ...(warnings ? { warnings } : {}),
     fetchedAt: new Date().toISOString(),
     dates: resolveCanonicalForecastDates(freshStates),
     states,
@@ -1178,10 +1179,10 @@ export function buildStateDetailFromPayloads(
     aqUnavailable?: boolean;
   },
 ): StateDetailResponse {
-  const resolved =
-    !weatherData || isOpenMeteoError(weatherData) || !weatherData.hourly?.time?.length
-      ? null
-      : resolveTemperatureSeed(weatherData, opts.isHistorical);
+  assertOpenMeteoOk(weatherData);
+  const resolved = weatherData.hourly?.time?.length
+    ? resolveTemperatureSeed(weatherData, opts.isHistorical)
+    : null;
   if (!resolved) {
     throw new Error('Open-Meteo returned invalid detail payload');
   }

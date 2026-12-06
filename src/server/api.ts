@@ -69,11 +69,16 @@ export function clearApiCooldowns(): void {
 
 export const HSTS_HEADER = 'max-age=31536000; includeSubDomains';
 
-export const BASE_SECURITY_HEADERS: Record<string, string> = {
+const BASE_SECURITY_HEADERS: Record<string, string> = {
   'X-Content-Type-Options': 'nosniff',
   'X-Frame-Options': 'DENY',
   'Referrer-Policy': 'strict-origin-when-cross-origin',
   'Cross-Origin-Resource-Policy': 'same-origin',
+};
+
+export const API_SECURITY_HEADERS: Record<string, string> = {
+  ...BASE_SECURITY_HEADERS,
+  'Content-Security-Policy': "default-src 'none'; frame-ancestors 'none'",
 };
 
 export const ASSET_SECURITY_HEADERS: Record<string, string> = {
@@ -81,15 +86,14 @@ export const ASSET_SECURITY_HEADERS: Record<string, string> = {
   'Cross-Origin-Opener-Policy': 'same-origin',
   'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
   'Content-Security-Policy':
-    "default-src 'self'; script-src 'self'; script-src-attr 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'none'",
+    "default-src 'self'; script-src 'self'; script-src-attr 'none'; style-src 'self' 'unsafe-inline'; style-src-elem 'self'; style-src-attr 'unsafe-inline'; img-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
 };
 
 function securityHeaders(cacheControl: string, extraHeaders?: HeadersInit): Headers {
   const headers = new Headers(extraHeaders);
-  for (const [k, v] of Object.entries(BASE_SECURITY_HEADERS)) {
+  for (const [k, v] of Object.entries(API_SECURITY_HEADERS)) {
     headers.set(k, v);
   }
-  headers.set('Content-Security-Policy', "default-src 'none'; frame-ancestors 'none'");
   headers.set('Cache-Control', cacheControl);
   return headers;
 }
@@ -668,7 +672,14 @@ async function dispatchApi(
 
     return jsonError(404, 'Unknown endpoint');
   } catch (err) {
-    console.error('API request failed:', path, err);
+    console.error(
+      JSON.stringify({
+        level: 'error',
+        event: 'api_error',
+        path,
+        reason: err instanceof Error ? err.message : String(err),
+      }),
+    );
     return jsonError(502, 'Upstream weather service unavailable');
   }
 }

@@ -1,5 +1,5 @@
 import type { DataWarning, RadarFrame, RadarFramesResponse, WeatherMode } from './types';
-import { toNullProto } from './units';
+import { parseIsoMs, toNullProto } from './units';
 
 export type RadarRegion = 'conus' | 'alaska' | 'hawaii';
 
@@ -63,10 +63,9 @@ export function buildSteppedRadarFrames(opts: {
 }
 
 export function buildHistoricalRadarFrames(anchorIso: string, count = 12): RadarFramesResponse {
-  const parsed = Date.parse(anchorIso.endsWith('Z') ? anchorIso : `${anchorIso}Z`);
-  const anchorMs = Number.isNaN(parsed)
-    ? Date.now() - 5 * 86_400_000
-    : Math.floor(parsed / 300_000) * 300_000;
+  const parsed = parseIsoMs(anchorIso.endsWith('Z') ? anchorIso : `${anchorIso}Z`);
+  const anchorMs =
+    parsed === null ? Date.now() - 5 * 86_400_000 : Math.floor(parsed / 300_000) * 300_000;
 
   // 15-min steps spanning 3h leading up to anchor time for clear front motion
   return buildSteppedRadarFrames({
