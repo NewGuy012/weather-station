@@ -12,8 +12,10 @@ import {
   TEMP_OPERATOR_META,
   type TempConditionCombinator,
   type TempConditionOperator,
-  convertTempThresholdInput,
+  convertConditionsUnit,
+  getCombinatorJoiners,
   matchesTempCondition,
+  nextConditionId,
   parseTempThreshold,
 } from './tempConditions';
 import { formatUtcDateLabel } from './time';
@@ -90,18 +92,26 @@ export const FORECAST_METRIC_META: Record<
   mean: { label: 'Daily Average', shortLabel: 'Avg', compactLabel: 'Avg' },
 };
 
-let forecastConditionSeq = 1;
-
 export function createForecastCondition(
   overrides: Partial<Omit<ForecastTempCondition, 'id'>> = {},
 ): ForecastTempCondition {
   return {
-    id: `fc-${++forecastConditionSeq}`,
+    id: nextConditionId('fc'),
     dayOffset: overrides.dayOffset ?? 3,
     tempMetric: overrides.tempMetric ?? 'max',
     operator: overrides.operator ?? 'gt',
     value: overrides.value ?? '',
   };
+}
+
+export function formatMatchedChecks(checks: readonly ForecastConditionCheck[]): string {
+  return checks
+    .filter((c) => c.matched)
+    .map(
+      (c) =>
+        `${c.dayShortLabel} ${FORECAST_METRIC_META[c.tempMetric].compactLabel} ${c.observedTemp ?? '—'}°`,
+    )
+    .join(', ');
 }
 
 export const DEFAULT_FORECAST_SEARCH_CONFIG: ForecastSearchConfig = {
@@ -246,10 +256,7 @@ export function convertForecastSearchUnit(
   if (fromUnit === toUnit) return config;
   return {
     ...config,
-    conditions: config.conditions.map((cond) => ({
-      ...cond,
-      value: convertTempThresholdInput(cond.value, fromUnit, toUnit),
-    })),
+    conditions: convertConditionsUnit(config.conditions, fromUnit, toUnit),
   };
 }
 
@@ -375,8 +382,7 @@ export function evaluateForecastSearch(
     }
   }
 
-  const joinerSymbol = config.combinator === 'and' ? ' AND ' : ' OR ';
-  const joinerWords = config.combinator === 'and' ? ' and ' : ' or ';
+  const { symbol: joinerSymbol, words: joinerWords } = getCombinatorJoiners(config.combinator);
   const summaryParts = parsedConditions.map(
     ({ cond, slot, threshold }) =>
       `${slot.shortLabel} ${FORECAST_METRIC_META[cond.tempMetric].shortLabel} ${TEMP_OPERATOR_META[cond.operator].symbol} ${threshold}°${unit}`,

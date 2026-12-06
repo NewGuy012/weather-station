@@ -1,15 +1,15 @@
 import { describe, expect, test } from 'bun:test';
 import { type ComponentProps, createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { App } from '../src/client/App';
 import {
-  App,
   MAX_STALE_AUTO_RETRIES,
   STALE_RETRY_DELAYS_MS,
   fetchCachedApiJson,
   getStaleRetryDelayMs,
   parseCacheControlMaxAgeMs,
   resolveClientTtl,
-} from '../src/client/App';
+} from '../src/client/utils/apiClient';
 import { AlertsFeedPopover } from '../src/client/components/AlertsFeedPopover';
 import { BroadcastDock } from '../src/client/components/BroadcastDock';
 import { CircularProgress } from '../src/client/components/CircularProgress';

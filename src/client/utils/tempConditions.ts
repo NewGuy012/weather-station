@@ -33,13 +33,38 @@ export const TEMP_OPERATOR_META: Record<
   lt: { symbol: '<', label: 'Less than', slug: 'lt', match: (a, b) => a < b },
 };
 
-let tempConditionSeq = 1;
+let conditionSeq = 1;
+
+export function nextConditionId(prefix = 'tc'): string {
+  return `${prefix}-${++conditionSeq}`;
+}
 
 export function createTempCondition(
   operator: TempConditionOperator = 'gt',
   value = '',
 ): TempCondition {
-  return { id: `tc-${++tempConditionSeq}`, operator, value };
+  return { id: nextConditionId('tc'), operator, value };
+}
+
+export function convertConditionsUnit<T extends { value: string }>(
+  conditions: readonly T[],
+  fromUnit: TempUnit,
+  toUnit: TempUnit,
+): T[] {
+  if (fromUnit === toUnit) return [...conditions];
+  return conditions.map((cond) => ({
+    ...cond,
+    value: convertTempThresholdInput(cond.value, fromUnit, toUnit),
+  }));
+}
+
+export function getCombinatorJoiners(combinator: TempConditionCombinator): {
+  symbol: string;
+  words: string;
+} {
+  return combinator === 'and'
+    ? { symbol: ' AND ', words: ' and ' }
+    : { symbol: ' OR ', words: ' or ' };
 }
 
 export function parseTempThreshold(raw: string): number | null {

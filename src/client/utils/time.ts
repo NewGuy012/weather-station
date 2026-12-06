@@ -87,9 +87,8 @@ export function formatHourShort(iso: string): string {
 }
 
 export function formatRelativeAge(iso: string | undefined, nowMs = Date.now()): string | null {
-  if (!iso) return null;
-  const ms = Date.parse(iso);
-  if (Number.isNaN(ms)) return null;
+  const ms = parseIsoMs(iso);
+  if (ms === null) return null;
   const diffMin = Math.max(0, Math.floor((nowMs - ms) / 60_000));
   if (diffMin < 1) return 'just now';
   if (diffMin < 60) return `${diffMin}m ago`;

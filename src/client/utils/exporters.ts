@@ -31,32 +31,15 @@ import {
 import { resolveStateSlice } from './scales';
 import {
   type ParsedTempCondition,
-  TEMP_COMBINATORS,
-  TEMP_OPERATORS,
   TEMP_OPERATOR_META,
   type TempCondition,
   type TempConditionCombinator,
   type TempConditionOperator,
-  convertTempThresholdInput,
-  createTempCondition,
+  convertConditionsUnit,
+  getCombinatorJoiners,
   matchesTempCondition,
   parseTempThreshold,
 } from './tempConditions';
-
-export {
-  TEMP_COMBINATORS,
-  TEMP_OPERATORS,
-  TEMP_OPERATOR_META,
-  type ForecastDayOffset,
-  type ForecastTempMetric,
-  type TempCondition,
-  type TempConditionCombinator,
-  type TempConditionOperator,
-  convertTempThresholdInput,
-  createTempCondition,
-  matchesTempCondition,
-  parseTempThreshold,
-};
 
 export type ExportScope = 'national' | 'custom' | 'state';
 export type ExportFormat = 'pdf' | 'csv' | 'json' | 'png';
@@ -133,6 +116,7 @@ interface ExportContext {
   showState: boolean;
   activeTimestamp: string;
   selection: ResolvedExportSelection;
+  forecastDetails: ResolvedForecastExportDetails | null;
   stateAlerts: WeatherAlert[];
   reportTitle: string;
   previewTitle: string;
@@ -197,10 +181,7 @@ export function convertExportFilterUnit(
   if (fromUnit === toUnit) return filter;
   return {
     ...filter,
-    tempConditions: filter.tempConditions.map((cond) => ({
-      ...cond,
-      value: convertTempThresholdInput(cond.value, fromUnit, toUnit),
-    })),
+    tempConditions: convertConditionsUnit(filter.tempConditions, fromUnit, toUnit),
   };
 }
 
@@ -234,11 +215,10 @@ function buildConditionFilenameBase(
   parts: readonly string[],
   combinator: TempConditionCombinator,
   unit: TempUnit,
-  fallbackLabel: string,
 ): string {
   const full = `${prefix}-${parts.join(`-${combinator}-`)}${unit.toLowerCase()}`;
   return parts.length > 3 || full.length > 80
-    ? `${prefix}-${parts.length}-${fallbackLabel}-${combinator}-${unit.toLowerCase()}`
+    ? `${prefix}-${parts.length}-conds-${combinator}-${unit.toLowerCase()}`
     : full;
 }
 
@@ -460,6 +440,7 @@ export function resolveExportSelection(
   forecast: StatesForecastResponse | null = null,
   timeZoneMode: TimeZoneMode = 'local',
   localNow = new Date(),
+  precomputedForecastDetails?: ResolvedForecastExportDetails | null,
 ): ResolvedExportSelection {
   const allSorted = getSortedStates(dataset.states);
   if (scope !== 'custom') {
@@ -492,7 +473,10 @@ export function resolveExportSelection(
   }
 
   if (filter.tempSource === 'forecast' && forecast) {
-    const details = resolveForecastExportDetails(filter, forecast, unit, timeZoneMode, localNow);
+    const details =
+      precomputedForecastDetails !== undefined
+        ? precomputedForecastDetails
+        : resolveForecastExportDetails(filter, forecast, unit, timeZoneMode, localNow);
     if (!details || !details.previewSlot) {
       return {
         states: [],
@@ -534,7 +518,6 @@ export function resolveExportSelection(
             slugParts,
             details.config.combinator,
             unit,
-            'conds',
           )
         : 'us-states-forecast';
 
@@ -564,8 +547,7 @@ export function resolveExportSelection(
     return matchesTempConditions(slice.temperatureF, unit, activeConditions, combinator);
   });
 
-  const joinerSymbol = combinator === 'and' ? ' AND ' : ' OR ';
-  const joinerWords = combinator === 'and' ? ' and ' : ' or ';
+  const { symbol: joinerSymbol, words: joinerWords } = getCombinatorJoiners(combinator);
   const summaryParts = activeConditions.map(
     (c) => `${TEMP_OPERATOR_META[c.operator].symbol} ${c.threshold}°${unit}`,
   );
@@ -575,13 +557,7 @@ export function resolveExportSelection(
   const reasonParts = activeConditions.map(
     (c) => `${TEMP_OPERATOR_META[c.operator].label.toLowerCase()} ${c.threshold}°${unit}`,
   );
-  const filenameBase = buildConditionFilenameBase(
-    'us-states-temp',
-    slugParts,
-    combinator,
-    unit,
-    'conds',
-  );
+  const filenameBase = buildConditionFilenameBase('us-states-temp', slugParts, combinator, unit);
 
   return {
     states,
@@ -611,6 +587,10 @@ export function resolveExportContext(
   const activeScope: ExportScope = scope === 'state' && !detail ? 'national' : scope;
   const showState = activeScope === 'state' && detail !== null;
   const activeTimestamp = resolveActiveTimestamp(dataset, timelineIndex, useTimeline);
+  const forecastDetails =
+    activeScope === 'custom'
+      ? resolveForecastExportDetails(filter, forecast, unit, timeZoneMode, localNow)
+      : null;
   const selection = resolveExportSelection(
     dataset,
     activeScope,
@@ -621,15 +601,12 @@ export function resolveExportContext(
     forecast,
     timeZoneMode,
     localNow,
+    forecastDetails,
   );
   const stateAlerts = detail?.alerts.length ? detail.alerts : alerts;
   const count = selection.states.length;
   const stateCountLabel = `${count} ${count === 1 ? 'State' : 'States'}`;
-  const isForecastMode =
-    activeScope === 'custom' &&
-    filter.mode === 'temperature' &&
-    filter.tempSource === 'forecast' &&
-    Boolean(forecast);
+  const isForecastMode = Boolean(forecastDetails);
 
   let reportTitle: string;
   let previewTitle: string;
@@ -673,6 +650,7 @@ export function resolveExportContext(
     showState,
     activeTimestamp,
     selection,
+    forecastDetails,
     stateAlerts,
     reportTitle,
     previewTitle,

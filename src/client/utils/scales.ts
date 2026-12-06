@@ -16,6 +16,8 @@ import {
   formatPrecipDisplay,
   formatTemp,
   formatTempDelta,
+  formatUv,
+  parseIsoMs,
   toNullProto,
 } from '../../shared/units';
 
@@ -205,7 +207,7 @@ const METRIC_SCALES: Record<MetricLayer, ScaleSpec> = {
     label: 'UV Index',
     unitLabel: () => 'UV',
     stops: UV_STOPS,
-    formatMapValue: (v) => fmtNull(v, (n) => n.toFixed(1).replace(/\.0$/, '')),
+    formatMapValue: (v) => fmtNull(v, formatUv),
     formatStopLabel: (v, _u, s) => `${v}${s}`,
     extract: (_s, c) => c.uvIndex,
   },
@@ -284,9 +286,9 @@ export function getNextColormapId(current: ColormapId): ColormapId {
 
 function inferTimelineStrideHours(timeline: ReadonlyArray<{ time: string }>): number {
   if (timeline.length < 2) return 1;
-  const t0 = Date.parse(timeline[0]!.time);
-  const t1 = Date.parse(timeline[1]!.time);
-  if (!Number.isFinite(t0) || !Number.isFinite(t1) || t1 <= t0) return 1;
+  const t0 = parseIsoMs(timeline[0]?.time);
+  const t1 = parseIsoMs(timeline[1]?.time);
+  if (t0 === null || t1 === null || t1 <= t0) return 1;
   return clamp(Math.round((t1 - t0) / 3_600_000), 1, 6);
 }
 
@@ -323,7 +325,7 @@ export function resolveStateSlice(
       ? Math.max(0, snap.current.precipitationTotalMm)
       : estimateTimelinePrecipTotalMm(snap);
   const refCode = context?.stateCode ?? snap.code;
-  const refTimestamp = (useTimeline ? t?.time : undefined) ?? context?.timestamp ?? t?.time;
+  const refTimestamp = (useTimeline ? t?.time : undefined) ?? context?.timestamp;
   const refLon = context?.lon ?? snap.lon;
   const tempAnomalyF =
     refCode && refTimestamp

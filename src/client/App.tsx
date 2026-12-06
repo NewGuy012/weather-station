@@ -1,5 +1,4 @@
 import { type Dispatch, type SetStateAction, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { setBoundedLru, touchLru } from '../shared/lru';
 import { DEFAULT_HISTORICAL_PRESET, HISTORICAL_PRESETS } from '../shared/presets';
 import { buildHistoricalRadarFrames } from '../shared/radar';
 import { STATE_BY_CODE, US_STATES } from '../shared/states';
@@ -20,21 +19,31 @@ import type {
   WeatherDatasetResponse,
   WeatherMode,
 } from '../shared/types';
-import { clamp, isStaleResponse } from '../shared/units';
+import { clamp, isStaleResponse, parseIsoMs } from '../shared/units';
 import { classifyStatesPhenomena, hasActiveMapFx } from '../shared/weatherPhenomena';
+import {
+  ALERTS_CLIENT_TTL_MS,
+  LIVE_CLIENT_TTL_MS,
+  MAX_STALE_AUTO_RETRIES,
+  RADAR_FRAMES_CLIENT_TTL_MS,
+  fetchCachedApiJson,
+  getCachedApiEntry,
+  getStaleRetryDelayMs,
+  isAbortError,
+  useWeatherEndpoint,
+} from './utils/apiClient';
 import {
   DEFAULT_EXPORT_FILTER,
   type ExportFilterConfig,
   type ExportFormat,
   type ExportScope,
   convertExportFilterUnit,
-  createTempCondition,
   getStatesTempRange,
-  parseTempThreshold,
   resolveActiveTimestamp,
   resolveFilteredMapView,
   toForecastSearchConfig,
 } from './utils/exporters';
+import { createTempCondition, parseTempThreshold } from './utils/tempConditions';
 import {
   DEFAULT_FORECAST_SEARCH_CONFIG,
   type ForecastDayOffset,
@@ -87,166 +96,8 @@ function useStoredState<T>(
   return [value, setValue];
 }
 
-function isAbortError(err: unknown): boolean {
-  return err instanceof DOMException && err.name === 'AbortError';
-}
-
-const LIVE_CLIENT_TTL_MS = 3 * 60_000;
-const ALERTS_CLIENT_TTL_MS = 2 * 60_000;
-const RADAR_FRAMES_CLIENT_TTL_MS = 2 * 60_000;
-const RADAR_FALLBACK_CLIENT_TTL_MS = 30_000;
-const DEGRADED_CLIENT_TTL_MS = 60_000;
-const MAX_CLIENT_CACHE_ENTRIES = 30;
-export const STALE_RETRY_DELAYS_MS = [30_000, 60_000, 120_000] as const;
-export const MAX_STALE_AUTO_RETRIES = 6;
 const LIVE_BACKGROUND_REFRESH_MS = 15 * 60_000;
 const MIN_VISIBILITY_RETRY_GAP_MS = 10_000;
-
-export function getStaleRetryDelayMs(attempt: number): number {
-  const idx = clamp(Math.floor(attempt), 0, STALE_RETRY_DELAYS_MS.length - 1);
-  return STALE_RETRY_DELAYS_MS[idx]!;
-}
-const apiClientCache = new Map<string, { data: unknown; fetchedAt: number; ttlMs: number | null }>();
-
-function getCachedApiEntry<T>(url: string): T | null {
-  const hit = apiClientCache.get(url);
-  if (!hit) return null;
-  if (hit.ttlMs !== null && Date.now() - hit.fetchedAt >= hit.ttlMs) {
-    apiClientCache.delete(url);
-    return null;
-  }
-  touchLru(apiClientCache, url, hit);
-  return hit.data as T;
-}
-
-export function parseCacheControlMaxAgeMs(header: string | null | undefined): number | null {
-  if (!header) return null;
-  const lower = header.toLowerCase();
-  if (/\bno-store\b/.test(lower)) return 0;
-  const match = lower.match(/\bmax-age\s*=\s*(\d+)\b/);
-  return match ? Number(match[1]) * 1000 : null;
-}
-
-export function resolveClientTtl(
-  ttlMs: number | null,
-  data: unknown,
-  cacheControlHeader?: string | null,
-): number | null {
-  const serverMaxAgeMs = parseCacheControlMaxAgeMs(cacheControlHeader);
-  if (serverMaxAgeMs === 0) return 0;
-
-  const d =
-    data && typeof data === 'object'
-      ? (data as { stale?: boolean; fallback?: boolean; warnings?: unknown[] })
-      : null;
-  if (isStaleResponse(d)) return 0;
-  if (ttlMs === null) return null;
-
-  const warnings = Array.isArray(d?.warnings) ? d.warnings : [];
-  let resolved = ttlMs;
-  if (d?.fallback || warnings.includes('radar-fallback')) {
-    resolved = Math.min(resolved, RADAR_FALLBACK_CLIENT_TTL_MS);
-  } else if (warnings.length > 0) {
-    resolved = Math.min(resolved, DEGRADED_CLIENT_TTL_MS);
-  }
-  return serverMaxAgeMs !== null ? Math.min(resolved, serverMaxAgeMs) : resolved;
-}
-
-export async function fetchCachedApiJson<T>(
-  url: string,
-  opts: { signal?: AbortSignal; ttlMs?: number | null; forceRefresh?: boolean } = {},
-): Promise<T> {
-  const { signal, ttlMs = null, forceRefresh = false } = opts;
-  const hit = !forceRefresh ? getCachedApiEntry<T>(url) : null;
-  if (hit) return hit;
-
-  const reqUrl = forceRefresh ? `${url}${url.includes('?') ? '&' : '?'}refresh=1` : url;
-  const res = await fetch(reqUrl, {
-    signal,
-    ...(forceRefresh ? { cache: 'no-store' as RequestCache } : {}),
-  });
-  if (!res.ok) {
-    const err = (await res.json().catch(() => ({}))) as { error?: string };
-    throw new Error(err.error ?? `Request failed (${res.status})`);
-  }
-  let data: T;
-  try {
-    data = (await res.json()) as T;
-  } catch {
-    throw new Error('Invalid JSON response from server');
-  }
-  const resolvedTtl = resolveClientTtl(ttlMs, data, res.headers.get('Cache-Control'));
-  if (resolvedTtl === 0) {
-    apiClientCache.delete(url);
-  } else {
-    setBoundedLru(
-      apiClientCache,
-      url,
-      { data, fetchedAt: Date.now(), ttlMs: resolvedTtl },
-      MAX_CLIENT_CACHE_ENTRIES,
-    );
-  }
-  return data;
-}
-
-function useWeatherEndpoint<T extends { code: string }>(
-  url: string | null,
-  selectedCode: string | null,
-  mode: WeatherMode,
-  refreshTick: number,
-  fallbackError: string,
-): { data: T | null; loading: boolean; error: string | null } {
-  const [data, setData] = useState<T | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const prevTickRef = useRef(refreshTick);
-
-  useEffect(() => {
-    const forceRefresh = refreshTick !== prevTickRef.current;
-    prevTickRef.current = refreshTick;
-
-    if (!url) {
-      setData(null);
-      setLoading(false);
-      setError(null);
-      return;
-    }
-
-    const cached = !forceRefresh ? getCachedApiEntry<T>(url) : null;
-    if (cached) {
-      setData(cached);
-      setLoading(false);
-      setError(null);
-      return;
-    }
-
-    const controller = new AbortController();
-    setData((prev) => (prev?.code === selectedCode ? prev : null));
-    setLoading(true);
-    setError(null);
-
-    fetchCachedApiJson<T>(url, {
-      signal: controller.signal,
-      ttlMs: mode === 'live' ? LIVE_CLIENT_TTL_MS : null,
-      forceRefresh,
-    })
-      .then((res) => {
-        if (!controller.signal.aborted) setData(res);
-      })
-      .catch((err) => {
-        if (isAbortError(err) || controller.signal.aborted) return;
-        setData(null);
-        setError(err instanceof Error ? err.message : fallbackError);
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
-      });
-
-    return () => controller.abort();
-  }, [url, selectedCode, mode, refreshTick, fallbackError]);
-
-  return { data, loading, error };
-}
 
 function readInitialUrlState(): ParsedUrlState {
   return typeof window !== 'undefined' ? parseUrlState(window.location.search) : {};
@@ -724,12 +575,15 @@ export function App() {
     return `/api/state/${selectedCode}/cities?${params.toString()}`;
   }, [detailedStateMode, selectedCode, mode, startDate, endDate, activePresetId]);
 
+  const endpointTtlMs = mode === 'live' ? LIVE_CLIENT_TTL_MS : null;
   const { data: stateDetail, loading: detailLoading } = useWeatherEndpoint<StateDetailResponse>(
     detailUrl,
-    selectedCode,
-    mode,
-    refreshTick,
-    'Unable to load state weather details',
+    {
+      ttlMs: endpointTtlMs,
+      refreshTick,
+      fallbackError: 'Unable to load state weather details',
+      keepPrevious: (prev) => prev.code === selectedCode,
+    },
   );
   stateDetailRef.current = stateDetail;
 
@@ -737,13 +591,12 @@ export function App() {
     data: stateCitiesWeather,
     loading: citiesLoading,
     error: citiesError,
-  } = useWeatherEndpoint<StateCitiesWeatherResponse>(
-    citiesUrl,
-    selectedCode,
-    mode,
+  } = useWeatherEndpoint<StateCitiesWeatherResponse>(citiesUrl, {
+    ttlMs: endpointTtlMs,
     refreshTick,
-    'Unable to load top 10 cities weather',
-  );
+    fallbackError: 'Unable to load top 10 cities weather',
+    keepPrevious: (prev) => prev.code === selectedCode,
+  });
 
   const enterHistorical = (start: string, end: string, preset?: HistoricalPreset) => {
     pendingUrlTimelineRef.current = null;
@@ -1069,8 +922,8 @@ export function App() {
     }
 
     const liveAgeMs = (() => {
-      const ms = Date.parse(liveDataset.fetchedAt);
-      return Number.isFinite(ms) ? Math.max(0, Date.now() - ms) : 0;
+      const ms = parseIsoMs(liveDataset.fetchedAt);
+      return ms !== null ? Math.max(0, Date.now() - ms) : 0;
     })();
 
     let nextAttempt = staleRetryAttempt;
