@@ -50,6 +50,7 @@ import {
   resolveMetricStops,
   resolveStateSlice,
 } from '../utils/scales';
+import { RotateCcw } from './Icons';
 import { HoverTooltip } from './StateTooltip';
 import { WeatherGlyph } from './WeatherIcon';
 import { usePointerDrag } from '../utils/usePointerDrag';
@@ -110,8 +111,8 @@ interface MapCanvasProps {
   showWeatherFx?: boolean;
   statePhenomena?: Record<string, StatePhenomenon>;
   onZoomChange?: (zoom: number) => void;
-  onViewModifiedChange?: (modified: boolean) => void;
-  resetSignal?: number;
+  initialView?: MapViewState;
+  offsetForTopBanner?: boolean;
   mapContainerRef?: React.RefObject<HTMLDivElement | null>;
 }
 
@@ -142,8 +143,8 @@ export function MapCanvas({
   showWeatherFx = false,
   statePhenomena,
   onZoomChange,
-  onViewModifiedChange,
-  resetSignal = 0,
+  initialView = INITIAL_MAP_VIEW,
+  offsetForTopBanner = false,
   mapContainerRef,
 }: MapCanvasProps) {
   const geometries = useMemo(() => getUsStateGeometries(), []);
@@ -211,7 +212,7 @@ export function MapCanvas({
     event: string;
     severity: string;
   } | null>(null);
-  const [view, setView] = useState<MapViewState>(INITIAL_MAP_VIEW);
+  const [view, setView] = useState<MapViewState>(initialView);
   const [spaceHeld, setSpaceHeld] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
 
@@ -456,18 +457,6 @@ export function MapCanvas({
     onZoomChange?.(view.zoom);
   }, [view.zoom, onZoomChange]);
 
-  useEffect(() => {
-    onViewModifiedChange?.(viewModified);
-  }, [viewModified, onViewModifiedChange]);
-
-  const prevResetSignalRef = useRef(resetSignal);
-  useEffect(() => {
-    if (resetSignal !== prevResetSignalRef.current) {
-      prevResetSignalRef.current = resetSignal;
-      setView(INITIAL_MAP_VIEW);
-    }
-  }, [resetSignal]);
-
   const selectedGeo = useMemo(
     () => (selectedCode ? geometries.find((g) => g.meta.code === selectedCode) ?? null : null),
     [geometries, selectedCode],
@@ -588,6 +577,7 @@ export function MapCanvas({
   const hoveredSnap = hovered ? states[hovered.code] : undefined;
   const hoveredVisual = hovered ? stateVisuals[hovered.code] : undefined;
   const isPanning = isDragging || spaceHeld;
+  const showCitiesLoading = detailedStateMode && Boolean(selectedCode) && citiesLoading;
   const handleStateHover = (code: string, e: React.MouseEvent<SVGPathElement>) => {
     if (isPanning) return;
     setHoveredAlert(null);
@@ -1006,11 +996,37 @@ export function MapCanvas({
         </svg>
       </div>
 
-      {detailedStateMode && selectedCode && citiesLoading && (
+      {(viewModified || showCitiesLoading) && (
         <div
-          className="no-print pointer-events-none fixed top-32 left-1/2 z-20 -translate-x-1/2 rounded-full border border-sky-500/30 bg-white/90 px-3.5 py-1.5 text-xs font-medium text-slate-700 shadow-sm backdrop-blur-md md:top-20 dark:border-sky-400/30 dark:bg-slate-900/90 dark:text-slate-200"
+          className={`no-print pointer-events-none fixed left-1/2 z-20 flex max-w-[calc(100vw-1.5rem)] -translate-x-1/2 flex-col items-center gap-2 ${
+            offsetForTopBanner ? 'top-40 md:top-32' : 'top-28 md:top-20'
+          }`}
         >
-          {`Loading top 10 cities in ${selectedGeo?.meta.name ?? selectedCode}...`}
+          {viewModified && (
+            <button
+              type="button"
+              onPointerDown={(e) => e.stopPropagation()}
+              onMouseEnter={() => {
+                setHovered(null);
+                setHoveredAlert(null);
+              }}
+              onClick={(e) => {
+                e.stopPropagation();
+                setView(INITIAL_MAP_VIEW);
+              }}
+              aria-label="Reset map view"
+              title="Reset map zoom and pan (0)"
+              className="pointer-events-auto flex cursor-pointer items-center gap-1.5 rounded-full border border-slate-200/80 bg-white/90 px-3 py-1.5 text-xs font-medium whitespace-nowrap text-sky-700 shadow-md backdrop-blur-md transition hover:bg-white dark:border-slate-700/70 dark:bg-slate-900/90 dark:text-sky-300 dark:hover:bg-slate-800"
+            >
+              <RotateCcw size={13} className="shrink-0" />
+              <span>Reset</span>
+            </button>
+          )}
+          {showCitiesLoading && (
+            <div className="rounded-full border border-sky-500/30 bg-white/90 px-3.5 py-1.5 text-center text-xs font-medium text-slate-700 shadow-sm backdrop-blur-md dark:border-sky-400/30 dark:bg-slate-900/90 dark:text-slate-200">
+              {`Loading top 10 cities in ${selectedGeo?.meta.name ?? selectedCode}...`}
+            </div>
+          )}
         </div>
       )}
 

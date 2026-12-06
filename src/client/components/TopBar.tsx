@@ -12,7 +12,6 @@ import {
   Printer,
   Radio,
   RefreshCw,
-  RotateCcw,
   Search,
   Settings,
   Sun,
@@ -64,8 +63,6 @@ interface TopBarProps {
   statesMeta: StateMeta[];
   onSelectState: (code: string) => void;
   onRefresh: () => void;
-  onResetView?: () => void;
-  canResetView?: boolean;
   onOpenExport: () => void;
   onOpenForecastSearch: () => void;
   forecastSearchOpen?: boolean;
@@ -144,8 +141,6 @@ export function TopBar({
   statesMeta,
   onSelectState,
   onRefresh,
-  onResetView,
-  canResetView = false,
   onOpenExport,
   onOpenForecastSearch,
   forecastSearchOpen = false,
@@ -501,22 +496,6 @@ export function TopBar({
                 </div>
               )}
             </div>
-          )}
-
-          {canResetView && onResetView && (
-            <button
-              type="button"
-              onClick={() => {
-                setOpenMenu(null);
-                onResetView();
-              }}
-              aria-label="Reset map view"
-              title="Reset map zoom and pan (0)"
-              className="flex shrink-0 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium whitespace-nowrap text-sky-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-sky-300 dark:hover:bg-slate-700"
-            >
-              <RotateCcw size={13} className="shrink-0" />
-              <span className="hidden sm:inline">Reset View</span>
-            </button>
           )}
         </div>
 

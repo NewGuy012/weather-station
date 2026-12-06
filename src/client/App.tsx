@@ -194,8 +194,6 @@ export function App() {
   const [showWind, setShowWind] = useState(() => initialUrl.showWind ?? false);
   const [fxShowcase, setFxShowcase] = useState(false);
   const [mapZoom, setMapZoom] = useState(1);
-  const [mapViewModified, setMapViewModified] = useState(false);
-  const [mapResetTick, setMapResetTick] = useState(0);
   const [showAlertPolygons, setShowAlertPolygons] = useState(
     () => initialUrl.showAlertPolygons ?? true,
   );
@@ -995,8 +993,6 @@ export function App() {
         statesMeta={US_STATES}
         onSelectState={handleSelectState}
         onRefresh={handleRefresh}
-        onResetView={() => setMapResetTick((t) => t + 1)}
-        canResetView={mapViewModified}
         onOpenExport={() => {
           setTempMapEditorOpen(false);
           if (tempMapFilterEnabled) {
@@ -1126,8 +1122,7 @@ export function App() {
             selectedCity={selectedCity || selectedMeta?.primaryCity || ''}
             onSelectCity={setSelectedCity}
             onZoomChange={setMapZoom}
-            onViewModifiedChange={setMapViewModified}
-            resetSignal={mapResetTick}
+            offsetForTopBanner={tempMapFilterEnabled || Boolean(errorMsg)}
             showWeatherFx={showWeatherFx}
             statePhenomena={statePhenomena}
             mapContainerRef={mapContainerRef}

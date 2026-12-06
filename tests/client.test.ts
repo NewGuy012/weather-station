@@ -119,8 +119,6 @@ const BASE_TOPBAR_PROPS: ComponentProps<typeof TopBar> = {
   statesMeta: US_STATES,
   onSelectState: () => {},
   onRefresh: () => {},
-  onResetView: () => {},
-  canResetView: false,
   onOpenExport: () => {},
   onOpenForecastSearch: () => {},
   isLoading: false,
@@ -710,7 +708,6 @@ describe('Client UI Smoke Tests', () => {
         liveTimestamp: liveIso,
         isCached: true,
         isStale: true,
-        canResetView: true,
         timeZoneMode: 'utc',
         onTimeZoneModeChange: () => {},
         onOpenAbout: () => {},
@@ -721,7 +718,8 @@ describe('Client UI Smoke Tests', () => {
     expect(topBarHtml).toContain('Stale cache');
     expect(topBarHtml).toContain('aria-label="Retry live weather refresh"');
     expect(topBarHtml).toContain('Click to retry');
-    expect(topBarHtml).toContain('aria-label="Reset map view"');
+    expect(topBarHtml).not.toContain('aria-label="Reset map view"');
+    expect(topBarHtml).not.toContain('Reset View');
     expect(topBarHtml).toContain('aria-label="Copy shareable link"');
     expect(topBarHtml.indexOf('aria-label="Print or export briefing"')).toBeLessThan(
       topBarHtml.indexOf('aria-label="Forecast Mode (Swimming Creatures)"'),
@@ -1099,5 +1097,48 @@ describe('Client UI Smoke Tests', () => {
       }),
     );
     expect(detailedMapHtml).toContain('3. San Jose');
+    expect(detailedMapHtml).not.toContain('aria-label="Reset map view"');
+
+    const pannedMapHtml = renderToStaticMarkup(
+      createElement(MapCanvas, {
+        states: dataset.states,
+        metric: 'temperature',
+        unit: 'F',
+        isDark: true,
+        timelineIndex: 0,
+        useTimeline: true,
+        selectedCode: null,
+        onSelectState: () => {},
+        initialView: { zoom: 1, pan: { x: 45, y: -20 } },
+      }),
+    );
+    expect(pannedMapHtml).toContain('aria-label="Reset map view"');
+    expect(pannedMapHtml).toContain('>Reset<');
+    expect(pannedMapHtml).toContain('left-1/2');
+    expect(pannedMapHtml).toContain('-translate-x-1/2');
+    expect(pannedMapHtml).toContain('top-28 md:top-20');
+
+    const zoomedWithBannerMapHtml = renderToStaticMarkup(
+      createElement(MapCanvas, {
+        states: dataset.states,
+        metric: 'temperature',
+        unit: 'F',
+        isDark: false,
+        timelineIndex: 0,
+        useTimeline: true,
+        selectedCode: 'CA',
+        detailedStateMode: true,
+        citiesLoading: true,
+        offsetForTopBanner: true,
+        onSelectState: () => {},
+        initialView: { zoom: 2.2, pan: { x: 0, y: 0 } },
+      }),
+    );
+    expect(zoomedWithBannerMapHtml).toContain('aria-label="Reset map view"');
+    expect(zoomedWithBannerMapHtml).toContain('top-40 md:top-32');
+    expect(zoomedWithBannerMapHtml).toContain('Loading top 10 cities in California...');
+    expect(zoomedWithBannerMapHtml.indexOf('aria-label="Reset map view"')).toBeLessThan(
+      zoomedWithBannerMapHtml.indexOf('Loading top 10 cities in California...'),
+    );
   });
 });
