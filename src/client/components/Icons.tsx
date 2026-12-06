@@ -107,6 +107,7 @@ export const Image = icon(
   ],
   [[9, 9, 2]],
 );
+export const Info = icon(['M12 16v-4', 'M12 8h.01'], [[12, 12, 10]]);
 export const Link2 = icon([
   'M9 17H7A5 5 0 0 1 7 7h2',
   'M15 7h2a5 5 0 1 1 0 10h-2',

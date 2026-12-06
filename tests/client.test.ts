@@ -10,6 +10,7 @@ import {
   parseCacheControlMaxAgeMs,
   resolveClientTtl,
 } from '../src/client/utils/apiClient';
+import { AboutModal } from '../src/client/components/AboutModal';
 import { AlertsFeedPopover } from '../src/client/components/AlertsFeedPopover';
 import { BroadcastDock } from '../src/client/components/BroadcastDock';
 import { CircularProgress } from '../src/client/components/CircularProgress';
@@ -697,6 +698,8 @@ describe('Client UI Smoke Tests', () => {
     expect(initialAppHtml).toMatch(/aria-pressed="true"[^>]*title="Toggle animated Weather FX on map \(A\)"/);
     expect(initialAppHtml).toContain('aria-label="Live mode"');
     expect(initialAppHtml).toContain('aria-label="Settings"');
+    expect(initialAppHtml).toContain('aria-label="About"');
+    expect(initialAppHtml).not.toContain('id="about-modal-title"');
     expect(initialAppHtml).not.toContain('aria-label="Reset map view"');
 
     const liveIso = '2026-11-30T20:06:25.123Z';
@@ -710,6 +713,8 @@ describe('Client UI Smoke Tests', () => {
         canResetView: true,
         timeZoneMode: 'utc',
         onTimeZoneModeChange: () => {},
+        onOpenAbout: () => {},
+        aboutOpen: true,
       }),
     );
     expect(topBarHtml).toContain('Nov 30, 20:06 UTC');
@@ -724,6 +729,28 @@ describe('Client UI Smoke Tests', () => {
     expect(topBarHtml.indexOf('aria-label="Swimming Creatures Mode"')).toBeLessThan(
       topBarHtml.indexOf('aria-label="Settings"'),
     );
+    expect(topBarHtml.indexOf('aria-label="Settings"')).toBeLessThan(
+      topBarHtml.indexOf('aria-label="About"'),
+    );
+    expect(topBarHtml).toContain('aria-label="About" aria-expanded="true" aria-haspopup="dialog"');
+
+    expect(renderToStaticMarkup(createElement(AboutModal, { open: false, onClose: () => {} }))).toBe('');
+    const aboutModalHtml = renderToStaticMarkup(
+      createElement(AboutModal, { open: true, onClose: () => {} }),
+    );
+    expect(aboutModalHtml).toContain('role="dialog"');
+    expect(aboutModalHtml).toContain('aria-modal="true"');
+    expect(aboutModalHtml).toContain('About US Weather Station');
+    expect(aboutModalHtml).toContain('Open-Meteo');
+    expect(aboutModalHtml).toContain('CC BY 4.0');
+    expect(aboutModalHtml).toContain('NOAA / National Weather Service (NWS)');
+    expect(aboutModalHtml).toContain('NOAA NCEI Climate Normals');
+    expect(aboutModalHtml).toContain('17 U.S.C. § 105');
+    expect(aboutModalHtml).toContain('Iowa Environmental Mesonet (IEM)');
+    expect(aboutModalHtml).toContain('U.S. Census Bureau');
+    expect(aboutModalHtml).toContain('d3-geo');
+    expect(aboutModalHtml).toContain('React &amp; React DOM');
+    expect(aboutModalHtml).toContain('Tailwind CSS');
 
     const healthyTopBarHtml = renderToStaticMarkup(
       createElement(TopBar, {

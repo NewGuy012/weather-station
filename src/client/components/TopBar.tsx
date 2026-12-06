@@ -5,6 +5,7 @@ import {
   Check,
   Clock,
   Compass,
+  Info,
   Link2,
   Moon,
   Palette,
@@ -68,6 +69,8 @@ interface TopBarProps {
   onOpenExport: () => void;
   onOpenForecastSearch: () => void;
   forecastSearchOpen?: boolean;
+  onOpenAbout?: () => void;
+  aboutOpen?: boolean;
   isLoading: boolean;
   sourceLabel: string;
   liveTimestamp?: string;
@@ -146,6 +149,8 @@ export function TopBar({
   onOpenExport,
   onOpenForecastSearch,
   forecastSearchOpen = false,
+  onOpenAbout,
+  aboutOpen = false,
   isLoading,
   sourceLabel,
   liveTimestamp,
@@ -224,6 +229,7 @@ export function TopBar({
   useDismiss(openMenu !== null, () => setOpenMenu(null), [dateMenuRef, searchRef, settingsRef]);
 
   useEffect(() => {
+    if (aboutOpen || forecastSearchOpen) return;
     const onKey = (e: KeyboardEvent) => {
       const openSearch =
         ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') ||
@@ -235,7 +241,7 @@ export function TopBar({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, []);
+  }, [aboutOpen, forecastSearchOpen]);
 
   const searchResults = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -528,7 +534,7 @@ export function TopBar({
                   setOpenMenu('search');
                 }}
                 placeholder="Find state or city..."
-                className="w-full min-w-0 shrink bg-transparent text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none md:w-24 md:min-w-20 lg:w-28 xl:w-32 min-[1440px]:w-36 dark:text-slate-100"
+                className="w-full min-w-0 shrink bg-transparent text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none md:w-24 md:min-w-14 lg:w-28 xl:w-32 min-[1440px]:w-36 dark:text-slate-100"
               />
               <kbd className="hidden shrink-0 rounded bg-slate-100 px-1 py-0.5 text-[10px] text-slate-400 xl:inline dark:bg-slate-700">
                 ⌘K
@@ -561,7 +567,7 @@ export function TopBar({
             )}
           </div>
 
-          <div className="order-2 flex shrink-0 items-center gap-1.5 md:order-none lg:gap-2">
+          <div className="order-2 flex shrink-0 items-center gap-1 sm:gap-1.5 md:order-none lg:gap-2">
             <button
               type="button"
               onClick={() => {
@@ -649,6 +655,25 @@ export function TopBar({
                 />
               )}
             </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                setOpenMenu(null);
+                onOpenAbout?.();
+              }}
+              aria-label="About"
+              aria-expanded={aboutOpen}
+              aria-haspopup="dialog"
+              title="About, Data Sources & Copyrights"
+              className={`flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-xl border transition ${
+                aboutOpen
+                  ? 'border-sky-500 bg-sky-50 text-sky-700 dark:border-sky-400 dark:bg-sky-500/20 dark:text-sky-300'
+                  : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700'
+              }`}
+            >
+              <Info size={15} />
+            </button>
           </div>
         </div>
 

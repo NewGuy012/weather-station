@@ -54,6 +54,7 @@ import { isEditableTarget } from './utils/mapViewport';
 import { COLORMAP_BY_ID, getNextColormapId } from './utils/scales';
 import { findNearestTimelineIndex } from './utils/time';
 import { type ParsedUrlState, parseUrlState, serializeUrlState } from './utils/urlState';
+import { AboutModal } from './components/AboutModal';
 import { BroadcastDock } from './components/BroadcastDock';
 import { CircularProgress } from './components/CircularProgress';
 import { DopplerRadarOverlay } from './components/DopplerRadarOverlay';
@@ -205,6 +206,7 @@ export function App() {
   const [tempMapFilterEnabled, setTempMapFilterEnabled] = useState(false);
   const [tempMapEditorOpen, setTempMapEditorOpen] = useState(false);
   const [forecastSearchOpen, setForecastSearchOpen] = useState(false);
+  const [aboutOpen, setAboutOpen] = useState(false);
   const [forecastSearchConfig, setForecastSearchConfig] = useState<ForecastSearchConfig>(
     DEFAULT_FORECAST_SEARCH_CONFIG,
   );
@@ -238,7 +240,7 @@ export function App() {
   }, [theme]);
 
   useEffect(() => {
-    if (exportOpen || forecastSearchOpen) return;
+    if (exportOpen || forecastSearchOpen || aboutOpen) return;
     const handleGlobalShortcuts = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey || e.repeat || isEditableTarget(e.target)) return;
       const key = e.key.toLowerCase();
@@ -259,7 +261,7 @@ export function App() {
     };
     window.addEventListener('keydown', handleGlobalShortcuts);
     return () => window.removeEventListener('keydown', handleGlobalShortcuts);
-  }, [exportOpen, forecastSearchOpen, setColormap, setReverseColormap]);
+  }, [exportOpen, forecastSearchOpen, aboutOpen, setColormap, setReverseColormap]);
 
   const forecastUrl = forecastSearchOpen || tempMapFilterEnabled ? '/api/forecast/states' : null;
   const {
@@ -1017,6 +1019,11 @@ export function App() {
           setForecastSearchOpen(true);
         }}
         forecastSearchOpen={forecastSearchOpen}
+        onOpenAbout={() => {
+          setTempMapEditorOpen(false);
+          setAboutOpen(true);
+        }}
+        aboutOpen={aboutOpen}
         isLoading={isLoading}
         sourceLabel={sourceLabel}
         liveTimestamp={activeLiveTimestamp}
@@ -1112,7 +1119,7 @@ export function App() {
               mode === 'live' && !isForecastPreview && !isMapForecastView && showAlertPolygons
             }
             onSelectAlertPolygon={handleSelectAlertTarget}
-            shortcutsEnabled={!exportOpen && !forecastSearchOpen}
+            shortcutsEnabled={!exportOpen && !forecastSearchOpen && !aboutOpen}
             detailedStateMode={detailedStateMode}
             stateCitiesWeather={activeCitiesWeather}
             citiesLoading={citiesLoading}
@@ -1361,6 +1368,8 @@ export function App() {
         onViewOnMap={handleViewForecastSearchOnMap}
         onExport={handleExportFromForecastSearch}
       />
+
+      <AboutModal open={aboutOpen} onClose={() => setAboutOpen(false)} />
 
       <PrintSheet
         scope={exportScope}
