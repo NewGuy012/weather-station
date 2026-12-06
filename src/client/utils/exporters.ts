@@ -103,6 +103,9 @@ export const DEFAULT_EXPORT_FILTER: ExportFilterConfig = {
   tempConditions: [{ id: 'tc-1', operator: 'gt', value: '' }],
 };
 
+export const TEMP_OPERATORS: readonly TempConditionOperator[] = ['gt', 'gte', 'eq', 'lte', 'lt'];
+export const TEMP_COMBINATORS: readonly TempConditionCombinator[] = ['or', 'and'];
+
 export const TEMP_OPERATOR_META: Record<
   TempConditionOperator,
   { symbol: string; label: string; slug: string; match: (a: number, b: number) => boolean }
@@ -156,14 +159,14 @@ export function resolveActiveTimestamp(
   return useTimeline ? dataset.timelineHours[timelineIndex] ?? dataset.fetchedAt : dataset.fetchedAt;
 }
 
-function parseTempThreshold(raw: string): number | null {
+export function parseTempThreshold(raw: string): number | null {
   const trimmed = raw.trim();
   if (!trimmed) return null;
   const val = Number(trimmed);
   return Number.isFinite(val) ? val : null;
 }
 
-function convertTempThresholdInput(
+export function convertTempThresholdInput(
   raw: string,
   fromUnit: TempUnit,
   toUnit: TempUnit,
@@ -203,6 +206,16 @@ function getActiveTempConditions(
   return active;
 }
 
+export function matchesTempCondition(
+  temperatureF: number,
+  unit: TempUnit,
+  operator: TempConditionOperator,
+  threshold: number,
+): boolean {
+  const displayed = convertTemp(temperatureF, unit);
+  return TEMP_OPERATOR_META[operator].match(displayed, threshold);
+}
+
 function matchesTempConditions(
   temperatureF: number,
   unit: TempUnit,
@@ -210,8 +223,8 @@ function matchesTempConditions(
   combinator: TempConditionCombinator,
 ): boolean {
   if (conditions.length === 0) return false;
-  const displayed = convertTemp(temperatureF, unit);
-  const check = (c: ParsedTempCondition) => TEMP_OPERATOR_META[c.operator].match(displayed, c.threshold);
+  const check = (c: ParsedTempCondition) =>
+    matchesTempCondition(temperatureF, unit, c.operator, c.threshold);
   return combinator === 'and' ? conditions.every(check) : conditions.some(check);
 }
 

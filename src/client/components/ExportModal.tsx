@@ -30,9 +30,10 @@ import {
   type ExportFormat,
   type ExportScope,
   type ResolvedExportSelection,
+  TEMP_COMBINATORS,
+  TEMP_OPERATORS,
   TEMP_OPERATOR_META,
   type TempCondition,
-  type TempConditionCombinator,
   type TempConditionOperator,
   buildFilteredDatasetPayload,
   buildStateDetailCsv,
@@ -47,9 +48,6 @@ import {
 import { resolveStateSlice } from '../utils/scales';
 import { formatTimestampLabel } from '../utils/time';
 import { useDismiss } from '../utils/useDismiss';
-
-const TEMP_OPERATORS: readonly TempConditionOperator[] = ['gt', 'gte', 'eq', 'lte', 'lt'];
-const TEMP_COMBINATORS: readonly TempConditionCombinator[] = ['or', 'and'];
 
 const FORMAT_OPTIONS: ReadonlyArray<{
   id: ExportFormat;
