@@ -8,6 +8,7 @@ import type {
 } from '../../shared/types';
 import {
   TRACE_PRECIP_MM,
+  convertTemp,
   degToCompass,
   formatPrecip,
   formatPrecipProb,
@@ -21,7 +22,9 @@ import {
   type ExportFilterConfig,
   type ExportScope,
   resolveExportContext,
+  resolveForecastExportDetails,
 } from '../utils/exporters';
+import { FORECAST_METRIC_META } from '../utils/forecastSearch';
 import { resolveStateSlice } from '../utils/scales';
 import { formatTimestampLabel } from '../utils/time';
 
@@ -50,7 +53,7 @@ export const PrintSheet = memo(function PrintSheet({
 }: PrintSheetProps) {
   if (!dataset) return null;
 
-  const { showState, activeTimestamp, selection, stateAlerts, reportTitle } = resolveExportContext(
+  const { activeScope, showState, activeTimestamp, selection, stateAlerts, reportTitle } = resolveExportContext(
     dataset,
     scope,
     filter,
@@ -59,9 +62,17 @@ export const PrintSheet = memo(function PrintSheet({
     unit,
     timelineIndex,
     useTimeline,
+    timeZoneMode,
   );
+  const forecastDetails =
+    activeScope === 'custom' && filter.mode === 'forecast'
+      ? resolveForecastExportDetails(filter, unit, timeZoneMode)
+      : null;
+  const forecastPreviewDate = forecastDetails?.previewSlot?.date;
   const formattedTime = formatTimestampLabel(activeTimestamp, timeZoneMode);
-  const totalStatesCount = Object.keys(dataset.states).length;
+  const totalStatesCount = forecastDetails
+    ? Object.keys(forecastDetails.forecast.states).length
+    : Object.keys(dataset.states).length;
   const isLive = dataset.mode === 'live';
   const detailTotalPrecipMm = showState && detail ? Math.max(0, detail.current.precipitationTotalMm ?? 0) : 0;
 
@@ -82,17 +93,29 @@ export const PrintSheet = memo(function PrintSheet({
           )}
         </div>
         <div className="shrink-0 text-right text-[10.5px] leading-snug whitespace-nowrap text-slate-600 tabular-nums">
-          <div className="font-semibold text-slate-800">
-            {dataset.mode === 'historical'
-              ? 'Historical Archive'
-              : useTimeline
-                ? 'Live Forecast Preview'
-                : 'Live Observations'}
-          </div>
-          <div>
-            Window: {dataset.startDate} → {dataset.endDate}
-          </div>
-          <div>Snapshot: {formattedTime}</div>
+          {forecastDetails?.previewSlot ? (
+            <>
+              <div className="font-semibold text-slate-800">Swimming Creatures Forecast</div>
+              <div>Target: {forecastDetails.previewSlot.label}</div>
+              <div>
+                Updated: {formatTimestampLabel(forecastDetails.forecast.fetchedAt, timeZoneMode)}
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="font-semibold text-slate-800">
+                {dataset.mode === 'historical'
+                  ? 'Historical Archive'
+                  : useTimeline
+                    ? 'Live Forecast Preview'
+                    : 'Live Observations'}
+              </div>
+              <div>
+                Window: {dataset.startDate} → {dataset.endDate}
+              </div>
+              <div>Snapshot: {formattedTime}</div>
+            </>
+          )}
         </div>
       </div>
 
@@ -272,6 +295,83 @@ export const PrintSheet = memo(function PrintSheet({
       ) : selection.states.length === 0 ? (
         <div className="mt-6 rounded-lg border border-slate-300 p-6 text-center text-xs text-slate-600">
           {selection.emptyReason ?? 'No states match the active export filter.'}
+        </div>
+      ) : forecastDetails && forecastPreviewDate ? (
+        <div className="mt-3">
+          <table className="w-full text-left text-[10px] leading-tight tabular-nums">
+            <thead>
+              <tr className="border-b-2 border-slate-400 text-[8.5px] font-bold tracking-[0.02em] text-slate-600 uppercase">
+                <th className="py-1.5 pr-2 pl-0 whitespace-nowrap">State</th>
+                <th className="px-1.5 py-1.5 whitespace-nowrap">City</th>
+                <th className="px-1.5 py-1.5 text-right whitespace-nowrap">Hi / Lo</th>
+                <th className="px-1.5 py-1.5 text-right whitespace-nowrap">Avg</th>
+                <th className="px-2 py-1.5 whitespace-nowrap">Condition</th>
+                <th className="px-1.5 py-1.5 whitespace-nowrap">Max Wind</th>
+                <th className="px-1.5 py-1.5 text-right whitespace-nowrap">RH</th>
+                <th className="px-1.5 py-1.5 text-right whitespace-nowrap">Precip</th>
+                <th className="px-1.5 py-1.5 text-right whitespace-nowrap">Chance</th>
+                <th className="py-1.5 pr-0 pl-1.5 text-right whitespace-nowrap">UV</th>
+              </tr>
+            </thead>
+            <tbody>
+              {forecastDetails.rows.map((row) => {
+                const day = row.dayByDate[forecastPreviewDate];
+                return (
+                  <tr key={row.state.code} className="border-b border-slate-200">
+                    <td className="py-1 pr-2 pl-0 font-semibold whitespace-nowrap">
+                      {row.state.name} ({row.state.code})
+                      {row.checks.length > 1 && (
+                        <span className="ml-1 font-normal text-slate-500">
+                          [
+                          {row.checks
+                            .filter((c) => c.matched)
+                            .map(
+                              (c) =>
+                                `${c.dayShortLabel} ${FORECAST_METRIC_META[c.tempMetric].compactLabel} ${c.observedTemp ?? '—'}°`,
+                            )
+                            .join(', ')}
+                          ]
+                        </span>
+                      )}
+                    </td>
+                    <td className="px-1.5 py-1 text-slate-600 whitespace-nowrap">{row.state.city}</td>
+                    <td className="px-1.5 py-1 text-right font-bold whitespace-nowrap">
+                      {day
+                        ? `${formatTemp(day.tempMaxF, unit, true)} / ${formatTemp(day.tempMinF, unit)}`
+                        : '—'}
+                    </td>
+                    <td className="px-1.5 py-1 text-right whitespace-nowrap">
+                      {day ? `${convertTemp(day.tempMeanF, unit)}°${unit}` : '—'}
+                    </td>
+                    <td className="px-2 py-1 whitespace-nowrap">
+                      {day ? getWmoInfo(day.weatherCode).shortLabel : '—'}
+                    </td>
+                    <td className="px-1.5 py-1 whitespace-nowrap">
+                      {day
+                        ? `${formatWind(day.windSpeedMaxMph, unit)} ${degToCompass(day.windDirectionDominantDeg)}`
+                        : '—'}
+                    </td>
+                    <td className="px-1.5 py-1 text-right whitespace-nowrap">
+                      {day && day.humidityMean !== null ? `${Math.round(day.humidityMean)}%` : '—'}
+                    </td>
+                    <td
+                      className={`px-1.5 py-1 text-right whitespace-nowrap ${day && day.precipitationSumMm >= TRACE_PRECIP_MM ? 'font-semibold text-blue-700' : ''}`}
+                    >
+                      {day ? formatPrecip(day.precipitationSumMm, unit) : '—'}
+                    </td>
+                    <td className="px-1.5 py-1 text-right whitespace-nowrap">
+                      {day ? (formatPrecipProb(day.precipitationProbMax) ?? '—') : '—'}
+                    </td>
+                    <td className="py-1 pr-0 pl-1.5 text-right whitespace-nowrap">
+                      {day && day.uvIndexMax !== null
+                        ? day.uvIndexMax.toFixed(1).replace(/\.0$/, '')
+                        : '—'}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
         </div>
       ) : (
         <div className="mt-3">

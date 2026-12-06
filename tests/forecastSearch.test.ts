@@ -1,7 +1,18 @@
 import { describe, expect, test } from 'bun:test';
 import { type ComponentProps, createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { ExportModal } from '../src/client/components/ExportModal';
 import { ForecastSearchModal } from '../src/client/components/ForecastSearchModal';
+import { PrintSheet } from '../src/client/components/PrintSheet';
+import {
+  type ExportFilterConfig,
+  buildFilteredDatasetPayload,
+  buildForecastStatesCsv,
+  convertExportFilterUnit,
+  createTempCondition,
+  resolveExportContext,
+  resolveForecastExportDetails,
+} from '../src/client/utils/exporters';
 import {
   DEFAULT_FORECAST_SEARCH_CONFIG,
   type ForecastSearchConfig,
@@ -12,7 +23,13 @@ import {
   getForecastTempRange,
   resolveForecastDaySlots,
 } from '../src/client/utils/forecastSearch';
-import type { ForecastDaySummary, StateForecastSnapshot, StatesForecastResponse } from '../src/shared/types';
+import seedHistorical from '../src/server/data/seedHistorical.json';
+import type {
+  ForecastDaySummary,
+  StateForecastSnapshot,
+  StatesForecastResponse,
+  WeatherDatasetResponse,
+} from '../src/shared/types';
 
 function makeDay(
   date: string,
@@ -291,6 +308,7 @@ describe('Forecast Search Engine', () => {
       timeZoneMode: 'utc',
       referenceNow: LOCAL_DEC_5,
       onSelectState: () => {},
+      onExport: () => {},
       ...overrides,
     });
 
@@ -325,6 +343,7 @@ describe('Forecast Search Engine', () => {
       ),
     );
     expect(zeroMatchHtml).toContain('No states match');
+    expect(zeroMatchHtml).toMatch(/disabled=""[^>]*>.*Export \/ Print<\/span><\/button>/);
 
     const singleDayHtml = renderToStaticMarkup(
       createElement(
@@ -343,6 +362,8 @@ describe('Forecast Search Engine', () => {
     expect(singleDayHtml).not.toContain('Minnesota');
     expect(singleDayHtml).toContain('91°F');
     expect(singleDayHtml).toContain('88°F');
+    expect(singleDayHtml).toContain('Export / Print');
+    expect(singleDayHtml).not.toMatch(/disabled=""[^>]*>.*Export \/ Print<\/span><\/button>/);
 
     const crossDayHtml = renderToStaticMarkup(
       createElement(
@@ -363,5 +384,121 @@ describe('Forecast Search Engine', () => {
     expect(crossDayHtml).toContain('+3d Hi 88°');
     expect(crossDayHtml).toContain('Texas');
     expect(crossDayHtml).not.toContain('Arizona');
+  });
+
+  test('exports selected forecast states and temperature conditions via ExportModal and PrintSheet', () => {
+    const seedDataset = seedHistorical as unknown as WeatherDatasetResponse;
+    const forecastConfig: ForecastSearchConfig = {
+      combinator: 'and',
+      conditions: [
+        createForecastCondition({ dayOffset: 1, tempMetric: 'max', operator: 'lt', value: '60' }),
+        createForecastCondition({ dayOffset: 3, tempMetric: 'max', operator: 'gt', value: '70' }),
+      ],
+    };
+
+    const filter: ExportFilterConfig = {
+      mode: 'forecast',
+      selectedCodes: ['TX'],
+      tempCombinator: 'and',
+      tempConditions: [createTempCondition('lt', '60'), createTempCondition('gt', '70')],
+      forecastContext: {
+        forecast: SAMPLE_FORECAST,
+        config: forecastConfig,
+        previewOffset: 3,
+        localNowMs: LOCAL_DEC_5.getTime(),
+      },
+    };
+
+    const converted = convertExportFilterUnit(filter, 'F', 'C');
+    expect(converted.tempConditions.map((c) => c.value)).toEqual(['16', '21']);
+    expect(converted.forecastContext?.config.conditions.map((c) => c.value)).toEqual(['16', '21']);
+
+    const details = resolveForecastExportDetails(filter, 'F', 'utc')!;
+    expect(details.rows.map((r) => r.state.code)).toEqual(['TX']);
+    expect(details.previewSlot?.date).toBe('2026-12-08');
+
+    const ctx = resolveExportContext(seedDataset, 'custom', filter, null, [], 'F', 30, true, 'utc');
+    expect(ctx.reportTitle).toBe('United States Custom Forecast Report');
+    expect(ctx.previewTitle).toBe('Swimming Creatures Forecast Preview (1 State)');
+    expect(ctx.selection.filterSummary).toBe('+1d High < 60°F AND +3d High > 70°F');
+    expect(ctx.filenames.csv).toBe('us-states-forecast-d1-max-lt-60-and-d3-max-gt-70f.csv');
+
+    const csvLines = buildForecastStatesCsv(details, 'F').split('\n');
+    expect(csvLines).toHaveLength(2);
+    expect(csvLines[0]).toContain('High (F),Low (F),Average (F)');
+    expect(csvLines[1]).toContain('TX,Texas,Austin,88,62,75');
+    expect(csvLines[1]).toContain('2026-12-08');
+
+    const jsonPayload = buildFilteredDatasetPayload(seedDataset, ctx.selection, filter, 'F', 'utc') as {
+      forecastDate?: string | null;
+      states: Record<string, StateForecastSnapshot>;
+      exportFilter?: {
+        mode: string;
+        summary: string | null;
+        selectedCodes?: string[];
+        temperatureFilter?: {
+          combinator: string;
+          conditions: Array<{ dayOffset?: number; date?: string; tempMetric?: string; operator: string; value: number; unit: string }>;
+        };
+      };
+    };
+    expect(jsonPayload.forecastDate).toBe('2026-12-08');
+    expect(Object.keys(jsonPayload.states)).toEqual(['TX']);
+    expect(jsonPayload.exportFilter?.mode).toBe('forecast');
+    expect(jsonPayload.exportFilter?.selectedCodes).toEqual(['TX']);
+    expect(jsonPayload.exportFilter?.temperatureFilter).toEqual({
+      combinator: 'and',
+      conditions: [
+        { dayOffset: 1, date: '2026-12-06', tempMetric: 'max', operator: 'lt', value: 60, unit: 'F' },
+        { dayOffset: 3, date: '2026-12-08', tempMetric: 'max', operator: 'gt', value: 70, unit: 'F' },
+      ],
+    });
+
+    const exportHtml = renderToStaticMarkup(
+      createElement(ExportModal, {
+        open: true,
+        onClose: () => {},
+        scope: 'custom',
+        onScopeChange: () => {},
+        format: 'pdf',
+        onFormatChange: () => {},
+        filter,
+        onFilterChange: () => {},
+        dataset: seedDataset,
+        detail: null,
+        unit: 'F',
+        timelineIndex: 30,
+        useTimeline: true,
+        isDark: true,
+        timeZoneMode: 'utc',
+        mapContainerRef: { current: null },
+        onEditForecastSearch: () => {},
+      }),
+    );
+    expect(exportHtml).toContain('Swimming Creatures');
+    expect(exportHtml).toContain('+1d High &lt; 60°F AND +3d High &gt; 70°F');
+    expect(exportHtml).toContain('Edit in Swimming Creatures Mode');
+    expect(exportHtml).toContain('Texas (TX)');
+    expect(exportHtml).toContain('88°F');
+
+    const printHtml = renderToStaticMarkup(
+      createElement(PrintSheet, {
+        scope: 'custom',
+        filter,
+        dataset: seedDataset,
+        detail: null,
+        unit: 'F',
+        timelineIndex: 30,
+        useTimeline: true,
+        timeZoneMode: 'utc',
+      }),
+    );
+    expect(printHtml).toContain('United States Custom Forecast Report');
+    expect(printHtml).toContain('Swimming Creatures Forecast');
+    expect(printHtml).toContain('+1d High &lt; 60°F AND +3d High &gt; 70°F');
+    expect(printHtml).toContain('1 of 4 state included');
+    expect(printHtml).toContain('Texas (TX)');
+    expect(printHtml).toContain('88°F / 62°');
+    expect(printHtml).not.toContain('Arizona (AZ)');
   });
 });

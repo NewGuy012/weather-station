@@ -3,6 +3,7 @@ import {
   CalendarSearch,
   ChevronDown,
   ChevronRight,
+  Download,
   Plus,
   RefreshCw,
   X,
@@ -31,7 +32,7 @@ import {
   TEMP_OPERATORS,
   TEMP_OPERATOR_META,
   type TempConditionOperator,
-} from '../utils/exporters';
+} from '../utils/tempConditions';
 import {
   FORECAST_DAY_OFFSETS,
   FORECAST_METRIC_META,
@@ -69,6 +70,7 @@ interface ForecastSearchModalProps {
   timeZoneMode?: TimeZoneMode;
   referenceNow?: Date;
   onSelectState: (code: string) => void;
+  onExport?: (previewOffset: ForecastDayOffset) => void;
 }
 
 const pillClass = (active: boolean, extra = '') =>
@@ -275,6 +277,7 @@ export function ForecastSearchModal({
   timeZoneMode = 'local',
   referenceNow,
   onSelectState,
+  onExport,
 }: ForecastSearchModalProps) {
   const [selectedPreviewOffset, setSelectedPreviewOffset] = useState<ForecastDayOffset | null>(null);
   const [sortBy, setSortBy] = useState<SortColumn>('name');
@@ -1009,20 +1012,38 @@ export function ForecastSearchModal({
           ) : null}
         </div>
 
-        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-slate-100 px-5 py-3 text-[11px] text-slate-400 dark:border-slate-800">
-          <span className="truncate">
+        <div className="flex shrink-0 items-center justify-between gap-3 border-t border-slate-100 px-5 py-3 text-[11px] text-slate-400 dark:border-slate-800">
+          <span className="min-w-0 flex-1 truncate">
             {forecast
               ? `Open-Meteo local-day forecast • Updated ${formatTimestampLabel(forecast.fetchedAt, timeZoneMode)}`
               : 'Open-Meteo local-day forecast (Today through +3 days)'}
             {sortedMatches.length > 0 ? ' • Click any state row to inspect on map' : ''}
           </span>
-          <button
-            type="button"
-            onClick={onClose}
-            className="ml-auto cursor-pointer rounded-xl px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
-          >
-            Close
-          </button>
+          <div className="ml-auto flex shrink-0 items-center gap-2">
+            <button
+              type="button"
+              onClick={onClose}
+              className="cursor-pointer rounded-xl px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
+            >
+              Close
+            </button>
+            {onExport && (
+              <button
+                type="button"
+                disabled={!forecast || sortedMatches.length === 0}
+                onClick={() => onExport(activePreviewSlot?.offset ?? 3)}
+                title={
+                  sortedMatches.length > 0
+                    ? `Send ${sortedMatches.length} matched ${sortedMatches.length === 1 ? 'state' : 'states'} and conditions to Export & Print`
+                    : 'Match at least one state to export or print'
+                }
+                className="flex cursor-pointer items-center gap-1.5 rounded-xl bg-slate-900 px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-45 dark:bg-sky-500 dark:text-slate-950 dark:hover:bg-sky-400"
+              >
+                <Download size={14} />
+                <span>Export / Print</span>
+              </button>
+            )}
+          </div>
         </div>
       </div>
     </div>

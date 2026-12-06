@@ -28,12 +28,15 @@ import {
   type ExportFormat,
   type ExportScope,
   convertExportFilterUnit,
+  createTempCondition,
   resolveActiveTimestamp,
 } from './utils/exporters';
 import {
   DEFAULT_FORECAST_SEARCH_CONFIG,
+  type ForecastDayOffset,
   type ForecastSearchConfig,
   convertForecastSearchUnit,
+  evaluateForecastSearch,
 } from './utils/forecastSearch';
 import { isEditableTarget } from './utils/mapViewport';
 import { COLORMAP_BY_ID, getNextColormapId } from './utils/scales';
@@ -782,6 +785,37 @@ export function App() {
     handleSelectState(code);
   };
 
+  const handleExportFromForecastSearch = (previewOffset: ForecastDayOffset) => {
+    if (!forecastData) return;
+    const evaluation = evaluateForecastSearch(
+      forecastData,
+      forecastSearchConfig,
+      unit,
+      new Date(),
+      timeZoneMode,
+    );
+    const matchedCodes = evaluation.matches.map((m) => m.state.code);
+    const mappedTempConditions = forecastSearchConfig.conditions
+      .filter((c) => c.value.trim().length > 0)
+      .map((c) => createTempCondition(c.operator, c.value));
+
+    setExportFilter({
+      mode: 'forecast',
+      selectedCodes: matchedCodes,
+      tempCombinator: forecastSearchConfig.combinator,
+      tempConditions:
+        mappedTempConditions.length > 0 ? mappedTempConditions : [createTempCondition('gt', '')],
+      forecastContext: {
+        forecast: forecastData,
+        config: forecastSearchConfig,
+        previewOffset,
+      },
+    });
+    setExportScope('custom');
+    setForecastSearchOpen(false);
+    setExportOpen(true);
+  };
+
   const handleResetToLiveNow = useCallback(() => {
     setIsTimelinePlaying(false);
     setLiveForecastActive(false);
@@ -1330,6 +1364,10 @@ export function App() {
         isDark={theme === 'dark'}
         timeZoneMode={timeZoneMode}
         mapContainerRef={mapContainerRef}
+        onEditForecastSearch={() => {
+          setExportOpen(false);
+          setForecastSearchOpen(true);
+        }}
       />
 
       <ForecastSearchModal
@@ -1344,6 +1382,7 @@ export function App() {
         unit={unit}
         timeZoneMode={timeZoneMode}
         onSelectState={handleSelectForecastSearchState}
+        onExport={handleExportFromForecastSearch}
       />
 
       <PrintSheet

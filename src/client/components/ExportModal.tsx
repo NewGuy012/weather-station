@@ -1,4 +1,5 @@
 import {
+  CalendarSearch,
   Check,
   ChevronDown,
   Download,
@@ -22,7 +23,7 @@ import type {
   WeatherAlert,
   WeatherDatasetResponse,
 } from '../../shared/types';
-import { formatTemp, formatWind } from '../../shared/units';
+import { convertTemp, formatTemp, formatWind } from '../../shared/units';
 import { getWmoInfo } from '../../shared/wmoCodes';
 import {
   type CustomFilterMode,
@@ -30,12 +31,14 @@ import {
   type ExportFormat,
   type ExportScope,
   type ResolvedExportSelection,
+  type ResolvedForecastExportDetails,
   TEMP_COMBINATORS,
   TEMP_OPERATORS,
   TEMP_OPERATOR_META,
   type TempCondition,
   type TempConditionOperator,
   buildFilteredDatasetPayload,
+  buildForecastStatesCsv,
   buildStateDetailCsv,
   buildStatesCsv,
   createTempCondition,
@@ -43,8 +46,10 @@ import {
   getSortedStates,
   getStatesTempRange,
   resolveExportContext,
+  resolveForecastExportDetails,
   triggerDownload,
 } from '../utils/exporters';
+import { FORECAST_METRIC_META, type ForecastDayOffset } from '../utils/forecastSearch';
 import { resolveStateSlice } from '../utils/scales';
 import { formatTimestampLabel } from '../utils/time';
 import { useDismiss } from '../utils/useDismiss';
@@ -96,6 +101,7 @@ interface ExportModalProps {
   isDark: boolean;
   timeZoneMode?: TimeZoneMode;
   mapContainerRef: React.RefObject<HTMLDivElement | null>;
+  onEditForecastSearch?: () => void;
 }
 
 function StateFilterPanel({
@@ -464,6 +470,165 @@ function TempFilterPanel({
   );
 }
 
+function ForecastExportFilterPanel({
+  filter,
+  details,
+  unit,
+  onUpdateFilter,
+  onEditForecastSearch,
+}: {
+  filter: ExportFilterConfig;
+  details: ResolvedForecastExportDetails;
+  unit: TempUnit;
+  onUpdateFilter: (next: ExportFilterConfig) => void;
+  onEditForecastSearch?: () => void;
+}) {
+  const { evaluation, previewSlot, referencedSlots, rows } = details;
+  const selectedSet = new Set(filter.selectedCodes);
+  const allMatchedCodes = evaluation.matches.map((m) => m.state.code);
+  const allChecked =
+    allMatchedCodes.length > 0 && allMatchedCodes.every((code) => selectedSet.has(code));
+
+  const toggleCode = (code: string) => {
+    const next = new Set(filter.selectedCodes);
+    if (next.has(code)) next.delete(code);
+    else next.add(code);
+    onUpdateFilter({ ...filter, selectedCodes: Array.from(next) });
+  };
+
+  const setPreviewOffset = (offset: ForecastDayOffset) => {
+    if (!filter.forecastContext) return;
+    onUpdateFilter({
+      ...filter,
+      forecastContext: { ...filter.forecastContext, previewOffset: offset },
+    });
+  };
+
+  return (
+    <div className="space-y-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2 text-[11px]">
+          <span className="font-medium text-slate-500 dark:text-slate-400">
+            Temperature Conditions ({details.config.combinator.toUpperCase()}):
+          </span>
+          {evaluation.filterSummary && (
+            <span className="rounded-md bg-sky-50 px-2 py-0.5 font-semibold text-sky-700 ring-1 ring-sky-200 dark:bg-sky-500/15 dark:text-sky-300 dark:ring-sky-500/30">
+              {evaluation.filterSummary}
+            </span>
+          )}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+          {referencedSlots.length > 1 && (
+            <div className="flex items-center gap-1">
+              <span className="text-slate-400">Day:</span>
+              <div className="flex items-center rounded-lg bg-slate-200/70 p-0.5 font-medium dark:bg-slate-800">
+                {referencedSlots.map((slot) => {
+                  const active = previewSlot?.offset === slot.offset;
+                  return (
+                    <button
+                      key={slot.offset}
+                      type="button"
+                      onClick={() => setPreviewOffset(slot.offset)}
+                      aria-pressed={active}
+                      className={pillClass(active, 'px-2 py-0.5')}
+                    >
+                      {slot.shortLabel}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+          {onEditForecastSearch && (
+            <button
+              type="button"
+              onClick={onEditForecastSearch}
+              className={secondaryBtnClass}
+            >
+              Edit in Swimming Creatures Mode
+            </button>
+          )}
+        </div>
+      </div>
+
+      {evaluation.matches.length > 0 && (
+        <div className="space-y-1.5">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+            <span className="font-medium text-slate-500 tabular-nums dark:text-slate-400">
+              <span className="font-semibold text-slate-800 dark:text-slate-200">{rows.length}</span> of{' '}
+              {evaluation.matches.length} matched states selected
+            </span>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => onUpdateFilter({ ...filter, selectedCodes: allMatchedCodes })}
+                disabled={allChecked}
+                className={secondaryBtnClass}
+              >
+                Select All Matched
+              </button>
+              <button
+                type="button"
+                onClick={() => onUpdateFilter({ ...filter, selectedCodes: [] })}
+                disabled={rows.length === 0}
+                className={secondaryBtnClass}
+              >
+                Clear
+              </button>
+            </div>
+          </div>
+
+          <div className="max-h-36 overflow-y-auto rounded-xl border border-slate-200 bg-white p-2 dark:border-slate-700/80 dark:bg-slate-950/60">
+            <div className="grid grid-cols-2 gap-1 sm:grid-cols-3 md:grid-cols-4">
+              {evaluation.matches.map(({ state, dayByDate }) => {
+                const checked = selectedSet.has(state.code);
+                const day = previewSlot ? dayByDate[previewSlot.date] : undefined;
+                return (
+                  <button
+                    key={state.code}
+                    type="button"
+                    role="switch"
+                    aria-checked={checked}
+                    onClick={() => toggleCode(state.code)}
+                    title={
+                      day
+                        ? `${state.name} (${state.code}) — High ${formatTemp(day.tempMaxF, unit, true)} / Low ${formatTemp(day.tempMinF, unit, true)}`
+                        : `${state.name} (${state.code})`
+                    }
+                    className={`flex items-center justify-between gap-1.5 rounded-lg border px-2 py-1 text-left text-[11px] transition ${
+                      checked
+                        ? 'border-sky-500/70 bg-sky-50 text-sky-950 dark:border-sky-400/60 dark:bg-sky-500/20 dark:text-sky-100'
+                        : 'border-transparent bg-slate-50/70 text-slate-700 hover:border-slate-200 hover:bg-slate-100 dark:bg-slate-900/70 dark:text-slate-300 dark:hover:border-slate-700 dark:hover:bg-slate-800'
+                    }`}
+                  >
+                    <span className="flex min-w-0 items-center gap-1.5">
+                      <span
+                        aria-hidden="true"
+                        className={`flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded border ${
+                          checked
+                            ? 'border-sky-600 bg-sky-600 text-white dark:border-sky-400 dark:bg-sky-400 dark:text-slate-950'
+                            : 'border-slate-300 bg-white dark:border-slate-600 dark:bg-slate-950'
+                        }`}
+                      >
+                        {checked && <Check size={9} />}
+                      </span>
+                      <span className="truncate font-medium">{state.name}</span>
+                    </span>
+                    <span className="shrink-0 text-[10px] text-slate-400 tabular-nums">
+                      {day ? formatTemp(day.tempMaxF, unit) : state.code}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function ExportPreviewCard({
   activeScope,
   isCustomEmpty,
@@ -473,6 +638,7 @@ function ExportPreviewCard({
   dataset,
   detail,
   selection,
+  forecastDetails,
   stateAlerts,
   totalStatesCount,
   previewTitle,
@@ -492,6 +658,7 @@ function ExportPreviewCard({
   dataset: WeatherDatasetResponse;
   detail: StateDetailResponse | null;
   selection: ResolvedExportSelection;
+  forecastDetails: ResolvedForecastExportDetails | null;
   stateAlerts: readonly WeatherAlert[];
   totalStatesCount: number;
   previewTitle: string;
@@ -504,6 +671,8 @@ function ExportPreviewCard({
   isDark: boolean;
 }) {
   const previewRows = selection.states.slice(0, 15);
+  const forecastPreviewRows = forecastDetails ? forecastDetails.rows.slice(0, 15) : [];
+  const forecastPreviewDate = forecastDetails?.previewSlot?.date;
 
   return (
     <div className="bg-slate-50/70 p-5 dark:bg-slate-950/50">
@@ -518,9 +687,11 @@ function ExportPreviewCard({
             )}
           </div>
           <div className="text-[11px] text-slate-500 tabular-nums">
-            {dataset.mode === 'historical'
-              ? `${dataset.startDate} → ${dataset.endDate}`
-              : formattedTimestamp}
+            {forecastDetails?.previewSlot
+              ? forecastDetails.previewSlot.label
+              : dataset.mode === 'historical'
+                ? `${dataset.startDate} → ${dataset.endDate}`
+                : formattedTimestamp}
           </div>
         </div>
 
@@ -590,6 +761,71 @@ function ExportPreviewCard({
                   : `JSON export includes full current conditions, ${detail.daily.length} daily forecasts, ${detail.hourly.length} hourly points, and alerts.`}
             </p>
           </div>
+        ) : forecastDetails && forecastPreviewDate ? (
+          <div className="mt-3 max-h-56 overflow-y-auto">
+            <table className="w-full text-left text-[11px] tabular-nums">
+              <thead>
+                <tr className="border-b border-slate-200 text-[10px] text-slate-500 uppercase">
+                  <th className="py-1">State</th>
+                  <th className="py-1">City</th>
+                  <th className="py-1">High / Low (Avg)</th>
+                  <th className="py-1">Condition</th>
+                  <th className="py-1">Max Wind</th>
+                </tr>
+              </thead>
+              <tbody>
+                {forecastPreviewRows.map((row) => {
+                  const day = row.dayByDate[forecastPreviewDate];
+                  return (
+                    <tr key={row.state.code} className="border-b border-slate-100">
+                      <td className="py-1 font-medium">
+                        {row.state.name} ({row.state.code})
+                      </td>
+                      <td className="py-1 text-slate-500">{row.state.city}</td>
+                      <td className="py-1 font-semibold">
+                        {day ? (
+                          <span>
+                            {formatTemp(day.tempMaxF, unit, true)} / {formatTemp(day.tempMinF, unit)}
+                            <span className="ml-1 font-normal text-slate-500">
+                              (Avg {convertTemp(day.tempMeanF, unit)}°)
+                            </span>
+                          </span>
+                        ) : (
+                          '—'
+                        )}
+                        {row.checks.length > 1 && (
+                          <span className="ml-1.5 text-[10px] font-normal text-slate-400">
+                            [
+                            {row.checks
+                              .filter((c) => c.matched)
+                              .map(
+                                (c) =>
+                                  `${c.dayShortLabel} ${FORECAST_METRIC_META[c.tempMetric].compactLabel} ${c.observedTemp ?? '—'}°`,
+                              )
+                              .join(', ')}
+                            ]
+                          </span>
+                        )}
+                      </td>
+                      <td className="py-1">
+                        {day ? getWmoInfo(day.weatherCode).shortLabel : '—'}
+                      </td>
+                      <td className="py-1">
+                        {day ? formatWind(day.windSpeedMaxMph, unit) : '—'}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+            <div className="mt-2 text-center text-[10px] text-slate-400">
+              {forecastDetails.rows.length > forecastPreviewRows.length
+                ? `Showing ${forecastPreviewRows.length} of ${forecastDetails.rows.length} states in preview • All ${forecastDetails.rows.length} states included in ${formatLabel}`
+                : `Showing all ${forecastDetails.rows.length} ${
+                    forecastDetails.rows.length === 1 ? 'state' : 'states'
+                  } included in ${formatLabel}`}
+            </div>
+          </div>
         ) : (
           <div className="mt-3 max-h-56 overflow-y-auto">
             <table className="w-full text-left text-[11px] tabular-nums">
@@ -651,6 +887,7 @@ export function ExportModal({
   isDark,
   timeZoneMode = 'local',
   mapContainerRef,
+  onEditForecastSearch,
 }: ExportModalProps) {
   const [pngBusy, setPngBusy] = useState(false);
   const [pngError, setPngError] = useState<string | null>(null);
@@ -683,9 +920,15 @@ export function ExportModal({
             unit,
             timelineIndex,
             useTimeline,
+            timeZoneMode,
           )
         : null,
-    [dataset, scope, filter, detail, alerts, unit, timelineIndex, useTimeline],
+    [dataset, scope, filter, detail, alerts, unit, timelineIndex, useTimeline, timeZoneMode],
+  );
+
+  const forecastDetails = useMemo(
+    () => resolveForecastExportDetails(filter, unit, timeZoneMode),
+    [filter, unit, timeZoneMode],
   );
 
   const tempRange = useMemo(
@@ -701,12 +944,14 @@ export function ExportModal({
   const isCustomEmpty = activeScope === 'custom' && selection.states.length === 0;
   const isSelectStates = activeScope === 'custom' && filter.mode === 'states';
   const isTempConditions = activeScope === 'custom' && filter.mode === 'temperature';
+  const isForecastSearch = activeScope === 'custom' && filter.mode === 'forecast' && Boolean(forecastDetails);
   const selectStatesCount = isSelectStates
     ? selection.states.length
     : filter.selectedCodes.length > 0
       ? filter.selectedCodes.length
       : null;
   const tempConditionsCount = isTempConditions ? selection.states.length : null;
+  const forecastCount = isForecastSearch ? selection.states.length : null;
 
   const selectCustomScope = (mode: CustomFilterMode) => {
     onScopeChange('custom');
@@ -721,10 +966,14 @@ export function ExportModal({
     setPngBusy(true);
     setPngError(null);
     try {
+      const pngSubtitle =
+        isForecastSearch && forecastDetails?.previewSlot
+          ? `Forecast Search • ${forecastDetails.previewSlot.label}`
+          : `${dataset.mode === 'historical' ? 'Historical Archive' : 'Live Feed'} • ${formattedTimestamp}`;
       await exportMapAsPng(
         mapContainerRef.current,
         pngTitle,
-        `${dataset.mode === 'historical' ? 'Historical Archive' : 'Live Feed'} • ${formattedTimestamp}`,
+        pngSubtitle,
         isDark,
         {
           filename: filenames.png,
@@ -751,7 +1000,9 @@ export function ExportModal({
           filenames.csv,
           showState && detail
             ? buildStateDetailCsv(detail, unit)
-            : buildStatesCsv(dataset, unit, timelineIndex, useTimeline, selection.states),
+            : isForecastSearch && forecastDetails
+              ? buildForecastStatesCsv(forecastDetails, unit)
+              : buildStatesCsv(dataset, unit, timelineIndex, useTimeline, selection.states),
           'text/csv;charset=utf-8',
         );
         break;
@@ -759,7 +1010,9 @@ export function ExportModal({
         triggerDownload(
           filenames.json,
           JSON.stringify(
-            showState && detail ? detail : buildFilteredDatasetPayload(dataset, selection, filter, unit),
+            showState && detail
+              ? detail
+              : buildFilteredDatasetPayload(dataset, selection, filter, unit, timeZoneMode),
             null,
             2,
           ),
@@ -878,6 +1131,20 @@ export function ExportModal({
                     <span className={countBadgeClass(isTempConditions)}>{tempConditionsCount}</span>
                   )}
                 </button>
+                {filter.forecastContext && (
+                  <button
+                    type="button"
+                    onClick={() => selectCustomScope('forecast')}
+                    aria-pressed={isForecastSearch}
+                    className={pillClass(isForecastSearch, 'flex items-center gap-1.5 px-3 py-1.5')}
+                  >
+                    <CalendarSearch size={12} />
+                    <span>Swimming Creatures</span>
+                    {forecastCount !== null && (
+                      <span className={countBadgeClass(isForecastSearch)}>{forecastCount}</span>
+                    )}
+                  </button>
+                )}
               </div>
             </div>
           )}
@@ -946,6 +1213,14 @@ export function ExportModal({
                   useTimeline={useTimeline}
                   onChangeSelectedCodes={(selectedCodes) => updateFilter({ ...filter, selectedCodes })}
                 />
+              ) : filter.mode === 'forecast' && forecastDetails ? (
+                <ForecastExportFilterPanel
+                  filter={filter}
+                  details={forecastDetails}
+                  unit={unit}
+                  onUpdateFilter={updateFilter}
+                  onEditForecastSearch={onEditForecastSearch}
+                />
               ) : (
                 <TempFilterPanel
                   filter={filter}
@@ -968,6 +1243,7 @@ export function ExportModal({
             dataset={dataset}
             detail={detail}
             selection={selection}
+            forecastDetails={isForecastSearch ? forecastDetails : null}
             stateAlerts={stateAlerts}
             totalStatesCount={allSortedStates.length}
             previewTitle={previewTitle}
