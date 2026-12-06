@@ -604,10 +604,10 @@ export function TopBar({
                 setOpenMenu(null);
                 onOpenForecastSearch();
               }}
-              aria-label="Swimming Creatures Mode"
+              aria-label="Forecast Mode (Swimming Creatures)"
               aria-expanded={forecastSearchOpen}
               aria-haspopup="dialog"
-              title="Swimming Creatures Mode"
+              title="Forecast Mode (Swimming Creatures)"
               className={`flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-xl border transition ${
                 forecastSearchOpen
                   ? 'border-sky-500 bg-sky-50 text-sky-700 dark:border-sky-400 dark:bg-sky-500/20 dark:text-sky-300'

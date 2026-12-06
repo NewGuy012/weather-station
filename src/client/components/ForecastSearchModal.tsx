@@ -372,7 +372,7 @@ export function ForecastSearchModal({
                   id="forecast-search-modal-title"
                   className="text-base font-semibold text-slate-900 dark:text-white"
                 >
-                  Swimming Creatures Mode
+                  Forecast Mode (Swimming Creatures)
                 </h2>
                 {forecast && <ForecastStatusBadge forecast={forecast} />}
               </div>
@@ -397,7 +397,7 @@ export function ForecastSearchModal({
             <button
               type="button"
               onClick={onClose}
-              aria-label="Close Swimming Creatures Mode"
+              aria-label="Close Forecast Mode (Swimming Creatures)"
               className="cursor-pointer rounded-xl p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
             >
               <X size={16} />

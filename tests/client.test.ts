@@ -724,9 +724,9 @@ describe('Client UI Smoke Tests', () => {
     expect(topBarHtml).toContain('aria-label="Reset map view"');
     expect(topBarHtml).toContain('aria-label="Copy shareable link"');
     expect(topBarHtml.indexOf('aria-label="Print or export briefing"')).toBeLessThan(
-      topBarHtml.indexOf('aria-label="Swimming Creatures Mode"'),
+      topBarHtml.indexOf('aria-label="Forecast Mode (Swimming Creatures)"'),
     );
-    expect(topBarHtml.indexOf('aria-label="Swimming Creatures Mode"')).toBeLessThan(
+    expect(topBarHtml.indexOf('aria-label="Forecast Mode (Swimming Creatures)"')).toBeLessThan(
       topBarHtml.indexOf('aria-label="Settings"'),
     );
     expect(topBarHtml.indexOf('aria-label="Settings"')).toBeLessThan(

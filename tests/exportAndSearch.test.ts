@@ -553,7 +553,7 @@ describe('Forecast Search & Filtered Map View', () => {
       createElement(ForecastSearchModal, baseForecastModalProps({ forecast: null, isLoading: true })),
     );
     expect(loadingHtml).toContain('role="dialog"');
-    expect(loadingHtml).toContain('Swimming Creatures Mode');
+    expect(loadingHtml).toContain('Forecast Mode (Swimming Creatures)');
     expect(loadingHtml).toContain('Loading 50-state future forecast...');
 
     const errorHtml = renderToStaticMarkup(
@@ -688,7 +688,7 @@ describe('Forecast Search & Filtered Map View', () => {
     expect(exportHtml).toContain('aria-label="Temperature condition data source"');
     expect(exportHtml).toContain('aria-label="Temperature condition 1 forecast day"');
     expect(exportHtml).toContain('aria-label="Temperature condition 1 metric"');
-    expect(exportHtml).toContain('Edit in Swimming Creatures Mode');
+    expect(exportHtml).toContain('Edit in Forecast Mode (Swimming Creatures)');
     expect(exportHtml).toContain('Texas (TX)');
     expect(exportHtml).toContain('88°F');
 
@@ -803,7 +803,7 @@ describe('Forecast Search & Filtered Map View', () => {
     );
     expect(expandedBarHtml).toContain('role="dialog"');
     expect(expandedBarHtml).toContain('aria-label="Temperature condition data source"');
-    expect(expandedBarHtml).toContain('Edit in Swimming Creatures Mode');
+    expect(expandedBarHtml).toContain('Edit in Forecast Mode (Swimming Creatures)');
 
     const toolbarHtml = renderToStaticMarkup(
       createElement(MetricToolbar, {

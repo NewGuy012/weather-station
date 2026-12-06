@@ -66,7 +66,7 @@ const DATA_SOURCES: readonly DataSourceEntry[] = [
     licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
     licenseTone: 'sky',
     coverage:
-      'Powers live observations, hourly and daily charts, the 72h Forecast Sweep, Swimming Creatures Mode, ERA5 historical archives (including the bundled baseline seed snapshot), and US AQI & UV index via api.open-meteo.com, archive-api.open-meteo.com, and air-quality-api.open-meteo.com.',
+      'Powers live observations, hourly and daily charts, the 72h Forecast Sweep, Forecast Mode (Swimming Creatures), ERA5 historical archives (including the bundled baseline seed snapshot), and US AQI & UV index via api.open-meteo.com, archive-api.open-meteo.com, and air-quality-api.open-meteo.com.',
     copyright:
       'Weather & air quality data by Open-Meteo.com under the Creative Commons Attribution 4.0 International (CC BY 4.0) license. Historical reanalysis incorporates Copernicus Climate Change Service (C3S) ERA5 information; air quality incorporates Copernicus Atmosphere Monitoring Service (CAMS) data. Free public Open-Meteo API endpoints are restricted to non-commercial use.',
     Icon: CloudRain,

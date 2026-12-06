@@ -501,7 +501,7 @@ export function TempFilterPanel({
             className={`flex items-center gap-1 ${filterSecondaryBtnClass}`}
           >
             <CalendarSearch size={11} />
-            <span>Edit in Swimming Creatures Mode</span>
+            <span>Edit in Forecast Mode (Swimming Creatures)</span>
           </button>
         ) : null}
       </div>
