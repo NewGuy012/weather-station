@@ -41,6 +41,7 @@ import {
   formatPrecipRate,
   formatTemp,
   formatTempDelta,
+  formatUv,
 } from '../src/shared/units';
 import { getWmoInfo } from '../src/shared/wmoCodes';
 
@@ -258,6 +259,26 @@ describe('Providers & Shared Utilities', () => {
     expect(detail.hourly[2]?.uvIndex).toBe(6.4);
     expect(detail.warnings).toContain('aq-unavailable');
 
+    let detailRateErr: unknown;
+    try {
+      buildStateDetailFromPayloads(
+        { error: true, reason: 'Hourly API request limit exceeded' } as unknown as OpenMeteoLocationPayload,
+        null,
+        {
+          meta: caMeta,
+          city: { name: caMeta.primaryCity, lat: caMeta.lat, lon: caMeta.lon },
+          mode: 'live',
+          isHistorical: false,
+          startDate: '2026-11-15',
+          endDate: '2026-11-16',
+          aqUnavailable: false,
+        },
+      );
+    } catch (err) {
+      detailRateErr = err;
+    }
+    expect(isRateLimitError(detailRateErr)).toBe(true);
+
     const origFetch = globalThis.fetch;
     const prevDataset = assembleStatesDataset(
       [
@@ -315,7 +336,6 @@ describe('Providers & Shared Utilities', () => {
         expect(batchCurrentFields[0]).not.toContain('wind_gusts_10m');
         expect(batchDailyFields[0]).not.toContain('sunrise');
 
-        // Single-state detail still fetches full detail fields
         let detailCurrentParam = '';
         let detailDailyParam = '';
         globalThis.fetch = ((input: RequestInfo | URL) => {
@@ -335,7 +355,6 @@ describe('Providers & Shared Utilities', () => {
         expect(detailCurrentParam).toContain('wind_gusts_10m');
         expect(detailDailyParam).toContain('sunrise');
 
-        // Rate-limited first wave skips launching subsequent waves and preserves reset delay
         let rateLimitedWeatherCalls = 0;
         const resetSec = Math.floor(Date.now() / 1000) + 42;
         globalThis.fetch = ((input: RequestInfo | URL) => {
@@ -362,7 +381,6 @@ describe('Providers & Shared Utilities', () => {
         expect(isRateLimitError(batchErr)).toBe(true);
         expect(getUpstreamRetryDelayMs(batchErr)).toBeGreaterThan(20_000);
 
-        // Forecast batching: daily-only fields, timezone=auto, past_days=1, forecast_days=5, mean fallback, and 429 wave abort
         const forecastUnit = assembleStatesForecastDataset(
           [
             {
@@ -512,15 +530,52 @@ describe('Providers & Shared Utilities', () => {
             geocode: { UGC: ['OKC109', 'CAZ006'] },
           },
         },
+        {
+          id: 'a3',
+          type: 'Feature',
+          geometry: {
+            type: 'GeometryCollection',
+            geometries: [
+              { type: 'Point', coordinates: [-97, 35] },
+              { type: 'Polygon', coordinates: [[[0, 0], [2, 0], [2, 2], [0, 0]]], evil: 1 },
+            ],
+          } as unknown as { type: string; geometries: unknown },
+          properties: { id: 'a3', event: 'Flood Warning', severity: 'Severe', geocode: { UGC: ['TXC001'] } },
+        },
+        {
+          id: 'a4',
+          type: 'Feature',
+          geometry: {
+            type: 'GeometryCollection',
+            geometries: [{
+              type: 'GeometryCollection',
+              geometries: [{
+                type: 'GeometryCollection',
+                geometries: [{
+                  type: 'GeometryCollection',
+                  geometries: [{
+                    type: 'GeometryCollection',
+                    geometries: [{ type: 'Polygon', coordinates: [[[0, 0], [1, 0], [1, 1], [0, 0]]] }],
+                  }],
+                }],
+              }],
+            }],
+          } as unknown as { type: string; geometries: unknown },
+          properties: { id: 'a4', event: 'Deep Alert', severity: 'Minor', geocode: { UGC: ['TXC001'] } },
+        },
       ],
     });
-    expect(parsed.totalActive).toBe(2);
+    expect(parsed.totalActive).toBe(4);
     expect(parsed.byState.CA?.map((a) => a.event)).toEqual(['Tornado Warning', 'Wind Advisory']);
     expect(parsed.byState.CA?.[1]?.description.length).toBe(4000);
     expect(parsed.byState.CA?.[1]?.headline).toBe('Wind Advisory');
     expect(parsed.byState.OK).toHaveLength(1);
-    expect(parsed.featuresGeoJson.features).toHaveLength(1);
+    expect(parsed.featuresGeoJson.features).toHaveLength(2);
     expect('extraProp' in parsed.featuresGeoJson.features[0]!.geometry).toBe(false);
+    const gcGeom = parsed.featuresGeoJson.features[1]!.geometry as { geometries?: Array<Record<string, unknown>> };
+    expect(gcGeom.geometries).toHaveLength(1);
+    expect(gcGeom.geometries?.[0]?.type).toBe('Polygon');
+    expect('evil' in (gcGeom.geometries?.[0] ?? {})).toBe(false);
 
     const xml =
       '<Dimension name="time">2026-11-25T01:00:09.000Z,2026-11-25T01:00:20.000Z,not-a-ts,2026-11-25T01:14:55.000Z</Dimension>';
@@ -546,6 +601,8 @@ describe('Providers & Shared Utilities', () => {
     expect(formatPrecipCompact(0.1, 'F')).toBe('<.01"');
     expect(formatPrecipProb(67.6)).toBe('68%');
     expect(formatPrecipProb(null)).toBeNull();
+    expect(formatUv(3.0)).toBe('3');
+    expect(formatUv(7.4)).toBe('7.4');
     expect(degToCompass(225)).toBe('SW');
     expect(getWmoInfo(95).category).toBe('thunderstorm');
   });

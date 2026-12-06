@@ -13,6 +13,7 @@ import {
 import { AlertsFeedPopover } from '../src/client/components/AlertsFeedPopover';
 import { BroadcastDock } from '../src/client/components/BroadcastDock';
 import { CircularProgress } from '../src/client/components/CircularProgress';
+import { DrawerWeatherBackdrop } from '../src/client/components/DrawerWeatherBackdrop';
 import { ExtremesBar } from '../src/client/components/ExtremesBar';
 import { HourlyChart } from '../src/client/components/HourlyChart';
 import { MapCanvas } from '../src/client/components/MapCanvas';
@@ -20,6 +21,8 @@ import { MetricToolbar } from '../src/client/components/MetricToolbar';
 import { StateDrawer } from '../src/client/components/StateDrawer';
 import { HoverTooltip } from '../src/client/components/StateTooltip';
 import { SettingsMenu, TopBar } from '../src/client/components/TopBar';
+import { WeatherEffectsOverlay } from '../src/client/components/WeatherEffectsOverlay';
+import { WeatherIcon } from '../src/client/components/WeatherIcon';
 import {
   countAlertsBySeverity,
   getUniqueSortedAlerts,
@@ -84,11 +87,19 @@ import { STATE_BY_CODE, US_STATES } from '../src/shared/states';
 import { TOP_CITIES_BY_STATE } from '../src/shared/topCities';
 import type {
   HourlyPoint,
+  MetricLayer,
   StateCitiesWeatherResponse,
   StateDetailResponse,
   WeatherAlert,
   WeatherDatasetResponse,
 } from '../src/shared/types';
+import {
+  type PhenomenonTelemetry,
+  buildCityShowcasePhenomena,
+  buildShowcasePhenomena,
+  classifyWeatherPhenomenon,
+  hasActiveMapFx,
+} from '../src/shared/weatherPhenomena';
 
 const STAGE = { width: 1000, height: 625 };
 const dataset = seedHistorical as unknown as WeatherDatasetResponse;
@@ -535,9 +546,134 @@ describe('Viewport, Geometry, URL State & Client Helpers', () => {
 
       replyMode = 'bad-json';
       await expect(fetchCachedApiJson('/api/test-bad-json', { ttlMs: 60_000 })).rejects.toThrow(/Invalid JSON/);
+
+      // Concurrent uncached callers share one in-flight fetch; aborting one rejects only that caller
+      replyMode = 'fresh';
+      const callsBeforeCoalesce = calls.length;
+      const ac = new AbortController();
+      let resolveFetch!: (res: Response) => void;
+      globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
+        calls.push({ url: String(input), cache: init?.cache });
+        return new Promise<Response>((r) => {
+          resolveFetch = r;
+        });
+      }) as unknown as typeof fetch;
+
+      const p1 = fetchCachedApiJson<{ ok: boolean }>('/api/test-coalesce', { ttlMs: 60_000, signal: ac.signal });
+      const p2 = fetchCachedApiJson<{ ok: boolean }>('/api/test-coalesce', { ttlMs: 60_000 });
+      expect(calls.length - callsBeforeCoalesce).toBe(1);
+      ac.abort();
+      await expect(p1).rejects.toThrow();
+      resolveFetch(Response.json({ ok: true }));
+      expect((await p2).ok).toBe(true);
     } finally {
       globalThis.fetch = origFetch;
     }
+  });
+});
+
+describe('Weather Phenomena & FX', () => {
+  test('classifies WMO codes, ERA5 upgrades, prioritized alerts, showcase sets, and FX renderers', () => {
+    const classify = (overrides: Partial<PhenomenonTelemetry>, alerts?: WeatherAlert[], metric?: MetricLayer) =>
+      classifyWeatherPhenomenon(
+        { weatherCode: 0, precipitationMm: 0, temperatureF: 62, windSpeedMph: 6, windDirectionDeg: 225, ...overrides },
+        alerts,
+        metric,
+      );
+    const makeAlert = (event: string, severity: WeatherAlert['severity'] = 'Severe'): WeatherAlert => ({
+      ...SAMPLE_ALERTS[1]!,
+      id: `alert-${event}`,
+      event,
+      severity,
+      headline: event,
+      description: event,
+    });
+
+    const cases: Array<[string, ReturnType<typeof classify>]> = [
+      ['rain', classify({ weatherCode: 63, precipitationMm: 2.5 })],
+      ['drizzle', classify({ weatherCode: 51, precipitationMm: 0.2 })],
+      ['fog', classify({ weatherCode: 45 })],
+      ['thunderstorm', classify({ weatherCode: 95, precipitationMm: 4, temperatureF: 74 })],
+      ['hail', classify({ weatherCode: 99, precipitationMm: 8, temperatureF: 70 })],
+      ['blizzard', classify({ weatherCode: 73, precipitationMm: 1.5, temperatureF: 18, windSpeedMph: 28 })],
+      ['snow', classify({ weatherCode: 73, precipitationMm: 1.5, temperatureF: 24, windSpeedMph: 9 })],
+      ['freezing-rain', classify({ weatherCode: 61, precipitationMm: 1.2, temperatureF: 29, windSpeedMph: 14 })],
+      ['thunderstorm', classify({ weatherCode: 65, precipitationMm: 7.2, temperatureF: 76, windSpeedMph: 18 })],
+      ['cyclone', classify({ weatherCode: 65, precipitationMm: 9, temperatureF: 55, windSpeedMph: 45 })],
+      ['cyclone', classify({ weatherCode: 3 }, [makeAlert('Dense Fog Advisory', 'Minor'), makeAlert('Tornado Warning', 'Extreme')])],
+      ['hail', classify({ weatherCode: 63, precipitationMm: 3 }, [makeAlert('Severe Thunderstorm Warning (Large Hail)')])],
+      ['heat', classify({ temperatureF: 103 }, undefined, 'temperature')],
+      ['frost', classify({ temperatureF: -4 }, undefined, 'temperature')],
+      ['aqi', classify({ usAqi: 165 }, undefined, 'aqi')],
+      ['uv', classify({ uvIndex: 10.5 }, undefined, 'uvIndex')],
+    ];
+    for (const [expected, result] of cases) {
+      expect(result.phenomenon).toBe(expected as never);
+    }
+
+    expect(hasActiveMapFx('cloudy', 'precipitation')).toBe(false);
+    expect(hasActiveMapFx('cloudy', 'temperature')).toBe(true);
+    expect(hasActiveMapFx('rain', 'precipitation')).toBe(true);
+
+    const showcase = buildShowcasePhenomena(dataset.states);
+    expect(Object.keys(showcase)).toHaveLength(50);
+    const activeTypes = new Set(Object.values(showcase).map((s) => s.phenomenon));
+    for (const p of ['rain', 'fog', 'blizzard', 'hail', 'thunderstorm', 'cyclone', 'heat', 'frost', 'uv', 'aqi'] as const) {
+      expect(activeTypes.has(p)).toBe(true);
+    }
+    expect(Object.keys(buildCityShowcasePhenomena([{ rank: 1, name: 'Los Angeles' }, { rank: 2, name: 'San Diego' }]))).toEqual([
+      'Los Angeles',
+      'San Diego',
+    ]);
+
+    expect(renderToStaticMarkup(createElement(WeatherIcon, { code: 63, animated: true }))).toContain('ws-anim-rain');
+    expect(renderToStaticMarkup(createElement(WeatherIcon, { code: 99 }))).not.toContain('ws-anim-');
+    expect(renderToStaticMarkup(createElement(DrawerWeatherBackdrop, { phenomenon: 'thunderstorm' }))).toContain(
+      'ws-anim-sheet-flash',
+    );
+    expect(
+      renderToStaticMarkup(
+        createElement(WeatherEffectsOverlay, {
+          visible: false,
+          states: dataset.states,
+          metric: 'precipitation',
+          timelineIndex: 30,
+          useTimeline: true,
+          isDark: false,
+          showcase: false,
+        }),
+      ),
+    ).toBe('');
+    expect(
+      renderToStaticMarkup(
+        createElement(WeatherEffectsOverlay, {
+          visible: true,
+          states: dataset.states,
+          metric: 'precipitation',
+          timelineIndex: 30,
+          useTimeline: true,
+          isDark: true,
+          showcase: true,
+        }),
+      ),
+    ).toContain('width="1950"');
+    expect(
+      renderToStaticMarkup(
+        createElement(MapCanvas, {
+          states: dataset.states,
+          metric: 'precipitation',
+          unit: 'F',
+          isDark: false,
+          timelineIndex: 30,
+          useTimeline: true,
+          selectedCode: null,
+          detailedStateMode: true,
+          onSelectState: () => {},
+          showWeatherFx: true,
+          statePhenomena: showcase,
+        }),
+      ),
+    ).toContain('ws-anim-vortex');
   });
 });
 
@@ -558,7 +694,10 @@ describe('Client UI Smoke Tests', () => {
     expect(initialAppHtml).toContain('role="progressbar"');
     expect(initialAppHtml).toContain('aria-label="Loading live 50-state weather..."');
     expect(initialAppHtml).toContain('Loading 50-state weather map...');
-    expect(initialAppHtml).toContain('ws-anim-spinner-arc');
+    expect(initialAppHtml).toMatch(/aria-pressed="true"[^>]*title="Toggle animated Weather FX on map \(A\)"/);
+    expect(initialAppHtml).toContain('aria-label="Live mode"');
+    expect(initialAppHtml).toContain('aria-label="Settings"');
+    expect(initialAppHtml).not.toContain('aria-label="Reset map view"');
 
     const liveIso = '2026-11-30T20:06:25.123Z';
     const topBarHtml = renderToStaticMarkup(
@@ -744,8 +883,6 @@ describe('Client UI Smoke Tests', () => {
     );
     expect(unavailableRadarDock).toContain('Radar unavailable');
     expect(unavailableRadarDock).toContain('Retry');
-    expect(unavailableRadarDock).toContain('shrink-0');
-    expect(unavailableRadarDock).toContain('whitespace-nowrap');
     expect(unavailableRadarDock).not.toContain('Opacity');
 
     const liveNowDock = renderToStaticMarkup(
@@ -760,7 +897,6 @@ describe('Client UI Smoke Tests', () => {
     );
     expect(liveNowDock).toContain('Forecast Sweep');
     expect(liveNowDock).toContain('Live Now');
-    expect(liveNowDock).toContain('min-w-0 flex-1');
 
     expect(
       renderToStaticMarkup(createElement(BroadcastDock, { ...BASE_DOCK_PROPS, timelineHours: [], showWeatherFx: false })),
@@ -839,9 +975,19 @@ describe('Client UI Smoke Tests', () => {
     expect(drawerHtml).not.toContain('Cached (stale)');
     expect(drawerHtml).not.toContain('Fresno');
 
-    expect(
-      renderToStaticMarkup(createElement(StateDrawer, { ...baseDrawerProps, detail: null, isStale: true, detailedStateMode: true })),
-    ).toContain('Cached (stale)');
+    const detailErrDrawer = renderToStaticMarkup(
+      createElement(StateDrawer, {
+        ...baseDrawerProps,
+        detail: null,
+        detailError: 'Upstream Open-Meteo timeout',
+        isStale: true,
+        detailedStateMode: true,
+      }),
+    );
+    expect(detailErrDrawer).toContain('Cached (stale)');
+    expect(detailErrDrawer).toContain('role="alert"');
+    expect(detailErrDrawer).toContain('Upstream Open-Meteo timeout');
+    expect(detailErrDrawer).toContain('title="State details unavailable"');
     expect(
       renderToStaticMarkup(createElement(StateDrawer, { ...baseDrawerProps, detailedStateMode: true })),
     ).toContain('Fresno');

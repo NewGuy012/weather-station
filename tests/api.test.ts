@@ -60,6 +60,9 @@ describe('API Router & Security', () => {
     expect(healthRes?.headers.get('Cross-Origin-Resource-Policy')).toBe('same-origin');
     expect(healthRes?.headers.get('Content-Security-Policy')).toBe("default-src 'none'; frame-ancestors 'none'");
     expect(ASSET_SECURITY_HEADERS['Content-Security-Policy']).toContain("img-src 'self' blob:;");
+    expect(ASSET_SECURITY_HEADERS['Content-Security-Policy']).toContain("base-uri 'none'");
+    expect(ASSET_SECURITY_HEADERS['Content-Security-Policy']).toContain("style-src-elem 'self'");
+    expect(ASSET_SECURITY_HEADERS['Content-Security-Policy']).toContain("style-src-attr 'unsafe-inline'");
     expect(ASSET_SECURITY_HEADERS['Content-Security-Policy']).not.toContain('data:');
     expect(healthRes?.headers.get('Cache-Control')).toBe('no-store');
     expect(healthRes?.headers.get('Strict-Transport-Security')).toBeNull();
@@ -198,14 +201,12 @@ describe('API Router & Security', () => {
           );
         }) as unknown as typeof fetch;
 
-        // Passive request during generic failure cooldown serves stale without hitting upstream
         const cooledStaleRes = await handleApiRequest(new Request('http://localhost/api/states?mode=live'), fallbackCache);
         expect(cooledStaleRes?.status).toBe(200);
         expect(cooledStaleRes?.headers.get('Cache-Control')).toBe('no-store');
         expect(((await cooledStaleRes?.json()) as WeatherDatasetResponse).stale).toBe(true);
         expect(upstreamCalls).toBe(0);
 
-        // Explicit manual retry (?refresh=1) bypasses generic cooldown and clears it on recovery
         const syncRefreshedRes = await handleApiRequest(
           new Request('http://localhost/api/states?mode=live&refresh=1'),
           fallbackCache,
@@ -219,7 +220,6 @@ describe('API Router & Security', () => {
         expect(syncRefreshedBody.warnings).toContain('aq-unavailable');
         expect(upstreamCalls).toBeGreaterThan(0);
 
-        // Rate-limit (429 + X-RateLimit-Reset) blocks even manual ?refresh=1 during reset window
         await fallbackCache.setJson('live:states', staleStatesSnapshot, 900_000, Date.now() - 1_200_000, 6 * 60 * 60_000);
         let rateCalls = 0;
         const resetSec = Math.floor(Date.now() / 1000) + 45;
@@ -320,7 +320,6 @@ describe('API Router & Security', () => {
           return Promise.resolve(new Response(`<Dimension name="time">${driftedIso}</Dimension>`, { status: 200 }));
         }) as unknown as typeof fetch;
 
-        // Fallback entries bypass refresh cooldown, whereas healthy frames enforce 60s cooldown
         const refreshedFrames = await handleApiRequest(new Request('http://localhost/api/radar/frames?mode=live&refresh=1'), cache);
         expect(refreshedFrames?.headers.get('Cache-Control')).toBe('public, max-age=120');
         const refreshedBody = (await refreshedFrames?.json()) as RadarFramesResponse;
@@ -328,7 +327,6 @@ describe('API Router & Security', () => {
         expect(refreshedBody.frames[0]?.timestamp).toBe(expectedRoundedIso);
         expect(radarCalls).toBe(1);
 
-        // Second-drifted NOAA capabilities frames round cleanly and succeed end-to-end against /api/radar/image
         const fetchedLiveImg = await handleApiRequest(
           new Request(
             `http://localhost/api/radar/image?mode=live&region=conus&ts=${encodeURIComponent(refreshedBody.frames[0]!.timestamp)}`,
@@ -548,7 +546,6 @@ describe('Cloudflare Worker Entrypoint & Cache', () => {
         const ctx = { waitUntil: (p: Promise<unknown>) => waitUntilOps.push(p) };
         const env = { WEATHER_CACHE: mockKv };
 
-        // 1. Live states populates L3 KV with 15m TTL + 6h stale grace (22,500s)
         const liveRes = await workerApp.fetch(new Request('http://localhost/api/states?mode=live'), env, ctx);
         expect(liveRes.status).toBe(200);
         await Promise.allSettled(waitUntilOps);
@@ -557,7 +554,6 @@ describe('Cloudflare Worker Entrypoint & Cache', () => {
         expect(kvPuts.some((p) => p.key === 'json:live:states' && p.expirationTtl === 22_500)).toBe(true);
         const callsAfterLive = upstreamCalls;
 
-        // Cold isolate (cleared L1 memory) serves fresh hit from KV with zero upstream calls
         clearWorkerMemoryCache();
         const coldLiveRes = await workerApp.fetch(new Request('http://localhost/api/states?mode=live'), env, ctx);
         expect(coldLiveRes.status).toBe(200);
@@ -566,7 +562,6 @@ describe('Cloudflare Worker Entrypoint & Cache', () => {
         expect(coldLiveJson.stale).toBeUndefined();
         expect(upstreamCalls).toBe(callsAfterLive);
 
-        // 1b. Forecast states endpoint populates L3 KV (json:live:forecast:states), supports HEAD, and hydrates cold isolates
         expect(
           (await workerApp.fetch(new Request('http://localhost/api/forecast/states', { method: 'POST' }), env, ctx))
             .status,
@@ -599,7 +594,6 @@ describe('Cloudflare Worker Entrypoint & Cache', () => {
         expect(Object.keys(coldFcJson.states)).toHaveLength(50);
         expect(upstreamCalls).toBe(callsAfterForecast);
 
-        // 2. Non-seed curated preset persists to KV (7d TTL = 604,800s) and hydrates cold isolates
         const presetRes = await workerApp.fetch(
           new Request('http://localhost/api/states?mode=historical&preset=jan-2024-arctic'),
           env,
@@ -623,7 +617,6 @@ describe('Cloudflare Worker Entrypoint & Cache', () => {
         expect(((await coldPresetRes.json()) as WeatherDatasetResponse).cached).toBe(true);
         expect(upstreamCalls).toBe(callsAfterPreset);
 
-        // 3. Unbounded/high-churn endpoints bypass KV completely (0 gets, 0 puts)
         const getsBeforeBypass = kvGets.length;
         const putsBeforeBypass = kvPuts.length;
         expect(
@@ -652,7 +645,6 @@ describe('Cloudflare Worker Entrypoint & Cache', () => {
         expect(kvGets.length).toBe(getsBeforeBypass);
         expect(kvPuts.length).toBe(putsBeforeBypass);
 
-        // 4. Cold-start stale fallback from KV when entry is expired within 6h grace and upstream fails
         const seedDataset = seedHistorical as unknown as WeatherDatasetResponse;
         const now = Date.now();
         store.set('json:live:states', {
@@ -698,7 +690,6 @@ describe('Cloudflare Worker Entrypoint & Cache', () => {
         expect(coldForecastStaleJson.stale).toBe(true);
         expect(coldForecastStaleJson.warnings).toContain('stale-cache');
 
-        // 5. Write throttling skips rapid degraded writes, but degraded -> healthy recovery writes immediately
         clearWorkerMemoryCache();
         const kvCache = new WorkerWeatherCache(undefined, mockKv);
         const putsBeforeThrottle = kvPuts.length;
@@ -715,7 +706,6 @@ describe('Cloudflare Worker Entrypoint & Cache', () => {
         expect(kvPuts.length).toBe(putsBeforeThrottle + 1);
         expect((await kvCache.getJson<{ v: number }>('live:states', 1_125_000))?.value.v).toBe(2);
 
-        // Recovery from degraded -> healthy bypasses throttle immediately
         await kvCache.setJson('live:states', { v: 3 }, 900_000, 1_130_000, 60_000, {
           persistKv: true,
           minWriteIntervalMs: 300_000,
@@ -723,7 +713,16 @@ describe('Cloudflare Worker Entrypoint & Cache', () => {
         });
         expect(kvPuts.length).toBe(putsBeforeThrottle + 2);
 
-        // 6. KV read/write errors fail open and write backoff recovers after 15m
+        // Stale L1 entry throttles repeated KV reads within 60s
+        await kvCache.setJson('live:kv-throttle', { v: 'stale' }, 5_000, 3_000_000, 600_000);
+        const getsBeforeThrottle = kvGets.length;
+        expect((await kvCache.getJson<{ v: string }>('live:kv-throttle', 3_010_000, true, { useKv: true }))?.stale).toBe(true);
+        expect(kvGets.length).toBe(getsBeforeThrottle + 1);
+        expect((await kvCache.getJson<{ v: string }>('live:kv-throttle', 3_030_000, true, { useKv: true }))?.stale).toBe(true);
+        expect(kvGets.length).toBe(getsBeforeThrottle + 1);
+        expect((await kvCache.getJson<{ v: string }>('live:kv-throttle', 3_075_000, true, { useKv: true }))?.stale).toBe(true);
+        expect(kvGets.length).toBe(getsBeforeThrottle + 2);
+
         failKvPuts = true;
         await kvCache.setJson('live:states', { v: 4 }, 900_000, 2_000_000, 60_000, {
           persistKv: true,

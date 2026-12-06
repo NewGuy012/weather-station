@@ -12,7 +12,8 @@ interface NwsFeature {
   type: 'Feature';
   geometry: {
     type: string;
-    coordinates: unknown;
+    coordinates?: unknown;
+    geometries?: unknown;
   } | null;
   properties?: {
     id?: string;
