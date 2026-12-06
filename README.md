@@ -25,7 +25,8 @@ An interactive 50-state US weather atlas with historical archives, live forecast
 - **Live 72h Forecast & Historical Archive** — Opens directly on **Live** current observations with active NWS severe alerts (browseable via the national alerts feed or clickable map polygons) and a **72h Forecast Sweep** (`Now → +72h`), or switch to **Historical** for curated US weather events, custom dates back to 1940, and archive timeline playback.
 - **State Details & Top 10 Cities** — Click any state for a dedicated precipitation summary, hourly temperature & precipitation charts, daily forecasts, and a city selector dropdown, or toggle **Top 10** (`D`) to zoom in on its 10 most populated cities.
 - **Radar, Wind & Weather FX** — Overlay animated Doppler radar loops, live wind flow lines, and procedural **Weather FX** (`A`, enabled by default in **Live** mode), using the bottom dock for radar/FX controls and Forecast/Archive timeline scrubbing.
-- **Shareable Links & Export Reports** — Copy a permalink URL to any view from the top-right link button, or open **Export Weather Report** from the printer button / state panel to export PDF briefings, high-res map PNGs, CSV spreadsheets, or JSON across **All 50 States**, region/search-filtered **Select States**, multi-condition `OR`/`AND` **Temperature Conditions**, or a selected state.
+- **Swimming Creatures Mode (Forecast Search)** — Query all 50 states by forecasted High, Low, or Average temperature (`Today` through `+3d`) with `AND`/`OR` rules, then jump straight into a filtered **Map View** or **Export / Print**.
+- **Shareable Links & Export Reports** — Copy a permalink URL to any view from the top-right link button, or open **Export Weather Report** from the printer button / state panel to export PDF briefings, high-res map PNGs, CSV spreadsheets, or JSON across **All 50 States**, region/search-filtered **Select States**, multi-condition `OR`/`AND` **Temperature Conditions** (Snapshot or Forecast), or a selected state.
 - **Settings & Controls** — Configure units (`°F`/`°C`), light/dark theme, and colormaps (`C` / `Shift+C`) from the top-right Settings menu, plus pan (drag or hold `Space`) and zoom (`+`/`-`/`0` or scroll).
 
 [![Detailed State Mode — California Top 10 Populated Cities with Weather FX (Dark Mode)](docs/screenshot-detailed.png)](https://weather-station.juyoung-m-yoo.workers.dev/)
@@ -58,8 +59,8 @@ bun run normals                  # Regenerate 1991–2020 NOAA NCEI state climat
 
 | Area | Built With |
 | :--- | :--- |
-| Frontend | React 19, TypeScript, Tailwind CSS v4, `d3-geo` + `us-atlas` |
-| Backend & Edge | Cloudflare Workers, Bun (dev & client bundler), Edge Cache API |
+| Frontend | React 19, TypeScript, Tailwind CSS v4, `d3-geo` + vendored US Census 50-state TopoJSON |
+| Backend & Edge | Cloudflare Workers, Bun (dev & client bundler), Edge Cache API + Workers KV |
 | Weather & Radar | Open-Meteo (Forecast, ERA5, Air Quality), NOAA/NWS Alerts, NOAA NCEI 1991–2020 Normals, NOAA MRMS & IEM NEXRAD |
 
 ## Project Structure
@@ -67,7 +68,7 @@ bun run normals                  # Regenerate 1991–2020 NOAA NCEI state climat
 ```text
 src/
 ├── client/   # React UI, interactive map, radar/wind overlays, print & export views
-├── worker/   # Cloudflare Worker entrypoint & edge cache adapter
+├── worker/   # Cloudflare Worker entrypoint & L1/Edge/KV cache adapter
 ├── server/   # API router, Open-Meteo/NWS/radar providers, baseline seed snapshot
 └── shared/   # Shared types, state/city tables, phenomena, radar, weather codes, presets, units, helpers
 tests/        # Unit, Worker, and API test suites
