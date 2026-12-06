@@ -29,7 +29,10 @@ import {
   type ExportScope,
   convertExportFilterUnit,
   createTempCondition,
+  getStatesTempRange,
+  parseTempThreshold,
   resolveActiveTimestamp,
+  resolveFilteredMapView,
   toForecastSearchConfig,
 } from './utils/exporters';
 import {
@@ -50,6 +53,7 @@ import { ExportModal } from './components/ExportModal';
 import { ExtremesBar } from './components/ExtremesBar';
 import { ForecastSearchModal } from './components/ForecastSearchModal';
 import { MapCanvas } from './components/MapCanvas';
+import { MapTempConditionsBar } from './components/MapTempConditionsBar';
 import { MetricToolbar } from './components/MetricToolbar';
 import { PrintSheet } from './components/PrintSheet';
 import { StateDrawer } from './components/StateDrawer';
@@ -348,6 +352,8 @@ export function App() {
   const [exportScope, setExportScope] = useState<ExportScope>('national');
   const [exportFormat, setExportFormat] = useState<ExportFormat>('pdf');
   const [exportFilter, setExportFilter] = useState<ExportFilterConfig>(DEFAULT_EXPORT_FILTER);
+  const [tempMapFilterEnabled, setTempMapFilterEnabled] = useState(false);
+  const [tempMapEditorOpen, setTempMapEditorOpen] = useState(false);
   const [forecastSearchOpen, setForecastSearchOpen] = useState(false);
   const [forecastSearchConfig, setForecastSearchConfig] = useState<ForecastSearchConfig>(
     DEFAULT_FORECAST_SEARCH_CONFIG,
@@ -413,7 +419,7 @@ export function App() {
     const forceRefresh = forecastRefreshTick !== prevForecastRefreshRef.current;
     prevForecastRefreshRef.current = forecastRefreshTick;
 
-    if (!forecastSearchOpen) return;
+    if (!forecastSearchOpen && !tempMapFilterEnabled) return;
 
     const cached = !forceRefresh
       ? getCachedApiEntry<StatesForecastResponse>('/api/forecast/states')
@@ -446,7 +452,7 @@ export function App() {
       });
 
     return () => controller.abort();
-  }, [forecastSearchOpen, forecastRefreshTick]);
+  }, [forecastSearchOpen, tempMapFilterEnabled, forecastRefreshTick]);
 
   const loadDataset = useCallback(
     async (opts: {
@@ -786,8 +792,8 @@ export function App() {
     handleSelectState(code);
   };
 
-  const handleExportFromForecastSearch = (previewOffset: ForecastDayOffset) => {
-    if (!forecastData) return;
+  const buildForecastExportFilter = (previewOffset: ForecastDayOffset): ExportFilterConfig | null => {
+    if (!forecastData) return null;
     const evaluation = evaluateForecastSearch(
       forecastData,
       forecastSearchConfig,
@@ -804,7 +810,7 @@ export function App() {
         tempMetric: c.tempMetric,
       }));
 
-    setExportFilter({
+    return {
       mode: 'temperature',
       tempSource: 'forecast',
       selectedCodes: matchedCodes,
@@ -814,11 +820,57 @@ export function App() {
           ? mappedTempConditions
           : [{ ...createTempCondition('gt', ''), dayOffset: previewOffset, tempMetric: 'max' }],
       forecastPreviewOffset: previewOffset,
-    });
+    };
+  };
+
+  const handleExportFromForecastSearch = (previewOffset: ForecastDayOffset) => {
+    const nextFilter = buildForecastExportFilter(previewOffset);
+    if (!nextFilter) return;
+    setTempMapEditorOpen(false);
+    setExportFilter(nextFilter);
     setExportScope('custom');
     setForecastSearchOpen(false);
     setExportOpen(true);
   };
+
+  const handleViewForecastSearchOnMap = (previewOffset: ForecastDayOffset) => {
+    const nextFilter = buildForecastExportFilter(previewOffset);
+    if (!nextFilter) return;
+    setExportFilter(nextFilter);
+    setMetric('temperature');
+    setTempMapFilterEnabled(true);
+    setTempMapEditorOpen(false);
+    setForecastSearchOpen(false);
+    handleSelectState(null);
+    if (mode !== 'live') {
+      handleModeChange('live');
+    }
+  };
+
+  const handleClearTempMapFilter = useCallback(() => {
+    setTempMapFilterEnabled(false);
+    setTempMapEditorOpen(false);
+    setExportFilter((prev) => ({
+      ...prev,
+      mode: 'temperature',
+      tempSource: 'snapshot',
+      tempConditions: [createTempCondition('gt', '')],
+    }));
+  }, []);
+
+  const handleToggleTempMapFilter = useCallback(() => {
+    if (tempMapFilterEnabled) {
+      handleClearTempMapFilter();
+      return;
+    }
+    setMetric('temperature');
+    setTempMapFilterEnabled(true);
+    setExportFilter((prev) => ({ ...prev, mode: 'temperature' }));
+    const hasThreshold = exportFilter.tempConditions.some(
+      (c) => parseTempThreshold(c.value) !== null,
+    );
+    setTempMapEditorOpen(!hasThreshold);
+  }, [tempMapFilterEnabled, exportFilter.tempConditions, handleClearTempMapFilter]);
 
   const handleResetToLiveNow = useCallback(() => {
     setIsTimelinePlaying(false);
@@ -850,7 +902,39 @@ export function App() {
   const activeReferenceTimestamp = dataset
     ? resolveActiveTimestamp(dataset, timelineIndex, useTimeline)
     : undefined;
-  const activeAlertsByState = mode === 'live' && !isForecastPreview ? alertsData?.byState : undefined;
+  const filteredMapView = useMemo(
+    () =>
+      tempMapFilterEnabled && dataset
+        ? resolveFilteredMapView(
+            dataset,
+            exportFilter,
+            unit,
+            timelineIndex,
+            useTimeline,
+            forecastData,
+            timeZoneMode,
+          )
+        : null,
+    [
+      tempMapFilterEnabled,
+      dataset,
+      exportFilter,
+      unit,
+      timelineIndex,
+      useTimeline,
+      forecastData,
+      timeZoneMode,
+    ],
+  );
+  const isMapForecastView = Boolean(filteredMapView?.forecastDetails);
+  const mapDisplayStates = filteredMapView ? filteredMapView.states : (dataset?.states ?? {});
+  const mapUseTimeline = isMapForecastView ? false : useTimeline;
+  const mapTempRange = useMemo(
+    () => (dataset ? getStatesTempRange(dataset.states, unit, timelineIndex, useTimeline) : null),
+    [dataset, unit, timelineIndex, useTimeline],
+  );
+  const activeAlertsByState =
+    mode === 'live' && !isForecastPreview && !isMapForecastView ? alertsData?.byState : undefined;
   const activeDetail = stateDetail?.code === selectedCode ? stateDetail : null;
   const activeCitiesWeather =
     detailedStateMode && selectedCode && stateCitiesWeather?.code === selectedCode
@@ -862,15 +946,24 @@ export function App() {
     () =>
       dataset
         ? classifyStatesPhenomena(
-            dataset.states,
+            mapDisplayStates,
             timelineIndex,
-            useTimeline,
+            mapUseTimeline,
             activeAlertsByState,
             metric,
             showWeatherFx && fxShowcase,
           )
         : {},
-    [dataset, timelineIndex, useTimeline, activeAlertsByState, metric, showWeatherFx, fxShowcase],
+    [
+      dataset,
+      mapDisplayStates,
+      timelineIndex,
+      mapUseTimeline,
+      activeAlertsByState,
+      metric,
+      showWeatherFx,
+      fxShowcase,
+    ],
   );
 
   const activeFxCount = useMemo(() => {
@@ -1070,13 +1163,26 @@ export function App() {
         onResetView={() => setMapResetTick((t) => t + 1)}
         canResetView={mapViewModified}
         onOpenExport={() => {
-          setExportFilter((prev) =>
-            prev.tempSource === 'forecast' ? { ...prev, tempSource: 'snapshot' } : prev,
-          );
-          setExportScope('national');
+          setTempMapEditorOpen(false);
+          if (tempMapFilterEnabled) {
+            setExportScope('custom');
+            setExportFilter((prev) => ({
+              ...prev,
+              mode: 'temperature',
+              selectedCodes: Object.keys(mapDisplayStates),
+            }));
+          } else {
+            setExportFilter((prev) =>
+              prev.tempSource === 'forecast' ? { ...prev, tempSource: 'snapshot' } : prev,
+            );
+            setExportScope('national');
+          }
           setExportOpen(true);
         }}
-        onOpenForecastSearch={() => setForecastSearchOpen(true)}
+        onOpenForecastSearch={() => {
+          setTempMapEditorOpen(false);
+          setForecastSearchOpen(true);
+        }}
         forecastSearchOpen={forecastSearchOpen}
         isLoading={isLoading}
         sourceLabel={sourceLabel}
@@ -1089,17 +1195,47 @@ export function App() {
         onTimeZoneModeChange={setTimeZoneMode}
       />
 
+      {dataset && filteredMapView && (
+        <MapTempConditionsBar
+          open={tempMapFilterEnabled}
+          editorOpen={tempMapEditorOpen}
+          onToggleEditor={() => setTempMapEditorOpen((v) => !v)}
+          onCloseEditor={() => setTempMapEditorOpen(false)}
+          filter={exportFilter}
+          onUpdateFilter={(next) => setExportFilter({ ...next, mode: 'temperature' })}
+          onClear={handleClearTempMapFilter}
+          onEditForecastSearch={() => {
+            if (exportFilter.tempSource === 'forecast') {
+              setForecastSearchConfig(toForecastSearchConfig(exportFilter));
+            }
+            setTempMapEditorOpen(false);
+            setForecastSearchOpen(true);
+          }}
+          matchedCount={filteredMapView.matchedCount}
+          totalCount={filteredMapView.totalCount}
+          filterSummary={filteredMapView.filterSummary}
+          emptyReason={filteredMapView.emptyReason}
+          unit={unit}
+          tempRange={mapTempRange}
+          forecast={forecastData}
+          forecastLoading={forecastLoading}
+          forecastDetails={filteredMapView.forecastDetails}
+          timeZoneMode={timeZoneMode}
+        />
+      )}
+
       {dataset && (
         <ExtremesBar
-          states={dataset.states}
+          states={mapDisplayStates}
           unit={unit}
           timelineIndex={timelineIndex}
-          useTimeline={useTimeline}
+          useTimeline={mapUseTimeline}
           referenceTimestamp={activeReferenceTimestamp}
           onSelectState={handleSelectState}
           mode={mode}
           metric={metric}
           precipView={precipView}
+          offsetForFilterBanner={tempMapFilterEnabled}
         />
       )}
 
@@ -1131,7 +1267,7 @@ export function App() {
       <main className="no-print h-full w-full pt-16 pb-24">
         {dataset ? (
           <MapCanvas
-            states={dataset.states}
+            states={mapDisplayStates}
             metric={metric}
             precipView={precipView}
             colormap={colormap}
@@ -1139,13 +1275,15 @@ export function App() {
             unit={unit}
             isDark={theme === 'dark'}
             timelineIndex={timelineIndex}
-            useTimeline={useTimeline}
+            useTimeline={mapUseTimeline}
             referenceTimestamp={activeReferenceTimestamp}
             selectedCode={selectedCode}
             onSelectState={handleSelectState}
             alertsByState={activeAlertsByState}
             alertPolygons={mode === 'live' ? alertsData?.featuresGeoJson : null}
-            showAlertPolygons={mode === 'live' && !isForecastPreview && showAlertPolygons}
+            showAlertPolygons={
+              mode === 'live' && !isForecastPreview && !isMapForecastView && showAlertPolygons
+            }
             onSelectAlertPolygon={handleSelectAlertTarget}
             shortcutsEnabled={!exportOpen && !forecastSearchOpen}
             detailedStateMode={detailedStateMode}
@@ -1175,10 +1313,10 @@ export function App() {
                 />
                 <WeatherEffectsOverlay
                   visible={showWeatherFx}
-                  states={dataset.states}
+                  states={mapDisplayStates}
                   metric={metric}
                   timelineIndex={timelineIndex}
-                  useTimeline={useTimeline}
+                  useTimeline={mapUseTimeline}
                   isDark={theme === 'dark'}
                   showcase={fxShowcase}
                   statePhenomena={statePhenomena}
@@ -1190,9 +1328,9 @@ export function App() {
                 />
                 <WindOverlay
                   visible={showWind}
-                  states={dataset.states}
+                  states={mapDisplayStates}
                   timelineIndex={timelineIndex}
-                  useTimeline={useTimeline}
+                  useTimeline={mapUseTimeline}
                   isDark={theme === 'dark'}
                 />
               </>
@@ -1302,6 +1440,11 @@ export function App() {
           const target = alert.states.find((code) => Boolean(STATE_BY_CODE[code]));
           if (target) handleSelectAlertTarget(target, alert.id);
         }}
+        tempFilterActive={tempMapFilterEnabled}
+        onToggleTempFilter={handleToggleTempMapFilter}
+        tempFilterCount={filteredMapView?.matchedCount ?? Object.keys(mapDisplayStates).length}
+        tempFilterOpen={tempMapEditorOpen}
+        onToggleTempFilterEditor={() => setTempMapEditorOpen((v) => !v)}
       />
 
       {dataset && (
@@ -1393,6 +1536,7 @@ export function App() {
         unit={unit}
         timeZoneMode={timeZoneMode}
         onSelectState={handleSelectForecastSearchState}
+        onViewOnMap={handleViewForecastSearchOnMap}
         onExport={handleExportFromForecastSearch}
       />
 

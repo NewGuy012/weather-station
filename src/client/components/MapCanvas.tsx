@@ -678,6 +678,7 @@ export function MapCanvas({
 
           <g>
             {geometries.map((item) => {
+              const hasState = Boolean(states[item.meta.code]);
               const fill =
                 stateVisuals[item.meta.code]?.fill ??
                 (isDark ? 'rgb(30, 41, 59)' : 'rgb(226, 232, 240)');
@@ -696,7 +697,7 @@ export function MapCanvas({
                       ? isDark
                         ? '#38bdf8'
                         : '#0284c7'
-                      : isHovered
+                      : isHovered && hasState
                         ? isDark
                           ? '#f8fafc'
                           : '#0f172a'
@@ -705,17 +706,23 @@ export function MapCanvas({
                           : '#ffffff'
                   }
                   strokeWidth={
-                    (isSelected ? 2.2 : isHovered ? 1.6 : 0.9) / Math.sqrt(Math.max(1, view.zoom))
+                    (isSelected ? 2.2 : isHovered && hasState ? 1.6 : 0.9) / Math.sqrt(Math.max(1, view.zoom))
                   }
                   className={`${
-                    isDragging ? 'cursor-grabbing' : spaceHeld ? 'cursor-grab' : 'cursor-pointer'
+                    isDragging
+                      ? 'cursor-grabbing'
+                      : spaceHeld
+                        ? 'cursor-grab'
+                        : hasState
+                          ? 'cursor-pointer'
+                          : 'cursor-default'
                   } transition-[fill,fill-opacity,stroke-width] duration-300`}
-                  onMouseEnter={(e) => handleStateHover(item.meta.code, e)}
-                  onMouseMove={(e) => handleStateHover(item.meta.code, e)}
+                  onMouseEnter={(e) => hasState && handleStateHover(item.meta.code, e)}
+                  onMouseMove={(e) => hasState && handleStateHover(item.meta.code, e)}
                   onMouseLeave={() => setHovered((prev) => (prev?.code === item.meta.code ? null : prev))}
                   onClick={(e) => {
                     e.stopPropagation();
-                    if (suppressClickRef.current || spaceHeld) return;
+                    if (suppressClickRef.current || spaceHeld || !hasState) return;
                     onSelectState(item.meta.code);
                   }}
                 />

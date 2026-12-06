@@ -26,6 +26,7 @@ import {
   type ForecastTempMetric,
   type ResolvedForecastDaySlot,
   evaluateForecastSearch,
+  getForecastMetricTempF,
 } from './forecastSearch';
 import { resolveStateSlice } from './scales';
 import {
@@ -295,11 +296,22 @@ export function resolveForecastExportDetails(
   };
 }
 
-function toExportSnapshotFallback(
+function toForecastMapSnapshot(
   state: StateForecastSnapshot,
   day?: ForecastDaySummary,
+  baseSnap?: StateWeatherSnapshot,
+  metricKey: ForecastTempMetric = 'max',
 ): StateWeatherSnapshot {
-  const tempF = day?.tempMaxF ?? 0;
+  const tempF = day
+    ? getForecastMetricTempF(day, metricKey)
+    : baseSnap?.current.temperatureF ?? 0;
+  const apparentF = day
+    ? metricKey === 'min'
+      ? day.apparentTempMinF
+      : metricKey === 'mean'
+        ? Math.round((day.apparentTempMaxF + day.apparentTempMinF) / 2)
+        : day.apparentTempMaxF
+    : baseSnap?.current.apparentTemperatureF ?? tempF;
   return {
     code: state.code,
     name: state.name,
@@ -309,25 +321,115 @@ function toExportSnapshotFallback(
     timezone: state.timezone,
     current: {
       temperatureF: tempF,
-      apparentTemperatureF: day?.apparentTempMaxF ?? tempF,
-      humidity: day?.humidityMean ?? 50,
-      dewPointF: tempF,
-      precipitationMm: 0,
-      precipitationProb: day?.precipitationProbMax ?? null,
-      precipitationTotalMm: day?.precipitationSumMm ?? 0,
-      precipitationProbMax: day?.precipitationProbMax ?? null,
-      windSpeedMph: day?.windSpeedMaxMph ?? 0,
+      apparentTemperatureF: apparentF,
+      humidity: day?.humidityMean ?? baseSnap?.current.humidity ?? 50,
+      dewPointF: baseSnap?.current.dewPointF ?? tempF,
+      precipitationMm: day?.precipitationSumMm ?? baseSnap?.current.precipitationMm ?? 0,
+      precipitationProb:
+        day?.precipitationProbMax ?? baseSnap?.current.precipitationProb ?? null,
+      precipitationTotalMm:
+        day?.precipitationSumMm ?? baseSnap?.current.precipitationTotalMm ?? 0,
+      precipitationProbMax:
+        day?.precipitationProbMax ?? baseSnap?.current.precipitationProbMax ?? null,
+      windSpeedMph: day?.windSpeedMaxMph ?? baseSnap?.current.windSpeedMph ?? 0,
       windGustMph: null,
-      windDirectionDeg: day?.windDirectionDominantDeg ?? 0,
-      pressureHpa: null,
-      cloudCoverPct: null,
-      weatherCode: day?.weatherCode ?? 0,
-      uvIndex: day?.uvIndexMax ?? null,
-      usAqi: null,
-      tempHighF: day?.tempMaxF ?? tempF,
-      tempLowF: day?.tempMinF ?? tempF,
+      windDirectionDeg:
+        day?.windDirectionDominantDeg ?? baseSnap?.current.windDirectionDeg ?? 0,
+      pressureHpa: baseSnap?.current.pressureHpa ?? null,
+      cloudCoverPct: baseSnap?.current.cloudCoverPct ?? null,
+      weatherCode: day?.weatherCode ?? baseSnap?.current.weatherCode ?? 0,
+      uvIndex: day?.uvIndexMax ?? baseSnap?.current.uvIndex ?? null,
+      usAqi: baseSnap?.current.usAqi ?? null,
+      tempHighF: day?.tempMaxF ?? baseSnap?.current.tempHighF ?? tempF,
+      tempLowF: day?.tempMinF ?? baseSnap?.current.tempLowF ?? tempF,
     },
     timeline: [],
+  };
+}
+
+export interface ResolvedFilteredMapView {
+  states: Record<string, StateWeatherSnapshot>;
+  matchedCount: number;
+  totalCount: number;
+  filterSummary: string | null;
+  forecastDetails: ResolvedForecastExportDetails | null;
+  emptyReason: string | null;
+}
+
+export function resolveFilteredMapView(
+  dataset: WeatherDatasetResponse,
+  filter: ExportFilterConfig,
+  unit: TempUnit,
+  timelineIndex: number,
+  useTimeline: boolean,
+  forecast: StatesForecastResponse | null = null,
+  timeZoneMode: TimeZoneMode = 'local',
+  localNow = new Date(),
+): ResolvedFilteredMapView {
+  const effectiveFilter: ExportFilterConfig =
+    filter.mode === 'temperature' ? filter : { ...filter, mode: 'temperature' };
+  const details = resolveForecastExportDetails(
+    effectiveFilter,
+    forecast,
+    unit,
+    timeZoneMode,
+    localNow,
+  );
+  if (details) {
+    const states: Record<string, StateWeatherSnapshot> = {};
+    const previewOffset = details.previewSlot?.offset;
+    const previewDate = details.previewSlot?.date;
+    for (const row of details.rows) {
+      const slotCheck =
+        row.checks.find((c) => c.matched && c.dayOffset === previewOffset) ??
+        row.checks.find((c) => c.dayOffset === previewOffset) ??
+        row.checks.find((c) => c.matched);
+      const metricKey: ForecastTempMetric = slotCheck?.tempMetric ?? 'max';
+      const day = previewDate ? row.dayByDate[previewDate] : undefined;
+      states[row.state.code] = toForecastMapSnapshot(
+        row.state,
+        day,
+        dataset.states[row.state.code],
+        metricKey,
+      );
+    }
+    return {
+      states,
+      matchedCount: details.rows.length,
+      totalCount: Object.keys(details.forecast.states).length,
+      filterSummary: details.evaluation.filterSummary,
+      forecastDetails: details,
+      emptyReason: details.evaluation.emptyReason,
+    };
+  }
+
+  const snapshotFilter: ExportFilterConfig = {
+    ...effectiveFilter,
+    mode: 'temperature',
+    tempSource: 'snapshot',
+  };
+  const selection = resolveExportSelection(
+    dataset,
+    'custom',
+    snapshotFilter,
+    unit,
+    timelineIndex,
+    useTimeline,
+    null,
+    timeZoneMode,
+    localNow,
+  );
+  const states: Record<string, StateWeatherSnapshot> = {};
+  for (const snap of selection.states) {
+    states[snap.code] = snap;
+  }
+  return {
+    states,
+    matchedCount: selection.states.length,
+    totalCount: Object.keys(dataset.states).length,
+    filterSummary: selection.filterSummary,
+    forecastDetails: null,
+    emptyReason: selection.emptyReason,
   };
 }
 
@@ -406,7 +508,7 @@ export function resolveExportSelection(
       const existing = dataset.states[row.state.code];
       if (existing) return existing;
       const day = row.dayByDate[previewDate];
-      return toExportSnapshotFallback(row.state, day);
+      return toForecastMapSnapshot(row.state, day);
     });
 
     const firstRowChecks = details.evaluation.matches[0]?.checks ?? [];

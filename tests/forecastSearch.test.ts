@@ -3,6 +3,9 @@ import { type ComponentProps, createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { ExportModal } from '../src/client/components/ExportModal';
 import { ForecastSearchModal } from '../src/client/components/ForecastSearchModal';
+import { MapCanvas } from '../src/client/components/MapCanvas';
+import { MapTempConditionsBar } from '../src/client/components/MapTempConditionsBar';
+import { MetricToolbar } from '../src/client/components/MetricToolbar';
 import { PrintSheet } from '../src/client/components/PrintSheet';
 import {
   type ExportFilterConfig,
@@ -11,6 +14,7 @@ import {
   convertExportFilterUnit,
   createTempCondition,
   resolveExportContext,
+  resolveFilteredMapView,
   resolveForecastExportDetails,
 } from '../src/client/utils/exporters';
 import type { ForecastSearchConfig } from '../src/client/utils/forecastSearch';
@@ -530,5 +534,234 @@ describe('Forecast Search Engine', () => {
     expect(printHtml).toContain('Texas (TX)');
     expect(printHtml).toContain('88°F / 62°');
     expect(printHtml).not.toContain('Arizona (AZ)');
+  });
+
+  test('supports Map View button, filtered US MapCanvas temps, MapTempConditionsBar, and MetricToolbar toggle', () => {
+    const seedDataset = seedHistorical as unknown as WeatherDatasetResponse;
+    const modalWithMapBtn = renderToStaticMarkup(
+      createElement(ForecastSearchModal, {
+        open: true,
+        onClose: () => {},
+        config: {
+          combinator: 'and',
+          conditions: [createForecastCondition({ dayOffset: 3, tempMetric: 'max', operator: 'gt', value: '85' })],
+        },
+        onConfigChange: () => {},
+        forecast: SAMPLE_FORECAST,
+        isLoading: false,
+        error: null,
+        onRefresh: () => {},
+        unit: 'F',
+        timeZoneMode: 'utc',
+        referenceNow: LOCAL_DEC_5,
+        onSelectState: () => {},
+        onViewOnMap: () => {},
+        onExport: () => {},
+      }),
+    );
+    expect(modalWithMapBtn).toContain('Map View');
+    expect(modalWithMapBtn).not.toMatch(/disabled=""[^>]*>.*<span>Map View<\/span>/);
+
+    const modalDisabledMapBtn = renderToStaticMarkup(
+      createElement(ForecastSearchModal, {
+        open: true,
+        onClose: () => {},
+        config: {
+          combinator: 'and',
+          conditions: [createForecastCondition({ dayOffset: 3, tempMetric: 'max', operator: 'gt', value: '120' })],
+        },
+        onConfigChange: () => {},
+        forecast: SAMPLE_FORECAST,
+        isLoading: false,
+        error: null,
+        onRefresh: () => {},
+        unit: 'F',
+        timeZoneMode: 'utc',
+        referenceNow: LOCAL_DEC_5,
+        onSelectState: () => {},
+        onViewOnMap: () => {},
+      }),
+    );
+    expect(modalDisabledMapBtn).toMatch(/disabled=""[^>]*>.*<span>Map View<\/span>/);
+
+    const crossDayFilter: ExportFilterConfig = {
+      mode: 'temperature',
+      tempSource: 'forecast',
+      selectedCodes: ['TX'],
+      tempCombinator: 'and',
+      tempConditions: [
+        { ...createTempCondition('lt', '60'), dayOffset: 1, tempMetric: 'max' },
+        { ...createTempCondition('gt', '70'), dayOffset: 3, tempMetric: 'max' },
+      ],
+      forecastPreviewOffset: 3,
+    };
+
+    const mapViewDay3 = resolveFilteredMapView(
+      seedDataset,
+      crossDayFilter,
+      'F',
+      30,
+      true,
+      SAMPLE_FORECAST,
+      'utc',
+      LOCAL_DEC_5,
+    );
+    expect(Object.keys(mapViewDay3.states)).toEqual(['TX']);
+    expect(mapViewDay3.states.TX?.current.temperatureF).toBe(88);
+    expect(mapViewDay3.matchedCount).toBe(1);
+    expect(mapViewDay3.totalCount).toBe(4);
+    expect(mapViewDay3.filterSummary).toBe('+1d High < 60°F AND +3d High > 70°F');
+
+    const mapViewDay1 = resolveFilteredMapView(
+      seedDataset,
+      { ...crossDayFilter, forecastPreviewOffset: 1 },
+      'F',
+      30,
+      true,
+      SAMPLE_FORECAST,
+      'utc',
+      LOCAL_DEC_5,
+    );
+    expect(mapViewDay1.states.TX?.current.temperatureF).toBe(58);
+
+    // Non-max metric (Daily Low) should surface tempMinF for matching state
+    const lowFilter: ExportFilterConfig = {
+      mode: 'temperature',
+      tempSource: 'forecast',
+      selectedCodes: ['MN'],
+      tempCombinator: 'and',
+      tempConditions: [{ ...createTempCondition('lte', '20'), dayOffset: 1, tempMetric: 'min' }],
+      forecastPreviewOffset: 1,
+    };
+    const lowMapView = resolveFilteredMapView(
+      seedDataset,
+      lowFilter,
+      'F',
+      30,
+      true,
+      SAMPLE_FORECAST,
+      'utc',
+      LOCAL_DEC_5,
+    );
+    expect(Object.keys(lowMapView.states)).toEqual(['MN']);
+    expect(lowMapView.states.MN?.current.temperatureF).toBe(18);
+
+    // Snapshot fallback filter works seamlessly on live/historical snapshots
+    const snapshotFilter: ExportFilterConfig = {
+      mode: 'temperature',
+      tempSource: 'snapshot',
+      selectedCodes: [],
+      tempCombinator: 'and',
+      tempConditions: [createTempCondition('gt', '75')],
+    };
+    const snapshotMapView = resolveFilteredMapView(
+      seedDataset,
+      snapshotFilter,
+      'F',
+      30,
+      true,
+      SAMPLE_FORECAST,
+      'utc',
+      LOCAL_DEC_5,
+    );
+    expect(Object.values(snapshotMapView.states).every((s) => s.current.temperatureF > 75 || s.timeline[30]!.temperatureF > 75)).toBe(true);
+
+    // Filtered MapCanvas renders temp labels only on matching states and cursor-default on muted states
+    const filteredMapHtml = renderToStaticMarkup(
+      createElement(MapCanvas, {
+        states: mapViewDay3.states,
+        metric: 'temperature',
+        unit: 'F',
+        isDark: true,
+        timelineIndex: 30,
+        useTimeline: false,
+        selectedCode: null,
+        onSelectState: () => {},
+      }),
+    );
+    expect(filteredMapHtml).toContain('data-state-code="TX"');
+    expect(filteredMapHtml).toContain('>88°<');
+    expect(filteredMapHtml).not.toContain('>AZ<');
+    expect(filteredMapHtml).toMatch(/data-state-code="AZ"[^>]*class="cursor-default/);
+
+    // MapTempConditionsBar renders active tab, clear toggle, and expandable reused TempFilterPanel
+    const collapsedBarHtml = renderToStaticMarkup(
+      createElement(MapTempConditionsBar, {
+        open: true,
+        editorOpen: false,
+        onToggleEditor: () => {},
+        onCloseEditor: () => {},
+        filter: crossDayFilter,
+        onUpdateFilter: () => {},
+        onClear: () => {},
+        onEditForecastSearch: () => {},
+        matchedCount: mapViewDay3.matchedCount,
+        totalCount: mapViewDay3.totalCount,
+        filterSummary: mapViewDay3.filterSummary,
+        emptyReason: mapViewDay3.emptyReason,
+        unit: 'F',
+        tempRange: { min: 25, max: 90 },
+        forecast: SAMPLE_FORECAST,
+        forecastDetails: mapViewDay3.forecastDetails,
+        timeZoneMode: 'utc',
+        referenceNow: LOCAL_DEC_5,
+      }),
+    );
+    expect(collapsedBarHtml).toContain('Temperature Conditions');
+    expect(collapsedBarHtml).toContain('+1d High &lt; 60°F AND +3d High &gt; 70°F');
+    expect(collapsedBarHtml).toContain('aria-label="Clear temperature conditions filter"');
+    expect(collapsedBarHtml).toContain('aria-label="Map forecast preview day"');
+    expect(collapsedBarHtml).not.toContain('role="dialog"');
+
+    const expandedBarHtml = renderToStaticMarkup(
+      createElement(MapTempConditionsBar, {
+        open: true,
+        editorOpen: true,
+        onToggleEditor: () => {},
+        onCloseEditor: () => {},
+        filter: crossDayFilter,
+        onUpdateFilter: () => {},
+        onClear: () => {},
+        onEditForecastSearch: () => {},
+        matchedCount: mapViewDay3.matchedCount,
+        totalCount: mapViewDay3.totalCount,
+        filterSummary: mapViewDay3.filterSummary,
+        emptyReason: mapViewDay3.emptyReason,
+        unit: 'F',
+        tempRange: { min: 25, max: 90 },
+        forecast: SAMPLE_FORECAST,
+        forecastDetails: mapViewDay3.forecastDetails,
+        timeZoneMode: 'utc',
+        referenceNow: LOCAL_DEC_5,
+      }),
+    );
+    expect(expandedBarHtml).toContain('role="dialog"');
+    expect(expandedBarHtml).toContain('aria-label="Temperature condition data source"');
+    expect(expandedBarHtml).toContain('Edit in Swimming Creatures Mode');
+
+    // MetricToolbar exposes Temperature Conditions overlay toggle & count badge
+    const toolbarHtml = renderToStaticMarkup(
+      createElement(MetricToolbar, {
+        metric: 'temperature',
+        onMetricChange: () => {},
+        unit: 'F',
+        mode: 'live',
+        showRadar: false,
+        onToggleRadar: () => {},
+        showWind: false,
+        onToggleWind: () => {},
+        showAlertPolygons: false,
+        onToggleAlertPolygons: () => {},
+        alertsCount: 0,
+        tempFilterActive: true,
+        onToggleTempFilter: () => {},
+        tempFilterCount: 1,
+        tempFilterOpen: true,
+        onToggleTempFilterEditor: () => {},
+      }),
+    );
+    expect(toolbarHtml).toContain('Temperature Conditions');
+    expect(toolbarHtml).toContain('aria-label="Edit temperature conditions (1 matched)"');
+    expect(toolbarHtml).toContain('data-temp-filter-trigger="true"');
   });
 });

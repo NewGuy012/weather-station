@@ -1,4 +1,4 @@
-import { AlertTriangle, Check, ChevronDown, CloudRain, Radar, Wind } from './Icons';
+import { AlertTriangle, Check, ChevronDown, CloudRain, Radar, Thermometer, Wind } from './Icons';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   ColormapId,
@@ -42,6 +42,11 @@ interface MetricToolbarProps {
   alertsUnavailable?: boolean;
   alertsByState?: Record<string, WeatherAlert[]>;
   onSelectAlert?: (alert: WeatherAlert) => void;
+  tempFilterActive?: boolean;
+  onToggleTempFilter?: () => void;
+  tempFilterCount?: number;
+  tempFilterOpen?: boolean;
+  onToggleTempFilterEditor?: () => void;
 }
 
 type LayerAccent = 'sky' | 'teal' | 'indigo' | 'rose';
@@ -119,6 +124,11 @@ export function MetricToolbar({
   alertsUnavailable = false,
   alertsByState,
   onSelectAlert,
+  tempFilterActive = false,
+  onToggleTempFilter,
+  tempFilterCount = 0,
+  tempFilterOpen = false,
+  onToggleTempFilterEditor,
 }: MetricToolbarProps) {
   const [metricMenuOpen, setMetricMenuOpen] = useState(false);
   const [alertsMenuOpen, setAlertsMenuOpen] = useState(false);
@@ -257,10 +267,48 @@ export function MetricToolbar({
           },
         ]
       : []),
+    ...(onToggleTempFilter
+      ? [
+          {
+            key: 'temp-conditions',
+            label: 'Temperature Conditions',
+            active: tempFilterActive,
+            onClick: onToggleTempFilter,
+            title: tempFilterActive
+              ? 'Clear temperature conditions filter and show all 50 states'
+              : 'Filter US map by temperature conditions',
+            accent: 'sky' as const,
+            renderIcon: (iconClass: string) => <Thermometer size={14} className={iconClass} />,
+            splitAction:
+              tempFilterActive && onToggleTempFilterEditor ? (
+                <button
+                  type="button"
+                  data-temp-filter-trigger="true"
+                  onClick={() => {
+                    setMetricMenuOpen(false);
+                    setAlertsMenuOpen(false);
+                    onToggleTempFilterEditor();
+                  }}
+                  aria-expanded={tempFilterOpen}
+                  aria-haspopup="dialog"
+                  aria-label={`Edit temperature conditions (${tempFilterCount} matched)`}
+                  title="Edit active temperature conditions"
+                  className={`shrink-0 cursor-pointer rounded-md px-1.5 py-0.5 tabular-nums text-[10px] font-semibold transition ${
+                    tempFilterOpen
+                      ? 'bg-sky-600 text-white dark:bg-sky-500 dark:text-slate-950'
+                      : 'bg-sky-500/15 text-sky-700 hover:ring-1 hover:ring-sky-400/60 dark:bg-sky-500/25 dark:text-sky-200'
+                  }`}
+                >
+                  {tempFilterCount}
+                </button>
+              ) : undefined,
+          },
+        ]
+      : []),
   ];
 
   return (
-    <div className="no-print pointer-events-none fixed bottom-24 left-3 z-20 flex w-[220px] flex-col items-start xl:bottom-3">
+    <div className="no-print pointer-events-none fixed bottom-24 left-3 z-20 flex w-[244px] flex-col items-start xl:bottom-3">
       <div
         ref={metricCardRef}
         aria-label="Map layers"

@@ -4,6 +4,7 @@ import {
   ChevronDown,
   ChevronRight,
   Download,
+  MapPinned,
   Plus,
   RefreshCw,
   X,
@@ -70,6 +71,7 @@ interface ForecastSearchModalProps {
   timeZoneMode?: TimeZoneMode;
   referenceNow?: Date;
   onSelectState: (code: string) => void;
+  onViewOnMap?: (previewOffset: ForecastDayOffset) => void;
   onExport?: (previewOffset: ForecastDayOffset) => void;
 }
 
@@ -277,6 +279,7 @@ export function ForecastSearchModal({
   timeZoneMode = 'local',
   referenceNow,
   onSelectState,
+  onViewOnMap,
   onExport,
 }: ForecastSearchModalProps) {
   const [selectedPreviewOffset, setSelectedPreviewOffset] = useState<ForecastDayOffset | null>(null);
@@ -1027,6 +1030,22 @@ export function ForecastSearchModal({
             >
               Close
             </button>
+            {onViewOnMap && (
+              <button
+                type="button"
+                disabled={!forecast || sortedMatches.length === 0}
+                onClick={() => onViewOnMap(activePreviewSlot?.offset ?? 3)}
+                title={
+                  sortedMatches.length > 0
+                    ? `Show ${sortedMatches.length} matched ${sortedMatches.length === 1 ? 'state' : 'states'} on the US map`
+                    : 'Match at least one state to view on map'
+                }
+                className="flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-45 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+              >
+                <MapPinned size={14} />
+                <span>Map View</span>
+              </button>
+            )}
             {onExport && (
               <button
                 type="button"
