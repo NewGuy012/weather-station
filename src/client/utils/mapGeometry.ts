@@ -1,5 +1,5 @@
 import { type GeoPermissibleObjects, geoAlbersUsa, geoArea, geoPath } from 'd3-geo';
-import usAtlasStates from 'us-atlas/states-10m.json';
+import usStates from '../data/usStates.json';
 import { STATE_BY_FIPS, US_STATES } from '../../shared/states';
 import { findStateCity } from '../../shared/topCities';
 import type { GeoJsonFeature, StateMeta } from '../../shared/types';
@@ -20,23 +20,18 @@ interface StateFeature {
   };
 }
 
-interface TopoStatesJson {
+interface CompactUsStatesTopo {
   transform: { scale: [number, number]; translate: [number, number] };
   arcs: number[][][];
-  objects: {
-    states: {
-      geometries: Array<{
-        id?: string;
-        type: 'Polygon' | 'MultiPolygon';
-        properties?: Record<string, unknown>;
-        arcs: number[][] | number[][][];
-      }>;
-    };
-  };
+  states: Array<{
+    id: string;
+    t: 0 | 1;
+    a: number[][] | number[][][];
+  }>;
 }
 
 function decodeUsStateFeatures(): StateFeature[] {
-  const { transform, arcs, objects } = usAtlasStates as unknown as TopoStatesJson;
+  const { transform, arcs, states } = usStates as unknown as CompactUsStatesTopo;
   const [kx, ky] = transform.scale;
   const [dx, dy] = transform.translate;
 
@@ -65,20 +60,18 @@ function decodeUsStateFeatures(): StateFeature[] {
     return pts;
   };
 
-  return objects.states.geometries
-    .filter((geom) => Boolean(STATE_BY_FIPS[String(geom.id ?? '').padStart(2, '0')]))
-    .map((geom) => ({
-      type: 'Feature',
-      id: geom.id,
-      properties: geom.properties ?? {},
-      geometry:
-        geom.type === 'Polygon'
-          ? { type: 'Polygon', coordinates: (geom.arcs as number[][]).map(decodeRing) }
-          : {
-              type: 'MultiPolygon',
-              coordinates: (geom.arcs as number[][][]).map((poly) => poly.map(decodeRing)),
-            },
-    }));
+  return states.map((geom) => ({
+    type: 'Feature',
+    id: geom.id,
+    properties: {},
+    geometry:
+      geom.t === 0
+        ? { type: 'Polygon', coordinates: (geom.a as number[][]).map(decodeRing) }
+        : {
+            type: 'MultiPolygon',
+            coordinates: (geom.a as number[][][]).map((poly) => poly.map(decodeRing)),
+          },
+  }));
 }
 
 interface StateGeometryItem {
