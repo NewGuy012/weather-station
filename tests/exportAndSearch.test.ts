@@ -555,6 +555,7 @@ describe('Forecast Search & Filtered Map View', () => {
     expect(loadingHtml).toContain('role="dialog"');
     expect(loadingHtml).toContain('Forecast Mode (Swimming Creatures)');
     expect(loadingHtml).toContain('Loading 50-state future forecast...');
+    expect(loadingHtml).not.toContain('Refresh 50-state forecast');
 
     const errorHtml = renderToStaticMarkup(
       createElement(ForecastSearchModal, baseForecastModalProps({ forecast: null, error: 'Upstream timeout' })),
@@ -566,6 +567,7 @@ describe('Forecast Search & Filtered Map View', () => {
     expect(emptyHtml).toContain('Hot in 3 days (&gt; 85°F)');
     expect(emptyHtml).toContain('36°F – 91°F');
     expect(emptyHtml).toContain('aria-label="Quick forecast day selector"');
+    expect(emptyHtml).not.toContain('Refresh 50-state forecast');
 
     const zeroHtml = renderToStaticMarkup(
       createElement(

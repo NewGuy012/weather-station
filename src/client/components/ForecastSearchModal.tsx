@@ -4,7 +4,6 @@ import {
   ChevronRight,
   Download,
   MapPinned,
-  RefreshCw,
   X,
 } from './Icons';
 import { useMemo, useState } from 'react';
@@ -382,27 +381,14 @@ export function ForecastSearchModal({
             </div>
           </div>
 
-          <div className="flex shrink-0 items-center gap-1.5">
-            <button
-              type="button"
-              onClick={onRefresh}
-              disabled={isLoading}
-              aria-label="Refresh 50-state forecast"
-              title="Refresh 50-state forecast"
-              className="flex h-8 cursor-pointer items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50 disabled:cursor-wait disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
-            >
-              <RefreshCw size={13} className={isLoading ? 'animate-spin' : ''} />
-              <span className="hidden sm:inline">{isLoading ? 'Syncing...' : 'Refresh'}</span>
-            </button>
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Close Forecast Mode (Swimming Creatures)"
-              className="cursor-pointer rounded-xl p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
-            >
-              <X size={16} />
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close Forecast Mode (Swimming Creatures)"
+            className="shrink-0 cursor-pointer rounded-xl p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+          >
+            <X size={16} />
+          </button>
         </div>
 
         <div className="shrink-0 border-b border-slate-100 bg-slate-50/70 px-5 py-3.5 dark:border-slate-800 dark:bg-slate-900/60">
