@@ -255,20 +255,23 @@ export function BroadcastDock({
               hasTimeline ? 'border-b border-slate-100 pb-2 dark:border-slate-800' : ''
             }`}
           >
-            <div className="flex items-center justify-between gap-2 text-xs">
-              <div className="flex items-center gap-1.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex min-w-0 items-center gap-1.5">
                 <button
                   type="button"
                   disabled={radarUnavailable}
                   onClick={onToggleRadarPlay}
                   aria-label={isRadarPlaying ? 'Pause radar' : 'Play radar'}
-                  className="flex h-7 w-7 items-center justify-center rounded-lg bg-sky-600 text-white hover:bg-sky-500 disabled:cursor-not-allowed disabled:opacity-45 dark:bg-sky-500 dark:text-slate-950"
+                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-sky-600 text-white hover:bg-sky-500 disabled:cursor-not-allowed disabled:opacity-45 dark:bg-sky-500 dark:text-slate-950"
                 >
                   {isRadarPlaying ? <Pause size={13} /> : <Play size={13} />}
                 </button>
-                <div className="flex items-center gap-1.5">
-                  <Radar size={13} className={radarUnavailable ? 'text-amber-500' : 'text-sky-500'} />
-                  <span className="font-semibold text-slate-800 dark:text-slate-100">
+                <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                  <Radar
+                    size={13}
+                    className={`shrink-0 ${radarUnavailable ? 'text-amber-500' : 'text-sky-500'}`}
+                  />
+                  <span className="whitespace-nowrap font-semibold text-slate-800 dark:text-slate-100">
                     {mode === 'live' ? 'NOAA MRMS Radar' : 'NEXRAD Archive'}
                   </span>
                   {isLivePreview && (
@@ -280,24 +283,26 @@ export function BroadcastDock({
                     </span>
                   )}
                   {radarLoading && !radarUnavailable && (
-                    <span className="text-[10px] text-sky-600 dark:text-sky-400">Loading...</span>
+                    <span className="whitespace-nowrap text-[10px] text-sky-600 dark:text-sky-400">
+                      Loading...
+                    </span>
                   )}
                   {radarFallback && !radarUnavailable && !radarLoading && (
                     <span
                       title="NOAA GetCapabilities timed out; probing estimated 5-minute frames"
-                      className="text-[10px] text-amber-600 dark:text-amber-400"
+                      className="whitespace-nowrap text-[10px] text-amber-600 dark:text-amber-400"
                     >
                       Est. frames
                     </span>
                   )}
                   {radarUnavailable && (
-                    <span className="flex items-center gap-1.5 text-[10px] font-medium text-amber-600 dark:text-amber-400">
+                    <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-[10px] font-medium text-amber-600 dark:text-amber-400">
                       <span>Radar unavailable</span>
                       {onRetryRadar && (
                         <button
                           type="button"
                           onClick={onRetryRadar}
-                          className="inline-flex items-center gap-0.5 rounded border border-amber-300 bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800 hover:bg-amber-100 dark:border-amber-500/40 dark:bg-amber-950/50 dark:text-amber-200 dark:hover:bg-amber-900/50"
+                          className="inline-flex shrink-0 items-center gap-0.5 rounded border border-amber-300 bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800 hover:bg-amber-100 dark:border-amber-500/40 dark:bg-amber-950/50 dark:text-amber-200 dark:hover:bg-amber-900/50"
                         >
                           <RefreshCw size={10} />
                           <span>Retry</span>
@@ -308,26 +313,30 @@ export function BroadcastDock({
                 </div>
               </div>
 
-              <div className="flex items-center gap-2">
-                {!radarUnavailable && (
-                  <span className="tabular-nums text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                    {radarLabel}
-                  </span>
-                )}
-                <label className="flex items-center gap-1 text-[10px] text-slate-400">
-                  <span>Opacity</span>
-                  <input
-                    type="range"
-                    min={0.25}
-                    max={0.95}
-                    step={0.05}
-                    value={radarOpacity}
-                    onChange={(e) => onRadarOpacityChange(Number(e.target.value))}
-                    className="w-14 accent-sky-500"
-                  />
-                </label>
-                {!showWeatherFx && collapseBtn}
-              </div>
+              {(!radarUnavailable || !showWeatherFx) && (
+                <div className="flex shrink-0 items-center gap-2">
+                  {!radarUnavailable && (
+                    <>
+                      <span className="tabular-nums text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                        {radarLabel}
+                      </span>
+                      <label className="flex items-center gap-1 text-[10px] text-slate-400">
+                        <span>Opacity</span>
+                        <input
+                          type="range"
+                          min={0.25}
+                          max={0.95}
+                          step={0.05}
+                          value={radarOpacity}
+                          onChange={(e) => onRadarOpacityChange(Number(e.target.value))}
+                          className="w-14 accent-sky-500"
+                        />
+                      </label>
+                    </>
+                  )}
+                  {!showWeatherFx && collapseBtn}
+                </div>
+              )}
             </div>
 
             {radarFrames.length > 1 && (
@@ -357,60 +366,32 @@ export function BroadcastDock({
         )}
 
         {hasTimeline && (
-          <div className="flex items-center gap-2.5">
-            <div className="flex items-center gap-1">
-              <button
-                type="button"
-                onClick={() => onTimelineChange(Math.max(0, timelineIndex - 1))}
-                aria-label="Previous time step"
-                className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800"
-              >
-                <SkipBack size={13} />
-              </button>
-              <button
-                type="button"
-                onClick={onToggleTimelinePlay}
-                aria-label={isTimelinePlaying ? 'Pause weather animation' : 'Play weather animation'}
-                className="flex h-7 w-7 items-center justify-center rounded-lg bg-slate-900 text-white hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-900"
-              >
-                {isTimelinePlaying ? <Pause size={13} /> : <Play size={13} />}
-              </button>
-              <button
-                type="button"
-                onClick={() =>
-                  onTimelineChange(Math.min(timelineHours.length - 1, timelineIndex + 1))
-                }
-                aria-label="Next time step"
-                className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800"
-              >
-                <SkipForward size={13} />
-              </button>
-            </div>
+          <div className="flex flex-col gap-1.5">
+            <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-[11px]">
+              <div className="flex min-w-0 items-center gap-1.5 whitespace-nowrap">
+                <span className="font-medium text-slate-600 dark:text-slate-300">
+                  {isLive ? 'Forecast Sweep' : 'Archive Sweep'}
+                </span>
+                {isLive &&
+                  onResetToLiveNow &&
+                  (isLivePreview ? (
+                    <button
+                      type="button"
+                      onClick={onResetToLiveNow}
+                      title="Snap back to live current observations"
+                      className="shrink-0 rounded-md bg-sky-600 px-1.5 py-0.5 text-[10px] font-semibold text-white transition hover:bg-sky-500 dark:bg-sky-500 dark:text-slate-950 dark:hover:bg-sky-400"
+                    >
+                      Now
+                    </button>
+                  ) : (
+                    <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">
+                      <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                      <span>Live Now</span>
+                    </span>
+                  ))}
+              </div>
 
-            <div className="flex flex-1 flex-col gap-0.5">
-              <div className="flex items-center justify-between gap-2 text-[11px]">
-                <div className="flex items-center gap-1.5">
-                  <span className="font-medium text-slate-600 dark:text-slate-300">
-                    {isLive ? 'Forecast Sweep' : 'Archive Sweep'}
-                  </span>
-                  {isLive &&
-                    onResetToLiveNow &&
-                    (isLivePreview ? (
-                      <button
-                        type="button"
-                        onClick={onResetToLiveNow}
-                        title="Snap back to live current observations"
-                        className="rounded-md bg-sky-600 px-1.5 py-0.5 text-[10px] font-semibold text-white transition hover:bg-sky-500 dark:bg-sky-500 dark:text-slate-950 dark:hover:bg-sky-400"
-                      >
-                        Now
-                      </button>
-                    ) : (
-                      <span className="inline-flex items-center gap-1 rounded-md bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">
-                        <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-                        <span>Live Now</span>
-                      </span>
-                    ))}
-                </div>
+              <div className="flex shrink-0 items-center gap-1.5 whitespace-nowrap">
                 <span className="flex items-center gap-1.5 tabular-nums font-semibold text-slate-900 dark:text-white">
                   {isLivePreview && liveOffsetLabel && liveOffsetLabel !== 'Now' && (
                     <span className="rounded bg-sky-500/12 px-1 py-0.5 text-[10px] font-semibold text-sky-700 dark:bg-sky-400/15 dark:text-sky-300">
@@ -419,27 +400,58 @@ export function BroadcastDock({
                   )}
                   <span>{formatTimestampLabel(activeTimelineIso, timeZoneMode)}</span>
                 </span>
+                {!showWeatherFx && !showRadar && collapseBtn}
               </div>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <div className="flex shrink-0 items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => onTimelineChange(Math.max(0, timelineIndex - 1))}
+                  aria-label="Previous time step"
+                  className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800"
+                >
+                  <SkipBack size={13} />
+                </button>
+                <button
+                  type="button"
+                  onClick={onToggleTimelinePlay}
+                  aria-label={isTimelinePlaying ? 'Pause weather animation' : 'Play weather animation'}
+                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-slate-900 text-white hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-900"
+                >
+                  {isTimelinePlaying ? <Pause size={13} /> : <Play size={13} />}
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onTimelineChange(Math.min(timelineHours.length - 1, timelineIndex + 1))
+                  }
+                  aria-label="Next time step"
+                  className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800"
+                >
+                  <SkipForward size={13} />
+                </button>
+              </div>
+
               <input
                 type="range"
                 min={0}
                 max={timelineHours.length - 1}
                 value={timelineIndex}
                 onChange={(e) => onTimelineChange(Number(e.target.value))}
-                className="h-1.5 w-full cursor-pointer accent-slate-900 dark:accent-sky-400"
+                className="h-1.5 min-w-0 flex-1 cursor-pointer accent-slate-900 dark:accent-sky-400"
               />
+
+              <button
+                type="button"
+                onClick={onCycleTimelineSpeed}
+                title="Animation playback speed"
+                className="shrink-0 rounded-lg border border-slate-200 px-2 py-1 tabular-nums text-[11px] font-semibold text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+              >
+                {timelineSpeed}x
+              </button>
             </div>
-
-            <button
-              type="button"
-              onClick={onCycleTimelineSpeed}
-              title="Animation playback speed"
-              className="rounded-lg border border-slate-200 px-2 py-1 tabular-nums text-[11px] font-semibold text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
-            >
-              {timelineSpeed}x
-            </button>
-
-            {!showWeatherFx && !showRadar && collapseBtn}
           </div>
         )}
       </div>

@@ -145,6 +145,7 @@ interface DopplerRadarOverlayProps {
   isPlaying?: boolean;
   opacity: number;
   fallback?: boolean;
+  retryTick?: number;
   onLoadingChange?: (loading: boolean) => void;
   onUnavailableChange?: (unavailable: boolean) => void;
 }
@@ -157,6 +158,7 @@ export function DopplerRadarOverlay({
   isPlaying = false,
   opacity,
   fallback = false,
+  retryTick = 0,
   onLoadingChange,
   onUnavailableChange,
 }: DopplerRadarOverlayProps) {
@@ -221,7 +223,7 @@ export function DopplerRadarOverlay({
       activeKeyRef.current = null;
       setImageLoading(false);
     };
-  }, [visible, mode, framesKey]);
+  }, [visible, mode, framesKey, retryTick]);
 
   useEffect(() => {
     const currentFrames = framesRef.current;
@@ -374,7 +376,7 @@ export function DopplerRadarOverlay({
         void buildCompositeForFrame(nextFrame);
       }
     }
-  }, [visible, mode, framesKey, activeFrameIndex, isPlaying]);
+  }, [visible, mode, framesKey, activeFrameIndex, isPlaying, retryTick]);
 
   if (!visible) return null;
 

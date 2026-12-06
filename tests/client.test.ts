@@ -729,6 +729,35 @@ describe('Client UI Smoke Tests', () => {
     expect(expandedLiveDock).toContain('NOAA MRMS Radar');
     expect(expandedLiveDock).toContain('20:05 UTC');
 
+    const unavailableRadarDock = renderToStaticMarkup(
+      createElement(BroadcastDock, {
+        ...BASE_DOCK_PROPS,
+        showRadar: true,
+        radarUnavailable: true,
+        onRetryRadar: () => {},
+        expanded: true,
+      }),
+    );
+    expect(unavailableRadarDock).toContain('Radar unavailable');
+    expect(unavailableRadarDock).toContain('Retry');
+    expect(unavailableRadarDock).toContain('shrink-0');
+    expect(unavailableRadarDock).toContain('whitespace-nowrap');
+    expect(unavailableRadarDock).not.toContain('Opacity');
+
+    const liveNowDock = renderToStaticMarkup(
+      createElement(BroadcastDock, {
+        ...BASE_DOCK_PROPS,
+        timelineIndex: 0,
+        isForecastPreview: false,
+        liveReferenceTime: '2026-12-02T18:00:00Z',
+        onResetToLiveNow: () => {},
+        expanded: true,
+      }),
+    );
+    expect(liveNowDock).toContain('Forecast Sweep');
+    expect(liveNowDock).toContain('Live Now');
+    expect(liveNowDock).toContain('min-w-0 flex-1');
+
     expect(
       renderToStaticMarkup(createElement(BroadcastDock, { ...BASE_DOCK_PROPS, timelineHours: [], showWeatherFx: false })),
     ).toBe('');

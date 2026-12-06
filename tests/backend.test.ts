@@ -406,8 +406,10 @@ describe('Providers & Shared Utilities', () => {
     expect(parsed.featuresGeoJson.features).toHaveLength(1);
     expect('extraProp' in parsed.featuresGeoJson.features[0]!.geometry).toBe(false);
 
-    const xml = '<Dimension name="time">2026-11-25T01:00:00Z,not-a-ts,2026-11-25T01:15:00Z</Dimension>';
+    const xml =
+      '<Dimension name="time">2026-11-25T01:00:09.000Z,2026-11-25T01:00:20.000Z,not-a-ts,2026-11-25T01:14:55.000Z</Dimension>';
     expect(parseNoaaCapabilitiesTimes(xml, 2)).toEqual(['2026-11-25T01:00:00Z', '2026-11-25T01:15:00Z']);
+    expect(parseNoaaCapabilitiesTimes(xml, 1)).toEqual(['2026-11-25T01:15:00Z']);
     const hist = buildHistoricalRadarFrames('2024-01-14T18:00:00Z', 6);
     expect(hist.frames).toHaveLength(6);
     expect(hist.frames[5]?.timestamp).toBe('2024-01-14T18:00:00Z');

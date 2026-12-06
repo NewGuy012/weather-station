@@ -3,6 +3,7 @@ import {
   type RadarRegion,
   buildSteppedRadarFrames,
   formatRadarFrameLabel,
+  formatUtcIsoSeconds,
 } from '../../shared/radar';
 import type { RadarFramesResponse, WeatherMode } from '../../shared/types';
 import { fetchBoundedText, fetchNoRedirect, logUpstreamWarning, readBoundedBytes } from './http';
@@ -22,16 +23,29 @@ export function isValidPngBytes(bytes: Uint8Array): boolean {
 const ISO_UTC_TS_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{3})?)?Z$/;
 
 export function parseNoaaCapabilitiesTimes(xml: string, maxFrames = 12): string[] {
+  if (maxFrames <= 0) return [];
   const match = xml.match(/<Dimension[^>]*name="time"[^>]*>([\s\S]*?)<\/Dimension>/i);
   if (!match?.[1]) return [];
-  const rawList = match[1]
-    .split(',')
-    .map((s) => s.trim())
-    .filter((s) => ISO_UTC_TS_RE.test(s) && !Number.isNaN(Date.parse(s)));
+  const normalized: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of match[1].split(',')) {
+    const trimmed = raw.trim();
+    if (!ISO_UTC_TS_RE.test(trimmed)) continue;
+    const ms = Date.parse(trimmed);
+    if (!Number.isFinite(ms)) continue;
+    // NOAA MRMS timestamps carry non-zero second offsets (e.g. :09Z, :55Z) and advertise
+    // nearestValue="1". Snap to the nearest minute so /api/radar/image keeps minute-bounded keys.
+    const canonical = formatUtcIsoSeconds(Math.round(ms / 60_000) * 60_000);
+    if (!seen.has(canonical)) {
+      seen.add(canonical);
+      normalized.push(canonical);
+    }
+  }
 
-  if (rawList.length <= maxFrames) return rawList;
+  if (normalized.length <= maxFrames) return normalized;
 
-  const recent = rawList.slice(-Math.min(rawList.length, 30));
+  const recent = normalized.slice(-Math.min(normalized.length, 30));
+  if (maxFrames === 1) return [recent[recent.length - 1]!];
   const selected: string[] = [];
   const step = Math.max(1, (recent.length - 1) / (maxFrames - 1));
   for (let i = 0; i < maxFrames; i++) {

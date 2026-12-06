@@ -601,7 +601,7 @@ export function App() {
       !isRadarPlaying ||
       radarFramesLoading ||
       radarUnavailable ||
-      (radarFallback && radarImageLoading) ||
+      radarImageLoading ||
       radarFrames.length < 2
     ) {
       return;
@@ -615,7 +615,6 @@ export function App() {
     isRadarPlaying,
     radarFramesLoading,
     radarUnavailable,
-    radarFallback,
     radarImageLoading,
     radarFrames.length,
   ]);
@@ -1063,6 +1062,7 @@ export function App() {
                   isPlaying={isRadarPlaying}
                   opacity={radarOpacity}
                   fallback={radarFallback}
+                  retryTick={radarRetryTick}
                   onLoadingChange={setRadarImageLoading}
                   onUnavailableChange={setRadarUnavailable}
                 />

@@ -306,16 +306,48 @@ describe('API Router & Security', () => {
         expect(cachedFallbackFrames?.headers.get('Cache-Control')).toBe('public, max-age=30');
 
         let radarCalls = 0;
-        globalThis.fetch = (() => {
+        const liveMinuteMs = Math.floor(Date.now() / 60_000) * 60_000 - 120_000;
+        const driftedIso = new Date(liveMinuteMs + 9_000).toISOString();
+        const expectedRoundedIso = new Date(liveMinuteMs).toISOString().replace(/\.000Z$/, 'Z');
+        const samplePng = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00]);
+        globalThis.fetch = ((input: RequestInfo | URL) => {
+          const reqUrl = typeof input === 'string' ? input : input.toString();
+          if (reqUrl.includes('request=GetMap')) {
+            return Promise.resolve(new Response(samplePng, { status: 200, headers: { 'Content-Type': 'image/png' } }));
+          }
           radarCalls += 1;
-          return Promise.resolve(new Response('<Dimension name="time">2026-11-30T20:05:00Z</Dimension>', { status: 200 }));
+          return Promise.resolve(new Response(`<Dimension name="time">${driftedIso}</Dimension>`, { status: 200 }));
         }) as unknown as typeof fetch;
 
         // Fallback entries bypass refresh cooldown, whereas healthy frames enforce 60s cooldown
         const refreshedFrames = await handleApiRequest(new Request('http://localhost/api/radar/frames?mode=live&refresh=1'), cache);
         expect(refreshedFrames?.headers.get('Cache-Control')).toBe('public, max-age=120');
-        expect(((await refreshedFrames?.json()) as RadarFramesResponse).fallback).toBeUndefined();
+        const refreshedBody = (await refreshedFrames?.json()) as RadarFramesResponse;
+        expect(refreshedBody.fallback).toBeUndefined();
+        expect(refreshedBody.frames[0]?.timestamp).toBe(expectedRoundedIso);
         expect(radarCalls).toBe(1);
+
+        // Second-drifted NOAA capabilities frames round cleanly and succeed end-to-end against /api/radar/image
+        const fetchedLiveImg = await handleApiRequest(
+          new Request(
+            `http://localhost/api/radar/image?mode=live&region=conus&ts=${encodeURIComponent(refreshedBody.frames[0]!.timestamp)}`,
+          ),
+          cache,
+        );
+        expect(fetchedLiveImg?.status).toBe(200);
+        expect(fetchedLiveImg?.headers.get('Content-Type')).toBe('image/png');
+        expect(fetchedLiveImg?.headers.get('X-Radar-Cache')).toBe('miss');
+
+        const liveTs = new Date(liveMinuteMs).toISOString();
+        expect(liveTs).toMatch(/\.000Z$/);
+        const liveImgRes = await handleApiRequest(
+          new Request(`http://localhost/api/radar/image?mode=live&region=conus&ts=${encodeURIComponent(liveTs)}`),
+          cache,
+        );
+        expect(liveImgRes?.status).toBe(200);
+        expect(liveImgRes?.headers.get('Content-Type')).toBe('image/png');
+        expect(liveImgRes?.headers.get('Cache-Control')).toBe('public, max-age=900');
+        expect(liveImgRes?.headers.get('X-Radar-Cache')).toBe('hit');
 
         await handleApiRequest(new Request('http://localhost/api/radar/frames?mode=live&refresh=1'), cache);
         expect(radarCalls).toBe(1);
@@ -325,19 +357,6 @@ describe('API Router & Security', () => {
         setRetryBaseDelayMs(250);
       }
     });
-
-    const liveTs = new Date(Math.floor(Date.now() / 60_000) * 60_000 - 120_000).toISOString();
-    expect(liveTs).toMatch(/\.000Z$/);
-    const samplePng = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00]);
-    await cache.setBlob(`radar:live:conus:${liveTs.replace(/\.000Z$/, 'Z')}`, samplePng, 'image/png', 60_000);
-    const liveImgRes = await handleApiRequest(
-      new Request(`http://localhost/api/radar/image?mode=live&region=conus&ts=${encodeURIComponent(liveTs)}`),
-      cache,
-    );
-    expect(liveImgRes?.status).toBe(200);
-    expect(liveImgRes?.headers.get('Content-Type')).toBe('image/png');
-    expect(liveImgRes?.headers.get('Cache-Control')).toBe('public, max-age=900');
-    expect(liveImgRes?.headers.get('X-Radar-Cache')).toBe('hit');
   });
 
   test('rejects oversized, redirect, or error upstream payloads without poisoning cache', async () => {
