@@ -3,6 +3,7 @@ import type {
   StateForecastSnapshot,
   StatesForecastResponse,
   TempUnit,
+  TimeZoneMode,
 } from '../../shared/types';
 import { convertTemp } from '../../shared/units';
 import {
@@ -162,7 +163,10 @@ export function getForecastSearchExamples(unit: TempUnit): ForecastSearchExample
   ];
 }
 
-function formatLocalIsoDate(date: Date): string {
+function formatCalendarIsoDate(date: Date, timeZoneMode: TimeZoneMode = 'local'): string {
+  if (timeZoneMode === 'utc') {
+    return date.toISOString().slice(0, 10);
+  }
   const y = date.getFullYear();
   const m = String(date.getMonth() + 1).padStart(2, '0');
   const d = String(date.getDate()).padStart(2, '0');
@@ -194,6 +198,7 @@ function buildForecastDaySlot(offset: ForecastDayOffset, date: string): Resolved
 export function resolveForecastDaySlots(
   forecast: Pick<StatesForecastResponse, 'dates' | 'fetchedAt'>,
   localNow = new Date(),
+  timeZoneMode: TimeZoneMode = 'local',
 ): ResolvedForecastDaySlot[] {
   const uniqueDates = Array.from(new Set(forecast.dates)).sort((a, b) => a.localeCompare(b));
   if (uniqueDates.length === 0) return [];
@@ -209,10 +214,10 @@ export function resolveForecastDaySlots(
     return windowDates;
   };
 
-  const candidates: string[] = [formatLocalIsoDate(localNow)];
+  const candidates: string[] = [formatCalendarIsoDate(localNow, timeZoneMode)];
   const fetchedDt = new Date(forecast.fetchedAt);
   if (!Number.isNaN(fetchedDt.getTime())) {
-    candidates.push(formatLocalIsoDate(fetchedDt));
+    candidates.push(formatCalendarIsoDate(fetchedDt, timeZoneMode));
   }
   const fetchedUtcDate = forecast.fetchedAt.slice(0, 10);
   if (/^\d{4}-\d{2}-\d{2}$/.test(fetchedUtcDate)) {
@@ -284,8 +289,9 @@ export function evaluateForecastSearch(
   config: ForecastSearchConfig,
   unit: TempUnit,
   localNow = new Date(),
+  timeZoneMode: TimeZoneMode = 'local',
 ): ForecastSearchEvaluation {
-  const slots = resolveForecastDaySlots(forecast, localNow);
+  const slots = resolveForecastDaySlots(forecast, localNow, timeZoneMode);
   const slotByOffset = new Map<ForecastDayOffset, ResolvedForecastDaySlot>(
     slots.map((s) => [s.offset, s]),
   );

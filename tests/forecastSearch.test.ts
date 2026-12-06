@@ -1,4 +1,7 @@
 import { describe, expect, test } from 'bun:test';
+import { type ComponentProps, createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { ForecastSearchModal } from '../src/client/components/ForecastSearchModal';
 import {
   DEFAULT_FORECAST_SEARCH_CONFIG,
   type ForecastSearchConfig,
@@ -270,5 +273,95 @@ describe('Forecast Search Engine', () => {
     // Examples adapt to active unit
     expect(getForecastSearchExamples('F')[0]?.conditions[0]?.value).toBe('85');
     expect(getForecastSearchExamples('C')[0]?.conditions[0]?.value).toBe('29');
+  });
+
+  test('renders ForecastSearchModal loading, error, examples, zero-match, single-day, and cross-day views', () => {
+    const baseProps = (
+      overrides: Partial<ComponentProps<typeof ForecastSearchModal>> = {},
+    ): ComponentProps<typeof ForecastSearchModal> => ({
+      open: true,
+      onClose: () => {},
+      config: DEFAULT_FORECAST_SEARCH_CONFIG,
+      onConfigChange: () => {},
+      forecast: SAMPLE_FORECAST,
+      isLoading: false,
+      error: null,
+      onRefresh: () => {},
+      unit: 'F',
+      timeZoneMode: 'utc',
+      referenceNow: LOCAL_DEC_5,
+      onSelectState: () => {},
+      ...overrides,
+    });
+
+    expect(renderToStaticMarkup(createElement(ForecastSearchModal, baseProps({ open: false })))).toBe('');
+
+    const loadingHtml = renderToStaticMarkup(
+      createElement(ForecastSearchModal, baseProps({ forecast: null, isLoading: true })),
+    );
+    expect(loadingHtml).toContain('role="dialog"');
+    expect(loadingHtml).toContain('Swimming Creatures Mode');
+    expect(loadingHtml).toContain('Loading 50-state future forecast...');
+
+    const errorHtml = renderToStaticMarkup(
+      createElement(ForecastSearchModal, baseProps({ forecast: null, error: 'Upstream timeout' })),
+    );
+    expect(errorHtml).toContain('Upstream timeout');
+    expect(errorHtml).toContain('Retry Forecast Load');
+
+    const emptyHtml = renderToStaticMarkup(createElement(ForecastSearchModal, baseProps()));
+    expect(emptyHtml).toContain('Hot in 3 days (&gt; 85°F)');
+    expect(emptyHtml).toContain('36°F – 91°F');
+
+    const zeroMatchHtml = renderToStaticMarkup(
+      createElement(
+        ForecastSearchModal,
+        baseProps({
+          config: {
+            combinator: 'and',
+            conditions: [createForecastCondition({ dayOffset: 3, tempMetric: 'max', operator: 'gt', value: '120' })],
+          },
+        }),
+      ),
+    );
+    expect(zeroMatchHtml).toContain('No states match');
+
+    const singleDayHtml = renderToStaticMarkup(
+      createElement(
+        ForecastSearchModal,
+        baseProps({
+          config: {
+            combinator: 'and',
+            conditions: [createForecastCondition({ dayOffset: 3, tempMetric: 'max', operator: 'gt', value: '85' })],
+          },
+        }),
+      ),
+    );
+    expect(singleDayHtml).toContain('+3d High &gt; 85°F');
+    expect(singleDayHtml).toContain('Arizona');
+    expect(singleDayHtml).toContain('Texas');
+    expect(singleDayHtml).not.toContain('Minnesota');
+    expect(singleDayHtml).toContain('91°F');
+    expect(singleDayHtml).toContain('88°F');
+
+    const crossDayHtml = renderToStaticMarkup(
+      createElement(
+        ForecastSearchModal,
+        baseProps({
+          config: {
+            combinator: 'and',
+            conditions: [
+              createForecastCondition({ dayOffset: 1, tempMetric: 'max', operator: 'lt', value: '60' }),
+              createForecastCondition({ dayOffset: 3, tempMetric: 'max', operator: 'gt', value: '70' }),
+            ],
+          },
+        }),
+      ),
+    );
+    expect(crossDayHtml).toContain('Details day:');
+    expect(crossDayHtml).toContain('+1d Hi 58°');
+    expect(crossDayHtml).toContain('+3d Hi 88°');
+    expect(crossDayHtml).toContain('Texas');
+    expect(crossDayHtml).not.toContain('Arizona');
   });
 });

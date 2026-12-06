@@ -110,6 +110,7 @@ const BASE_TOPBAR_PROPS: ComponentProps<typeof TopBar> = {
   onResetView: () => {},
   canResetView: false,
   onOpenExport: () => {},
+  onOpenForecastSearch: () => {},
   isLoading: false,
   sourceLabel: 'Live Open-Meteo • Fresh',
 };
@@ -579,6 +580,9 @@ describe('Client UI Smoke Tests', () => {
     expect(topBarHtml).toContain('aria-label="Reset map view"');
     expect(topBarHtml).toContain('aria-label="Copy shareable link"');
     expect(topBarHtml.indexOf('aria-label="Print or export briefing"')).toBeLessThan(
+      topBarHtml.indexOf('aria-label="Swimming Creatures Mode"'),
+    );
+    expect(topBarHtml.indexOf('aria-label="Swimming Creatures Mode"')).toBeLessThan(
       topBarHtml.indexOf('aria-label="Settings"'),
     );
 

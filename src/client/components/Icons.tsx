@@ -49,8 +49,19 @@ export const Calendar = icon([
   'M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z',
   'M3 10h18',
 ]);
+export const CalendarSearch = icon(
+  [
+    'M8 2v4',
+    'M16 2v4',
+    'M21 11.75V6a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h7.25',
+    'M3 10h18',
+    'm22 22-1.88-1.88',
+  ],
+  [[18, 18, 3]],
+);
 export const Check = icon(['M20 6 9 17l-5-5']);
 export const ChevronDown = icon(['m6 9 6 6 6-6']);
+export const ChevronRight = icon(['m9 18 6-6-6-6']);
 export const ChevronUp = icon(['m18 15-6-6-6 6']);
 export const Clock = icon(['M12 6v6l4 2'], [[12, 12, 10]]);
 export const CloudRain = icon([

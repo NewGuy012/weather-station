@@ -1,6 +1,7 @@
 import {
   ArrowLeftRight,
   Calendar,
+  CalendarSearch,
   Check,
   Clock,
   Compass,
@@ -65,6 +66,8 @@ interface TopBarProps {
   onResetView?: () => void;
   canResetView?: boolean;
   onOpenExport: () => void;
+  onOpenForecastSearch: () => void;
+  forecastSearchOpen?: boolean;
   isLoading: boolean;
   sourceLabel: string;
   liveTimestamp?: string;
@@ -141,6 +144,8 @@ export function TopBar({
   onResetView,
   canResetView = false,
   onOpenExport,
+  onOpenForecastSearch,
+  forecastSearchOpen = false,
   isLoading,
   sourceLabel,
   liveTimestamp,
@@ -585,6 +590,25 @@ export function TopBar({
               className="flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
             >
               <Printer size={15} />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setOpenMenu(null);
+                onOpenForecastSearch();
+              }}
+              aria-label="Swimming Creatures Mode"
+              aria-expanded={forecastSearchOpen}
+              aria-haspopup="dialog"
+              title="Swimming Creatures Mode"
+              className={`flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-xl border transition ${
+                forecastSearchOpen
+                  ? 'border-sky-500 bg-sky-50 text-sky-700 dark:border-sky-400 dark:bg-sky-500/20 dark:text-sky-300'
+                  : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700'
+              }`}
+            >
+              <CalendarSearch size={15} />
             </button>
 
             <div ref={settingsRef} className="relative shrink-0">

@@ -13,6 +13,7 @@ import type {
   RadarFramesResponse,
   StateCitiesWeatherResponse,
   StateDetailResponse,
+  StatesForecastResponse,
   TempUnit,
   ThemeMode,
   TimeZoneMode,
@@ -29,6 +30,11 @@ import {
   convertExportFilterUnit,
   resolveActiveTimestamp,
 } from './utils/exporters';
+import {
+  DEFAULT_FORECAST_SEARCH_CONFIG,
+  type ForecastSearchConfig,
+  convertForecastSearchUnit,
+} from './utils/forecastSearch';
 import { isEditableTarget } from './utils/mapViewport';
 import { COLORMAP_BY_ID, getNextColormapId } from './utils/scales';
 import { findNearestTimelineIndex } from './utils/time';
@@ -38,6 +44,7 @@ import { CircularProgress } from './components/CircularProgress';
 import { DopplerRadarOverlay } from './components/DopplerRadarOverlay';
 import { ExportModal } from './components/ExportModal';
 import { ExtremesBar } from './components/ExtremesBar';
+import { ForecastSearchModal } from './components/ForecastSearchModal';
 import { MapCanvas } from './components/MapCanvas';
 import { MetricToolbar } from './components/MetricToolbar';
 import { PrintSheet } from './components/PrintSheet';
@@ -337,6 +344,15 @@ export function App() {
   const [exportScope, setExportScope] = useState<ExportScope>('national');
   const [exportFormat, setExportFormat] = useState<ExportFormat>('pdf');
   const [exportFilter, setExportFilter] = useState<ExportFilterConfig>(DEFAULT_EXPORT_FILTER);
+  const [forecastSearchOpen, setForecastSearchOpen] = useState(false);
+  const [forecastSearchConfig, setForecastSearchConfig] = useState<ForecastSearchConfig>(
+    DEFAULT_FORECAST_SEARCH_CONFIG,
+  );
+  const [forecastData, setForecastData] = useState<StatesForecastResponse | null>(null);
+  const [forecastLoading, setForecastLoading] = useState(false);
+  const [forecastError, setForecastError] = useState<string | null>(null);
+  const [forecastRefreshTick, setForecastRefreshTick] = useState(0);
+  const prevForecastRefreshRef = useRef(forecastRefreshTick);
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const datasetAbortRef = useRef<AbortController | null>(null);
   const datasetRef = useRef<WeatherDatasetResponse | null>(null);
@@ -366,7 +382,7 @@ export function App() {
   }, [theme]);
 
   useEffect(() => {
-    if (exportOpen) return;
+    if (exportOpen || forecastSearchOpen) return;
     const handleGlobalShortcuts = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey || e.repeat || isEditableTarget(e.target)) return;
       const key = e.key.toLowerCase();
@@ -387,7 +403,46 @@ export function App() {
     };
     window.addEventListener('keydown', handleGlobalShortcuts);
     return () => window.removeEventListener('keydown', handleGlobalShortcuts);
-  }, [exportOpen, setColormap, setReverseColormap]);
+  }, [exportOpen, forecastSearchOpen, setColormap, setReverseColormap]);
+
+  useEffect(() => {
+    const forceRefresh = forecastRefreshTick !== prevForecastRefreshRef.current;
+    prevForecastRefreshRef.current = forecastRefreshTick;
+
+    if (!forecastSearchOpen) return;
+
+    const cached = !forceRefresh
+      ? getCachedApiEntry<StatesForecastResponse>('/api/forecast/states')
+      : null;
+    if (cached) {
+      setForecastData(cached);
+      setForecastLoading(false);
+      setForecastError(null);
+      return;
+    }
+
+    const controller = new AbortController();
+    setForecastLoading(true);
+    setForecastError(null);
+
+    fetchCachedApiJson<StatesForecastResponse>('/api/forecast/states', {
+      signal: controller.signal,
+      ttlMs: LIVE_CLIENT_TTL_MS,
+      forceRefresh,
+    })
+      .then((res) => {
+        if (!controller.signal.aborted) setForecastData(res);
+      })
+      .catch((err) => {
+        if (isAbortError(err) || controller.signal.aborted) return;
+        setForecastError(err instanceof Error ? err.message : 'Unable to load 50-state forecast');
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setForecastLoading(false);
+      });
+
+    return () => controller.abort();
+  }, [forecastSearchOpen, forecastRefreshTick]);
 
   const loadDataset = useCallback(
     async (opts: {
@@ -624,6 +679,7 @@ export function App() {
       if (nextUnit === unit) return;
       setUnit(nextUnit);
       setExportFilter((prev) => convertExportFilterUnit(prev, unit, nextUnit));
+      setForecastSearchConfig((prev) => convertForecastSearchUnit(prev, unit, nextUnit));
     },
     [unit],
   );
@@ -716,6 +772,14 @@ export function App() {
         HISTORICAL_PRESETS.find((p) => p.id === activePresetId),
       );
     }
+  };
+
+  const handleSelectForecastSearchState = (code: string) => {
+    setForecastSearchOpen(false);
+    if (mode !== 'live') {
+      handleModeChange('live');
+    }
+    handleSelectState(code);
   };
 
   const handleResetToLiveNow = useCallback(() => {
@@ -971,6 +1035,8 @@ export function App() {
           setExportScope('national');
           setExportOpen(true);
         }}
+        onOpenForecastSearch={() => setForecastSearchOpen(true)}
+        forecastSearchOpen={forecastSearchOpen}
         isLoading={isLoading}
         sourceLabel={sourceLabel}
         liveTimestamp={activeLiveTimestamp}
@@ -1040,7 +1106,7 @@ export function App() {
             alertPolygons={mode === 'live' ? alertsData?.featuresGeoJson : null}
             showAlertPolygons={mode === 'live' && !isForecastPreview && showAlertPolygons}
             onSelectAlertPolygon={handleSelectAlertTarget}
-            shortcutsEnabled={!exportOpen}
+            shortcutsEnabled={!exportOpen && !forecastSearchOpen}
             detailedStateMode={detailedStateMode}
             stateCitiesWeather={activeCitiesWeather}
             citiesLoading={citiesLoading}
@@ -1264,6 +1330,20 @@ export function App() {
         isDark={theme === 'dark'}
         timeZoneMode={timeZoneMode}
         mapContainerRef={mapContainerRef}
+      />
+
+      <ForecastSearchModal
+        open={forecastSearchOpen}
+        onClose={() => setForecastSearchOpen(false)}
+        config={forecastSearchConfig}
+        onConfigChange={setForecastSearchConfig}
+        forecast={forecastData}
+        isLoading={forecastLoading}
+        error={forecastError}
+        onRefresh={() => setForecastRefreshTick((t) => t + 1)}
+        unit={unit}
+        timeZoneMode={timeZoneMode}
+        onSelectState={handleSelectForecastSearchState}
       />
 
       <PrintSheet
