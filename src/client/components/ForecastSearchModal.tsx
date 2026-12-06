@@ -769,7 +769,7 @@ export function ForecastSearchModal({
                 className="flex cursor-pointer items-center gap-1.5 rounded-xl bg-slate-900 px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-45 dark:bg-sky-500 dark:text-slate-950 dark:hover:bg-sky-400"
               >
                 <Download size={14} />
-                <span>Export / Print</span>
+                <span>Export</span>
               </button>
             )}
           </div>
