@@ -115,7 +115,7 @@ export function formatMatchedChecks(checks: readonly ForecastConditionCheck[]): 
 }
 
 export const DEFAULT_FORECAST_SEARCH_CONFIG: ForecastSearchConfig = {
-  combinator: 'and',
+  combinator: 'or',
   conditions: [
     {
       id: 'fc-1',

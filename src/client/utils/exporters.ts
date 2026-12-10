@@ -127,6 +127,7 @@ interface ExportContext {
 export const DEFAULT_EXPORT_FILTER: ExportFilterConfig = {
   mode: 'states',
   selectedCodes: [],
+  tempSource: 'snapshot',
   tempCombinator: 'or',
   tempConditions: [{ id: 'tc-1', operator: 'gt', value: '' }],
 };
@@ -430,6 +431,66 @@ export function getStatesTempRange(
   return Number.isFinite(min) && Number.isFinite(max) ? { min, max } : null;
 }
 
+export interface SnapshotTempEvaluation {
+  matches: StateWeatherSnapshot[];
+  activeConditionCount: number;
+  hasAnyInput: boolean;
+  filterSummary: string | null;
+  filenameBase: string;
+  emptyReason: string | null;
+}
+
+export function evaluateSnapshotTempConditions(
+  dataset: WeatherDatasetResponse,
+  filter: ExportFilterConfig,
+  unit: TempUnit,
+  timelineIndex: number,
+  useTimeline: boolean,
+): SnapshotTempEvaluation {
+  const allSorted = getSortedStates(dataset.states);
+  const hasAnyInput = filter.tempConditions.some((c) => c.value.trim().length > 0);
+  const activeConditions = getActiveTempConditions(filter.tempConditions);
+  if (activeConditions.length === 0) {
+    return {
+      matches: [],
+      activeConditionCount: 0,
+      hasAnyInput,
+      filterSummary: null,
+      filenameBase: 'us-states-temp-filter',
+      emptyReason: `Enter a temperature value in °${unit} to filter matching states.`,
+    };
+  }
+
+  const combinator = filter.tempCombinator;
+  const matches = allSorted.filter((snap) => {
+    const slice = resolveStateSlice(snap, timelineIndex, useTimeline);
+    return matchesTempConditions(slice.temperatureF, unit, activeConditions, combinator);
+  });
+
+  const { symbol: joinerSymbol, words: joinerWords } = getCombinatorJoiners(combinator);
+  const summaryParts = activeConditions.map(
+    (c) => `${TEMP_OPERATOR_META[c.operator].symbol} ${c.threshold}°${unit}`,
+  );
+  const slugParts = activeConditions.map(
+    (c) => `${TEMP_OPERATOR_META[c.operator].slug}-${formatThresholdSlug(c.threshold)}`,
+  );
+  const reasonParts = activeConditions.map(
+    (c) => `${TEMP_OPERATOR_META[c.operator].label.toLowerCase()} ${c.threshold}°${unit}`,
+  );
+
+  return {
+    matches,
+    activeConditionCount: activeConditions.length,
+    hasAnyInput,
+    filterSummary: `Temp ${summaryParts.join(joinerSymbol)}`,
+    filenameBase: buildConditionFilenameBase('us-states-temp', slugParts, combinator, unit),
+    emptyReason:
+      matches.length === 0
+        ? `No states have a temperature ${reasonParts.join(joinerWords)} for this snapshot.`
+        : null,
+  };
+}
+
 export function resolveExportSelection(
   dataset: WeatherDatasetResponse,
   scope: ExportScope,
@@ -530,44 +591,19 @@ export function resolveExportSelection(
     };
   }
 
-  const activeConditions = getActiveTempConditions(filter.tempConditions);
-  if (activeConditions.length === 0) {
-    return {
-      states: [],
-      isFiltered: true,
-      filterSummary: null,
-      filenameBase: 'us-states-temp-filter',
-      emptyReason: `Enter a temperature value in °${unit} to filter matching states.`,
-    };
-  }
-
-  const combinator = filter.tempCombinator;
-  const states = allSorted.filter((snap) => {
-    const slice = resolveStateSlice(snap, timelineIndex, useTimeline);
-    return matchesTempConditions(slice.temperatureF, unit, activeConditions, combinator);
-  });
-
-  const { symbol: joinerSymbol, words: joinerWords } = getCombinatorJoiners(combinator);
-  const summaryParts = activeConditions.map(
-    (c) => `${TEMP_OPERATOR_META[c.operator].symbol} ${c.threshold}°${unit}`,
+  const snapshotEval = evaluateSnapshotTempConditions(
+    dataset,
+    filter,
+    unit,
+    timelineIndex,
+    useTimeline,
   );
-  const slugParts = activeConditions.map(
-    (c) => `${TEMP_OPERATOR_META[c.operator].slug}-${formatThresholdSlug(c.threshold)}`,
-  );
-  const reasonParts = activeConditions.map(
-    (c) => `${TEMP_OPERATOR_META[c.operator].label.toLowerCase()} ${c.threshold}°${unit}`,
-  );
-  const filenameBase = buildConditionFilenameBase('us-states-temp', slugParts, combinator, unit);
-
   return {
-    states,
+    states: snapshotEval.matches,
     isFiltered: true,
-    filterSummary: `Temp ${summaryParts.join(joinerSymbol)}`,
-    filenameBase,
-    emptyReason:
-      states.length === 0
-        ? `No states have a temperature ${reasonParts.join(joinerWords)} for this snapshot.`
-        : null,
+    filterSummary: snapshotEval.filterSummary,
+    filenameBase: snapshotEval.filenameBase,
+    emptyReason: snapshotEval.emptyReason,
   };
 }
 

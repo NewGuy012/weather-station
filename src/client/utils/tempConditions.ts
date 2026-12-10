@@ -19,6 +19,61 @@ export interface ParsedTempCondition {
   threshold: number;
 }
 
+export interface SnapshotSearchExample {
+  id: string;
+  title: string;
+  subtitle: string;
+  combinator: TempConditionCombinator;
+  conditions: Array<{ operator: TempConditionOperator; value: string }>;
+}
+
+export function getSnapshotSearchExamples(unit: TempUnit): SnapshotSearchExample[] {
+  const hot = unit === 'C' ? '29' : '85';
+  const freeze = unit === 'C' ? '0' : '32';
+  const warm = unit === 'C' ? '27' : '80';
+  const chilly = unit === 'C' ? '2' : '35';
+  const mildLow = unit === 'C' ? '16' : '60';
+  const mildHigh = unit === 'C' ? '24' : '75';
+  const u = `°${unit}`;
+
+  return [
+    {
+      id: 'snap-hot',
+      title: `Hot (> ${hot}${u})`,
+      subtitle: `Temp > ${hot}${u}`,
+      combinator: 'or',
+      conditions: [{ operator: 'gt', value: hot }],
+    },
+    {
+      id: 'snap-freeze',
+      title: `Freezing (≤ ${freeze}${u})`,
+      subtitle: `Temp ≤ ${freeze}${u}`,
+      combinator: 'or',
+      conditions: [{ operator: 'lte', value: freeze }],
+    },
+    {
+      id: 'snap-extremes',
+      title: 'Warm or chilly',
+      subtitle: `Temp > ${warm}${u} OR Temp < ${chilly}${u}`,
+      combinator: 'or',
+      conditions: [
+        { operator: 'gt', value: warm },
+        { operator: 'lt', value: chilly },
+      ],
+    },
+    {
+      id: 'snap-mild',
+      title: `Mild (${mildLow}${u} – ${mildHigh}${u})`,
+      subtitle: `Temp ≥ ${mildLow}${u} AND Temp ≤ ${mildHigh}${u}`,
+      combinator: 'and',
+      conditions: [
+        { operator: 'gte', value: mildLow },
+        { operator: 'lte', value: mildHigh },
+      ],
+    },
+  ];
+}
+
 export const TEMP_OPERATORS: readonly TempConditionOperator[] = ['gt', 'gte', 'eq', 'lte', 'lt'];
 export const TEMP_COMBINATORS: readonly TempConditionCombinator[] = ['or', 'and'];
 
