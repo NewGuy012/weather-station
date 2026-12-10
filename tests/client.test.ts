@@ -120,7 +120,7 @@ const BASE_TOPBAR_PROPS: ComponentProps<typeof TopBar> = {
   onSelectState: () => {},
   onRefresh: () => {},
   onOpenExport: () => {},
-  onOpenForecastSearch: () => {},
+  onOpenTempConditions: () => {},
   isLoading: false,
   sourceLabel: 'Live Open-Meteo • Fresh',
 };
@@ -722,9 +722,9 @@ describe('Client UI Smoke Tests', () => {
     expect(topBarHtml).not.toContain('Reset View');
     expect(topBarHtml).toContain('aria-label="Copy shareable link"');
     expect(topBarHtml.indexOf('aria-label="Print or export briefing"')).toBeLessThan(
-      topBarHtml.indexOf('aria-label="Forecast Mode (Swimming Creatures)"'),
+      topBarHtml.indexOf('aria-label="Temperature Conditions"'),
     );
-    expect(topBarHtml.indexOf('aria-label="Forecast Mode (Swimming Creatures)"')).toBeLessThan(
+    expect(topBarHtml.indexOf('aria-label="Temperature Conditions"')).toBeLessThan(
       topBarHtml.indexOf('aria-label="Settings"'),
     );
     expect(topBarHtml.indexOf('aria-label="Settings"')).toBeLessThan(

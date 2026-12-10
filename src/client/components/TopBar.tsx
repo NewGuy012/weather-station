@@ -1,7 +1,6 @@
 import {
   ArrowLeftRight,
   Calendar,
-  CalendarSearch,
   Check,
   Clock,
   Compass,
@@ -15,6 +14,7 @@ import {
   Search,
   Settings,
   Sun,
+  Thermometer,
 } from './Icons';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -64,8 +64,8 @@ interface TopBarProps {
   onSelectState: (code: string) => void;
   onRefresh: () => void;
   onOpenExport: () => void;
-  onOpenForecastSearch: () => void;
-  forecastSearchOpen?: boolean;
+  onOpenTempConditions: () => void;
+  tempConditionsOpen?: boolean;
   onOpenAbout?: () => void;
   aboutOpen?: boolean;
   isLoading: boolean;
@@ -142,8 +142,8 @@ export function TopBar({
   onSelectState,
   onRefresh,
   onOpenExport,
-  onOpenForecastSearch,
-  forecastSearchOpen = false,
+  onOpenTempConditions,
+  tempConditionsOpen = false,
   onOpenAbout,
   aboutOpen = false,
   isLoading,
@@ -224,7 +224,7 @@ export function TopBar({
   useDismiss(openMenu !== null, () => setOpenMenu(null), [dateMenuRef, searchRef, settingsRef]);
 
   useEffect(() => {
-    if (aboutOpen || forecastSearchOpen) return;
+    if (aboutOpen || tempConditionsOpen) return;
     const onKey = (e: KeyboardEvent) => {
       const openSearch =
         ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') ||
@@ -236,7 +236,7 @@ export function TopBar({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [aboutOpen, forecastSearchOpen]);
+  }, [aboutOpen, tempConditionsOpen]);
 
   const searchResults = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -581,19 +581,19 @@ export function TopBar({
               type="button"
               onClick={() => {
                 setOpenMenu(null);
-                onOpenForecastSearch();
+                onOpenTempConditions();
               }}
-              aria-label="Forecast Mode (Swimming Creatures)"
-              aria-expanded={forecastSearchOpen}
+              aria-label="Temperature Conditions"
+              aria-expanded={tempConditionsOpen}
               aria-haspopup="dialog"
-              title="Forecast Mode (Swimming Creatures)"
+              title="Temperature Conditions"
               className={`flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-xl border transition ${
-                forecastSearchOpen
+                tempConditionsOpen
                   ? 'border-sky-500 bg-sky-50 text-sky-700 dark:border-sky-400 dark:bg-sky-500/20 dark:text-sky-300'
                   : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700'
               }`}
             >
-              <CalendarSearch size={15} />
+              <Thermometer size={15} />
             </button>
 
             <div ref={settingsRef} className="relative shrink-0">

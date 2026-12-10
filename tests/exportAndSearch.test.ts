@@ -2,11 +2,11 @@ import { describe, expect, test } from 'bun:test';
 import { type ComponentProps, createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { ExportModal } from '../src/client/components/ExportModal';
-import { ForecastSearchModal } from '../src/client/components/ForecastSearchModal';
 import { MapCanvas } from '../src/client/components/MapCanvas';
 import { MapTempConditionsBar } from '../src/client/components/MapTempConditionsBar';
 import { MetricToolbar } from '../src/client/components/MetricToolbar';
 import { PrintSheet } from '../src/client/components/PrintSheet';
+import { TempConditionsModal } from '../src/client/components/TempConditionsModal';
 import {
   DEFAULT_EXPORT_FILTER,
   type ExportFilterConfig,
@@ -15,6 +15,7 @@ import {
   buildStateDetailCsv,
   buildStatesCsv,
   convertExportFilterUnit,
+  evaluateSnapshotTempConditions,
   getStatesTempRange,
   resolveExportContext,
   resolveExportSelection,
@@ -36,6 +37,7 @@ import {
   type TempConditionCombinator,
   type TempConditionOperator,
   createTempCondition,
+  getSnapshotSearchExamples,
 } from '../src/client/utils/tempConditions';
 import seedHistorical from '../src/server/data/seedHistorical.json';
 import type {
@@ -170,17 +172,26 @@ const baseExportModalProps = (
   ...overrides,
 });
 
-const baseForecastModalProps = (
-  overrides: Partial<ComponentProps<typeof ForecastSearchModal>> = {},
-): ComponentProps<typeof ForecastSearchModal> => ({
+const baseTempConditionsModalProps = (
+  overrides: Partial<ComponentProps<typeof TempConditionsModal>> = {},
+): ComponentProps<typeof TempConditionsModal> => ({
   open: true,
   onClose: () => {},
-  config: DEFAULT_FORECAST_SEARCH_CONFIG,
-  onConfigChange: () => {},
+  filter: {
+    ...DEFAULT_EXPORT_FILTER,
+    mode: 'temperature',
+    tempSource: 'forecast',
+    tempConditions: [{ ...createTempCondition('gt', ''), dayOffset: 3, tempMetric: 'max' }],
+  },
+  onFilterChange: () => {},
+  dataset,
+  datasetLoading: false,
+  timelineIndex: 30,
+  useTimeline: true,
   forecast: SAMPLE_FORECAST,
-  isLoading: false,
-  error: null,
-  onRefresh: () => {},
+  forecastLoading: false,
+  forecastError: null,
+  onRefreshForecast: () => {},
   unit: 'F',
   timeZoneMode: 'utc',
   referenceNow: LOCAL_DEC_5,
@@ -544,36 +555,89 @@ describe('Forecast Search & Filtered Map View', () => {
 
     expect(getForecastSearchExamples('F')[0]?.conditions[0]?.value).toBe('85');
     expect(getForecastSearchExamples('C')[0]?.conditions[0]?.value).toBe('29');
+    expect(getSnapshotSearchExamples('F')[0]?.conditions[0]?.value).toBe('85');
+    expect(getSnapshotSearchExamples('C')[0]?.conditions[0]?.value).toBe('29');
+
+    const snapEval = evaluateSnapshotTempConditions(
+      dataset,
+      { ...DEFAULT_EXPORT_FILTER, mode: 'temperature', tempCombinator: 'and', tempConditions: [createTempCondition('gt', '50')] },
+      'F',
+      30,
+      true,
+    );
+    expect(snapEval.activeConditionCount).toBe(1);
+    expect(snapEval.filterSummary).toBe('Temp > 50°F');
   });
 
-  test('renders ForecastSearchModal states, forecast exports, and PrintSheet forecast layouts', () => {
-    expect(renderToStaticMarkup(createElement(ForecastSearchModal, baseForecastModalProps({ open: false })))).toBe('');
+  test('renders unified TempConditionsModal states (Snapshot & Forecast), forecast exports, and PrintSheet layouts', () => {
+    expect(renderToStaticMarkup(createElement(TempConditionsModal, baseTempConditionsModalProps({ open: false })))).toBe('');
 
     const loadingHtml = renderToStaticMarkup(
-      createElement(ForecastSearchModal, baseForecastModalProps({ forecast: null, isLoading: true })),
+      createElement(TempConditionsModal, baseTempConditionsModalProps({ forecast: null, forecastLoading: true })),
     );
     expect(loadingHtml).toContain('role="dialog"');
-    expect(loadingHtml).toContain('Forecast Mode (Swimming Creatures)');
+    expect(loadingHtml).toContain('Temperature Conditions');
+    expect(loadingHtml).not.toContain('Swimming Creatures');
+    expect(loadingHtml).toContain('aria-label="Temperature condition data source"');
     expect(loadingHtml).toContain('Loading 50-state future forecast...');
-    expect(loadingHtml).not.toContain('Refresh 50-state forecast');
 
     const errorHtml = renderToStaticMarkup(
-      createElement(ForecastSearchModal, baseForecastModalProps({ forecast: null, error: 'Upstream timeout' })),
+      createElement(TempConditionsModal, baseTempConditionsModalProps({ forecast: null, forecastError: 'Upstream timeout' })),
     );
     expect(errorHtml).toContain('Upstream timeout');
     expect(errorHtml).toContain('Retry Forecast Load');
 
-    const emptyHtml = renderToStaticMarkup(createElement(ForecastSearchModal, baseForecastModalProps()));
-    expect(emptyHtml).toContain('Hot in 3 days (&gt; 85°F)');
-    expect(emptyHtml).toContain('36°F – 91°F');
-    expect(emptyHtml).toContain('aria-label="Quick forecast day selector"');
-    expect(emptyHtml).not.toContain('Refresh 50-state forecast');
+    const emptyForecastHtml = renderToStaticMarkup(createElement(TempConditionsModal, baseTempConditionsModalProps()));
+    expect(emptyForecastHtml).toContain('Hot in 3 days (&gt; 85°F)');
+    expect(emptyForecastHtml).toContain('36°F – 91°F');
+    expect(emptyForecastHtml).toContain('aria-label="Quick forecast day selector"');
+
+    const emptySnapshotHtml = renderToStaticMarkup(
+      createElement(
+        TempConditionsModal,
+        baseTempConditionsModalProps({
+          filter: { ...DEFAULT_EXPORT_FILTER, mode: 'temperature', tempSource: 'snapshot' },
+          onViewOnMap: () => {},
+        }),
+      ),
+    );
+    expect(emptySnapshotHtml).toContain('Hot (&gt; 85°F)');
+    expect(emptySnapshotHtml).toContain('Snapshot temperature range:');
+    expect(emptySnapshotHtml).not.toContain('aria-label="Quick forecast day selector"');
+
+    const pivotF = convertTemp(resolveStateSlice(dataset.states.CA!, 30, true).temperatureF, 'F');
+    const matchedSnapshotHtml = renderToStaticMarkup(
+      createElement(
+        TempConditionsModal,
+        baseTempConditionsModalProps({
+          filter: {
+            mode: 'temperature',
+            tempSource: 'snapshot',
+            selectedCodes: [],
+            tempCombinator: 'or',
+            tempConditions: [createTempCondition('eq', String(pivotF))],
+          },
+          mapFilterActive: true,
+          onClearMapFilter: () => {},
+          onViewOnMap: () => {},
+        }),
+      ),
+    );
+    expect(matchedSnapshotHtml).toContain('California');
+    expect(matchedSnapshotHtml).toContain('Clear Map Filter');
+    expect(matchedSnapshotHtml).not.toMatch(/disabled=""[^>]*>.*<span>Map View<\/span>/);
 
     const zeroHtml = renderToStaticMarkup(
       createElement(
-        ForecastSearchModal,
-        baseForecastModalProps({
-          config: { combinator: 'and', conditions: [createForecastCondition({ dayOffset: 3, tempMetric: 'max', operator: 'gt', value: '120' })] },
+        TempConditionsModal,
+        baseTempConditionsModalProps({
+          filter: {
+            mode: 'temperature',
+            tempSource: 'forecast',
+            selectedCodes: [],
+            tempCombinator: 'and',
+            tempConditions: [{ ...createTempCondition('gt', '120'), dayOffset: 3, tempMetric: 'max' }],
+          },
           onViewOnMap: () => {},
         }),
       ),
@@ -584,9 +648,15 @@ describe('Forecast Search & Filtered Map View', () => {
 
     const singleHtml = renderToStaticMarkup(
       createElement(
-        ForecastSearchModal,
-        baseForecastModalProps({
-          config: { combinator: 'and', conditions: [createForecastCondition({ dayOffset: 3, tempMetric: 'max', operator: 'gt', value: '85' })] },
+        TempConditionsModal,
+        baseTempConditionsModalProps({
+          filter: {
+            mode: 'temperature',
+            tempSource: 'forecast',
+            selectedCodes: [],
+            tempCombinator: 'and',
+            tempConditions: [{ ...createTempCondition('gt', '85'), dayOffset: 3, tempMetric: 'max' }],
+          },
           onViewOnMap: () => {},
         }),
       ),
@@ -602,15 +672,9 @@ describe('Forecast Search & Filtered Map View', () => {
 
     const crossHtml = renderToStaticMarkup(
       createElement(
-        ForecastSearchModal,
-        baseForecastModalProps({
-          config: {
-            combinator: 'and',
-            conditions: [
-              createForecastCondition({ dayOffset: 1, tempMetric: 'max', operator: 'lt', value: '60' }),
-              createForecastCondition({ dayOffset: 3, tempMetric: 'max', operator: 'gt', value: '70' }),
-            ],
-          },
+        TempConditionsModal,
+        baseTempConditionsModalProps({
+          filter: CROSS_DAY_FILTER,
         }),
       ),
     );
@@ -684,14 +748,14 @@ describe('Forecast Search & Filtered Map View', () => {
           scope: 'custom',
           filter: CROSS_DAY_FILTER,
           forecast: SAMPLE_FORECAST,
-          onEditForecastSearch: () => {},
+          onOpenTempConditions: () => {},
         }),
       ),
     );
     expect(exportHtml).toContain('aria-label="Temperature condition data source"');
     expect(exportHtml).toContain('aria-label="Temperature condition 1 forecast day"');
     expect(exportHtml).toContain('aria-label="Temperature condition 1 metric"');
-    expect(exportHtml).toContain('Edit in Forecast Mode (Swimming Creatures)');
+    expect(exportHtml).toContain('Open in Temperature Conditions');
     expect(exportHtml).toContain('Texas (TX)');
     expect(exportHtml).toContain('88°F');
 
@@ -699,7 +763,8 @@ describe('Forecast Search & Filtered Map View', () => {
       createElement(PrintSheet, basePrintProps({ scope: 'custom', filter: CROSS_DAY_FILTER, forecast: SAMPLE_FORECAST })),
     );
     expect(printHtml).toContain('United States Custom Forecast Report');
-    expect(printHtml).toContain('Swimming Creatures Forecast');
+    expect(printHtml).toContain('50-State Forecast');
+    expect(printHtml).not.toContain('Swimming Creatures');
     expect(printHtml).toContain('1 of 4 state included');
     expect(printHtml).toContain('Texas (TX)');
     expect(printHtml).toContain('88°F / 62°');
@@ -776,37 +841,33 @@ describe('Forecast Search & Filtered Map View', () => {
 
     const baseBarProps: ComponentProps<typeof MapTempConditionsBar> = {
       open: true,
-      editorOpen: false,
-      onToggleEditor: () => {},
-      onCloseEditor: () => {},
+      modalOpen: false,
+      onOpenModal: () => {},
       filter: CROSS_DAY_FILTER,
       onUpdateFilter: () => {},
       onClear: () => {},
-      onEditForecastSearch: () => {},
       matchedCount: mapViewDay3.matchedCount,
-      totalCount: mapViewDay3.totalCount,
       filterSummary: mapViewDay3.filterSummary,
       emptyReason: mapViewDay3.emptyReason,
-      unit: 'F',
-      tempRange: { min: 25, max: 90 },
       forecast: SAMPLE_FORECAST,
       forecastDetails: mapViewDay3.forecastDetails,
-      timeZoneMode: 'utc',
-      referenceNow: LOCAL_DEC_5,
     };
 
     const collapsedBarHtml = renderToStaticMarkup(createElement(MapTempConditionsBar, baseBarProps));
     expect(collapsedBarHtml).toContain('Temperature Conditions');
+    expect(collapsedBarHtml).toContain('data-temp-filter-trigger="true"');
     expect(collapsedBarHtml).toContain('aria-label="Clear temperature conditions filter"');
     expect(collapsedBarHtml).toContain('aria-label="Map forecast preview day"');
     expect(collapsedBarHtml).not.toContain('role="dialog"');
 
-    const expandedBarHtml = renderToStaticMarkup(
-      createElement(MapTempConditionsBar, { ...baseBarProps, editorOpen: true }),
+    const emptyBarHtml = renderToStaticMarkup(
+      createElement(MapTempConditionsBar, {
+        ...baseBarProps,
+        matchedCount: 0,
+        emptyReason: 'No states match.',
+      }),
     );
-    expect(expandedBarHtml).toContain('role="dialog"');
-    expect(expandedBarHtml).toContain('aria-label="Temperature condition data source"');
-    expect(expandedBarHtml).toContain('Edit in Forecast Mode (Swimming Creatures)');
+    expect(emptyBarHtml).toContain('No states match.');
 
     const toolbarHtml = renderToStaticMarkup(
       createElement(MetricToolbar, {

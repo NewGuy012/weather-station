@@ -38,7 +38,7 @@ const DATA_SOURCES: readonly DataSourceEntry[] = [
     licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
     licenseTone: 'sky',
     summary:
-      'Live weather, 72h forecasts, Forecast Mode, ERA5 historical archives (1940–present), and US AQI/UV. Non-commercial free API; incorporates Copernicus C3S ERA5 & CAMS data.',
+      'Live weather, 72h forecasts, Temperature Conditions, ERA5 historical archives (1940–present), and US AQI/UV. Non-commercial free API; incorporates Copernicus C3S ERA5 & CAMS data.',
     Icon: CloudRain,
     iconClass: 'text-sky-600 dark:text-sky-400',
   },

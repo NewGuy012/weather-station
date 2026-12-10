@@ -80,6 +80,7 @@ interface ExportModalProps {
   onFilterChange: (next: ExportFilterConfig) => void;
   dataset: WeatherDatasetResponse | null;
   forecast?: StatesForecastResponse | null;
+  forecastLoading?: boolean;
   detail: StateDetailResponse | null;
   alerts?: WeatherAlert[];
   unit: TempUnit;
@@ -89,7 +90,7 @@ interface ExportModalProps {
   timeZoneMode?: TimeZoneMode;
   referenceNow?: Date;
   mapContainerRef: React.RefObject<HTMLDivElement | null>;
-  onEditForecastSearch?: () => void;
+  onOpenTempConditions?: () => void;
 }
 
 function StateFilterPanel({
@@ -498,6 +499,7 @@ export function ExportModal({
   onFilterChange,
   dataset,
   forecast = null,
+  forecastLoading = false,
   detail,
   alerts = [],
   unit,
@@ -507,7 +509,7 @@ export function ExportModal({
   timeZoneMode = 'local',
   referenceNow,
   mapContainerRef,
-  onEditForecastSearch,
+  onOpenTempConditions,
 }: ExportModalProps) {
   const [pngBusy, setPngBusy] = useState(false);
   const [pngError, setPngError] = useState<string | null>(null);
@@ -838,11 +840,12 @@ export function ExportModal({
                   unit={unit}
                   tempRange={tempRange}
                   forecast={forecast}
+                  forecastLoading={forecastLoading}
                   forecastDetails={isForecastSearch ? forecastDetails : null}
                   timeZoneMode={timeZoneMode}
                   referenceNow={resolvedNow}
                   onUpdateFilter={updateFilter}
-                  onEditForecastSearch={onEditForecastSearch}
+                  onOpenTempConditions={onOpenTempConditions}
                 />
               )}
             </div>

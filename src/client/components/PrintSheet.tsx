@@ -107,7 +107,7 @@ export const PrintSheet = memo(function PrintSheet({
         <div className="shrink-0 text-right text-[10.5px] leading-snug whitespace-nowrap text-slate-600 tabular-nums">
           {forecastDetails?.previewSlot ? (
             <>
-              <div className="font-semibold text-slate-800">Swimming Creatures Forecast</div>
+              <div className="font-semibold text-slate-800">50-State Forecast</div>
               <div>Target: {forecastDetails.previewSlot.label}</div>
               <div>
                 Updated: {formatTimestampLabel(forecastDetails.forecast.fetchedAt, timeZoneMode)}

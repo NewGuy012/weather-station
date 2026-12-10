@@ -36,20 +36,15 @@ import {
   type ExportFilterConfig,
   type ExportFormat,
   type ExportScope,
+  type TempFilterSource,
   convertExportFilterUnit,
-  getStatesTempRange,
+  evaluateSnapshotTempConditions,
   resolveActiveTimestamp,
   resolveFilteredMapView,
-  toForecastSearchConfig,
+  resolveForecastExportDetails,
 } from './utils/exporters';
 import { createTempCondition, parseTempThreshold } from './utils/tempConditions';
-import {
-  DEFAULT_FORECAST_SEARCH_CONFIG,
-  type ForecastDayOffset,
-  type ForecastSearchConfig,
-  convertForecastSearchUnit,
-  evaluateForecastSearch,
-} from './utils/forecastSearch';
+import type { ForecastDayOffset } from './utils/forecastSearch';
 import { isEditableTarget } from './utils/mapViewport';
 import { COLORMAP_BY_ID, getNextColormapId } from './utils/scales';
 import { findNearestTimelineIndex } from './utils/time';
@@ -60,12 +55,12 @@ import { CircularProgress } from './components/CircularProgress';
 import { DopplerRadarOverlay } from './components/DopplerRadarOverlay';
 import { ExportModal } from './components/ExportModal';
 import { ExtremesBar } from './components/ExtremesBar';
-import { ForecastSearchModal } from './components/ForecastSearchModal';
 import { MapCanvas } from './components/MapCanvas';
 import { MapTempConditionsBar } from './components/MapTempConditionsBar';
 import { MetricToolbar } from './components/MetricToolbar';
 import { PrintSheet } from './components/PrintSheet';
 import { StateDrawer } from './components/StateDrawer';
+import { TempConditionsModal } from './components/TempConditionsModal';
 import { TopBar } from './components/TopBar';
 import { WeatherEffectsOverlay } from './components/WeatherEffectsOverlay';
 import { WindOverlay } from './components/WindOverlay';
@@ -202,12 +197,8 @@ export function App() {
   const [exportFormat, setExportFormat] = useState<ExportFormat>('pdf');
   const [exportFilter, setExportFilter] = useState<ExportFilterConfig>(DEFAULT_EXPORT_FILTER);
   const [tempMapFilterEnabled, setTempMapFilterEnabled] = useState(false);
-  const [tempMapEditorOpen, setTempMapEditorOpen] = useState(false);
-  const [forecastSearchOpen, setForecastSearchOpen] = useState(false);
+  const [tempConditionsOpen, setTempConditionsOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
-  const [forecastSearchConfig, setForecastSearchConfig] = useState<ForecastSearchConfig>(
-    DEFAULT_FORECAST_SEARCH_CONFIG,
-  );
   const [forecastRefreshTick, setForecastRefreshTick] = useState(0);
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const datasetAbortRef = useRef<AbortController | null>(null);
@@ -238,7 +229,7 @@ export function App() {
   }, [theme]);
 
   useEffect(() => {
-    if (exportOpen || forecastSearchOpen || aboutOpen) return;
+    if (exportOpen || tempConditionsOpen || aboutOpen) return;
     const handleGlobalShortcuts = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey || e.repeat || isEditableTarget(e.target)) return;
       const key = e.key.toLowerCase();
@@ -259,9 +250,14 @@ export function App() {
     };
     window.addEventListener('keydown', handleGlobalShortcuts);
     return () => window.removeEventListener('keydown', handleGlobalShortcuts);
-  }, [exportOpen, forecastSearchOpen, aboutOpen, setColormap, setReverseColormap]);
+  }, [exportOpen, tempConditionsOpen, aboutOpen, setColormap, setReverseColormap]);
 
-  const forecastUrl = forecastSearchOpen || tempMapFilterEnabled ? '/api/forecast/states' : null;
+  const forecastUrl =
+    tempConditionsOpen ||
+    tempMapFilterEnabled ||
+    (exportOpen && exportScope === 'custom' && exportFilter.mode === 'temperature')
+      ? '/api/forecast/states'
+      : null;
   const {
     data: forecastData,
     loading: forecastLoading,
@@ -509,7 +505,6 @@ export function App() {
       if (nextUnit === unit) return;
       setUnit(nextUnit);
       setExportFilter((prev) => convertExportFilterUnit(prev, unit, nextUnit));
-      setForecastSearchConfig((prev) => convertForecastSearchUnit(prev, unit, nextUnit));
     },
     [unit],
   );
@@ -607,72 +602,16 @@ export function App() {
     }
   };
 
-  const handleSelectForecastSearchState = (code: string) => {
-    setForecastSearchOpen(false);
-    if (mode !== 'live') {
+  const handleSelectTempConditionsState = (code: string, source: TempFilterSource) => {
+    setTempConditionsOpen(false);
+    if (source === 'forecast' && mode !== 'live') {
       handleModeChange('live');
     }
     handleSelectState(code);
   };
 
-  const buildForecastExportFilter = (previewOffset: ForecastDayOffset): ExportFilterConfig | null => {
-    if (!forecastData) return null;
-    const evaluation = evaluateForecastSearch(
-      forecastData,
-      forecastSearchConfig,
-      unit,
-      new Date(),
-      timeZoneMode,
-    );
-    const matchedCodes = evaluation.matches.map((m) => m.state.code);
-    const mappedTempConditions = forecastSearchConfig.conditions
-      .filter((c) => c.value.trim().length > 0)
-      .map((c) => ({
-        ...createTempCondition(c.operator, c.value),
-        dayOffset: c.dayOffset,
-        tempMetric: c.tempMetric,
-      }));
-
-    return {
-      mode: 'temperature',
-      tempSource: 'forecast',
-      selectedCodes: matchedCodes,
-      tempCombinator: forecastSearchConfig.combinator,
-      tempConditions:
-        mappedTempConditions.length > 0
-          ? mappedTempConditions
-          : [{ ...createTempCondition('gt', ''), dayOffset: previewOffset, tempMetric: 'max' }],
-      forecastPreviewOffset: previewOffset,
-    };
-  };
-
-  const handleExportFromForecastSearch = (previewOffset: ForecastDayOffset) => {
-    const nextFilter = buildForecastExportFilter(previewOffset);
-    if (!nextFilter) return;
-    setTempMapEditorOpen(false);
-    setExportFilter(nextFilter);
-    setExportScope('custom');
-    setForecastSearchOpen(false);
-    setExportOpen(true);
-  };
-
-  const handleViewForecastSearchOnMap = (previewOffset: ForecastDayOffset) => {
-    const nextFilter = buildForecastExportFilter(previewOffset);
-    if (!nextFilter) return;
-    setExportFilter(nextFilter);
-    setMetric('temperature');
-    setTempMapFilterEnabled(true);
-    setTempMapEditorOpen(false);
-    setForecastSearchOpen(false);
-    handleSelectState(null);
-    if (mode !== 'live') {
-      handleModeChange('live');
-    }
-  };
-
   const handleClearTempMapFilter = useCallback(() => {
     setTempMapFilterEnabled(false);
-    setTempMapEditorOpen(false);
     setExportFilter((prev) => ({
       ...prev,
       mode: 'temperature',
@@ -682,27 +621,38 @@ export function App() {
     }));
   }, []);
 
-  const handleEditForecastSearch = useCallback(() => {
-    if (exportFilter.tempSource === 'forecast') {
-      setForecastSearchConfig(toForecastSearchConfig(exportFilter));
+  const handleCloseTempConditions = () => {
+    setTempConditionsOpen(false);
+    const hasThreshold = exportFilter.tempConditions.some(
+      (c) => parseTempThreshold(c.value) !== null,
+    );
+    if (tempMapFilterEnabled && !hasThreshold) {
+      handleClearTempMapFilter();
+    } else if (tempMapFilterEnabled && exportFilter.tempSource === 'forecast' && mode !== 'live') {
+      handleModeChange('live');
     }
-    setTempMapEditorOpen(false);
+  };
+
+  const handleOpenTempConditionsFromExport = useCallback(() => {
     setExportOpen(false);
-    setForecastSearchOpen(true);
-  }, [exportFilter]);
+    setTempConditionsOpen(true);
+  }, []);
 
   const handleToggleTempMapFilter = useCallback(() => {
     if (tempMapFilterEnabled) {
       handleClearTempMapFilter();
       return;
     }
-    setMetric('temperature');
-    setTempMapFilterEnabled(true);
-    setExportFilter((prev) => ({ ...prev, mode: 'temperature' }));
     const hasThreshold = exportFilter.tempConditions.some(
       (c) => parseTempThreshold(c.value) !== null,
     );
-    setTempMapEditorOpen(!hasThreshold);
+    if (hasThreshold) {
+      setMetric('temperature');
+      setTempMapFilterEnabled(true);
+      setExportFilter((prev) => ({ ...prev, mode: 'temperature' }));
+    } else {
+      setTempConditionsOpen(true);
+    }
   }, [tempMapFilterEnabled, exportFilter.tempConditions, handleClearTempMapFilter]);
 
   const handleResetToLiveNow = useCallback(() => {
@@ -735,6 +685,65 @@ export function App() {
   const activeReferenceTimestamp = dataset
     ? resolveActiveTimestamp(dataset, timelineIndex, useTimeline)
     : undefined;
+
+  const buildTempConditionsFilter = (previewOffset?: ForecastDayOffset): ExportFilterConfig | null => {
+    if (exportFilter.tempSource === 'forecast') {
+      if (!forecastData) return null;
+      const details = resolveForecastExportDetails(
+        { ...exportFilter, mode: 'temperature' },
+        forecastData,
+        unit,
+        timeZoneMode,
+        new Date(),
+      );
+      if (!details) return null;
+      return {
+        ...exportFilter,
+        mode: 'temperature',
+        tempSource: 'forecast',
+        selectedCodes: details.rows.map((m) => m.state.code),
+        forecastPreviewOffset: previewOffset ?? details.previewSlot?.offset ?? 3,
+      };
+    }
+
+    if (!dataset) return null;
+    const snapshotEval = evaluateSnapshotTempConditions(
+      dataset,
+      exportFilter,
+      unit,
+      timelineIndex,
+      useTimeline,
+    );
+    return {
+      ...exportFilter,
+      mode: 'temperature',
+      tempSource: 'snapshot',
+      selectedCodes: snapshotEval.matches.map((s) => s.code),
+    };
+  };
+
+  const handleExportFromTempConditions = (previewOffset?: ForecastDayOffset) => {
+    const nextFilter = buildTempConditionsFilter(previewOffset);
+    if (!nextFilter) return;
+    setExportFilter(nextFilter);
+    setExportScope('custom');
+    setTempConditionsOpen(false);
+    setExportOpen(true);
+  };
+
+  const handleViewTempConditionsOnMap = (previewOffset?: ForecastDayOffset) => {
+    const nextFilter = buildTempConditionsFilter(previewOffset);
+    if (!nextFilter) return;
+    setExportFilter(nextFilter);
+    setMetric('temperature');
+    setTempMapFilterEnabled(true);
+    setTempConditionsOpen(false);
+    handleSelectState(null);
+    if (nextFilter.tempSource === 'forecast' && mode !== 'live') {
+      handleModeChange('live');
+    }
+  };
+
   const filteredMapView = useMemo(
     () =>
       tempMapFilterEnabled && dataset
@@ -762,10 +771,6 @@ export function App() {
   const isMapForecastView = Boolean(filteredMapView?.forecastDetails);
   const mapDisplayStates = filteredMapView ? filteredMapView.states : (dataset?.states ?? {});
   const mapUseTimeline = isMapForecastView ? false : useTimeline;
-  const mapTempRange = useMemo(
-    () => (dataset ? getStatesTempRange(dataset.states, unit, timelineIndex, useTimeline) : null),
-    [dataset, unit, timelineIndex, useTimeline],
-  );
   const activeAlertsByState =
     mode === 'live' && !isForecastPreview && !isMapForecastView ? alertsData?.byState : undefined;
   const activeDetail = stateDetail?.code === selectedCode ? stateDetail : null;
@@ -994,7 +999,6 @@ export function App() {
         onSelectState={handleSelectState}
         onRefresh={handleRefresh}
         onOpenExport={() => {
-          setTempMapEditorOpen(false);
           if (tempMapFilterEnabled) {
             setExportScope('custom');
             setExportFilter((prev) => ({
@@ -1003,22 +1007,13 @@ export function App() {
               selectedCodes: Object.keys(mapDisplayStates),
             }));
           } else {
-            setExportFilter((prev) =>
-              prev.tempSource === 'forecast' ? { ...prev, tempSource: 'snapshot' } : prev,
-            );
             setExportScope('national');
           }
           setExportOpen(true);
         }}
-        onOpenForecastSearch={() => {
-          setTempMapEditorOpen(false);
-          setForecastSearchOpen(true);
-        }}
-        forecastSearchOpen={forecastSearchOpen}
-        onOpenAbout={() => {
-          setTempMapEditorOpen(false);
-          setAboutOpen(true);
-        }}
+        onOpenTempConditions={() => setTempConditionsOpen(true)}
+        tempConditionsOpen={tempConditionsOpen}
+        onOpenAbout={() => setAboutOpen(true)}
         aboutOpen={aboutOpen}
         isLoading={isLoading}
         sourceLabel={sourceLabel}
@@ -1034,23 +1029,16 @@ export function App() {
       {dataset && filteredMapView && (
         <MapTempConditionsBar
           open={tempMapFilterEnabled}
-          editorOpen={tempMapEditorOpen}
-          onToggleEditor={() => setTempMapEditorOpen((v) => !v)}
-          onCloseEditor={() => setTempMapEditorOpen(false)}
+          modalOpen={tempConditionsOpen}
+          onOpenModal={() => setTempConditionsOpen(true)}
           filter={exportFilter}
           onUpdateFilter={(next) => setExportFilter({ ...next, mode: 'temperature' })}
           onClear={handleClearTempMapFilter}
-          onEditForecastSearch={handleEditForecastSearch}
           matchedCount={filteredMapView.matchedCount}
-          totalCount={filteredMapView.totalCount}
           filterSummary={filteredMapView.filterSummary}
           emptyReason={filteredMapView.emptyReason}
-          unit={unit}
-          tempRange={mapTempRange}
           forecast={forecastData}
-          forecastLoading={forecastLoading}
           forecastDetails={filteredMapView.forecastDetails}
-          timeZoneMode={timeZoneMode}
         />
       )}
 
@@ -1115,7 +1103,7 @@ export function App() {
               mode === 'live' && !isForecastPreview && !isMapForecastView && showAlertPolygons
             }
             onSelectAlertPolygon={handleSelectAlertTarget}
-            shortcutsEnabled={!exportOpen && !forecastSearchOpen && !aboutOpen}
+            shortcutsEnabled={!exportOpen && !tempConditionsOpen && !aboutOpen}
             detailedStateMode={detailedStateMode}
             stateCitiesWeather={activeCitiesWeather}
             citiesLoading={citiesLoading}
@@ -1273,8 +1261,8 @@ export function App() {
         tempFilterActive={tempMapFilterEnabled}
         onToggleTempFilter={handleToggleTempMapFilter}
         tempFilterCount={filteredMapView?.matchedCount ?? Object.keys(mapDisplayStates).length}
-        tempFilterOpen={tempMapEditorOpen}
-        onToggleTempFilterEditor={() => setTempMapEditorOpen((v) => !v)}
+        tempFilterOpen={tempConditionsOpen}
+        onToggleTempFilterEditor={() => setTempConditionsOpen((v) => !v)}
       />
 
       {dataset && (
@@ -1337,6 +1325,7 @@ export function App() {
         onFilterChange={setExportFilter}
         dataset={dataset}
         forecast={forecastData}
+        forecastLoading={forecastLoading}
         detail={activeDetail}
         alerts={selectedAlerts}
         unit={unit}
@@ -1345,23 +1334,32 @@ export function App() {
         isDark={theme === 'dark'}
         timeZoneMode={timeZoneMode}
         mapContainerRef={mapContainerRef}
-        onEditForecastSearch={handleEditForecastSearch}
+        onOpenTempConditions={handleOpenTempConditionsFromExport}
       />
 
-      <ForecastSearchModal
-        open={forecastSearchOpen}
-        onClose={() => setForecastSearchOpen(false)}
-        config={forecastSearchConfig}
-        onConfigChange={setForecastSearchConfig}
+      <TempConditionsModal
+        open={tempConditionsOpen}
+        onClose={handleCloseTempConditions}
+        filter={exportFilter}
+        onFilterChange={setExportFilter}
+        dataset={dataset}
+        datasetLoading={isLoading}
+        timelineIndex={timelineIndex}
+        useTimeline={useTimeline}
         forecast={forecastData}
-        isLoading={forecastLoading}
-        error={forecastError}
-        onRefresh={() => setForecastRefreshTick((t) => t + 1)}
+        forecastLoading={forecastLoading}
+        forecastError={forecastError}
+        onRefreshForecast={() => setForecastRefreshTick((t) => t + 1)}
         unit={unit}
         timeZoneMode={timeZoneMode}
-        onSelectState={handleSelectForecastSearchState}
-        onViewOnMap={handleViewForecastSearchOnMap}
-        onExport={handleExportFromForecastSearch}
+        mapFilterActive={tempMapFilterEnabled}
+        onClearMapFilter={() => {
+          setTempConditionsOpen(false);
+          handleClearTempMapFilter();
+        }}
+        onSelectState={handleSelectTempConditionsState}
+        onViewOnMap={handleViewTempConditionsOnMap}
+        onExport={handleExportFromTempConditions}
       />
 
       <AboutModal open={aboutOpen} onClose={() => setAboutOpen(false)} />
