@@ -978,22 +978,6 @@ export function TempConditionsModal({
             >
               Close
             </button>
-            {onViewOnMap && (
-              <button
-                type="button"
-                disabled={!hasMatches}
-                onClick={() => onViewOnMap(previewOffsetArg)}
-                title={
-                  hasMatches
-                    ? `Show ${sortedRows.length} matched ${sortedRows.length === 1 ? 'state' : 'states'} on the US map`
-                    : 'Match at least one state to view on map'
-                }
-                className="flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-45 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
-              >
-                <MapPinned size={14} />
-                <span>Map View</span>
-              </button>
-            )}
             {onExport && (
               <button
                 type="button"
@@ -1004,10 +988,26 @@ export function TempConditionsModal({
                     ? `Send ${sortedRows.length} matched ${sortedRows.length === 1 ? 'state' : 'states'} and conditions to Export & Print`
                     : 'Match at least one state to export or print'
                 }
-                className="flex cursor-pointer items-center gap-1.5 rounded-xl bg-slate-900 px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-45 dark:bg-sky-500 dark:text-slate-950 dark:hover:bg-sky-400"
+                className="flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-45 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
               >
                 <Download size={14} />
                 <span>Export</span>
+              </button>
+            )}
+            {onViewOnMap && (
+              <button
+                type="button"
+                disabled={!hasMatches}
+                onClick={() => onViewOnMap(previewOffsetArg)}
+                title={
+                  hasMatches
+                    ? `Show ${sortedRows.length} matched ${sortedRows.length === 1 ? 'state' : 'states'} on the US map`
+                    : 'Match at least one state to view on map'
+                }
+                className="flex cursor-pointer items-center gap-1.5 rounded-xl bg-slate-900 px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-45 dark:bg-sky-500 dark:text-slate-950 dark:hover:bg-sky-400"
+              >
+                <MapPinned size={14} />
+                <span>View in Map</span>
               </button>
             )}
           </div>

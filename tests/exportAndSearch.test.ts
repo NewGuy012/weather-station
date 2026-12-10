@@ -625,7 +625,7 @@ describe('Forecast Search & Filtered Map View', () => {
     );
     expect(matchedSnapshotHtml).toContain('California');
     expect(matchedSnapshotHtml).toContain('Clear Map Filter');
-    expect(matchedSnapshotHtml).not.toMatch(/disabled=""[^>]*>.*<span>Map View<\/span>/);
+    expect(matchedSnapshotHtml).not.toMatch(/disabled=""[^>]*>.*<span>View in Map<\/span>/);
 
     const zeroHtml = renderToStaticMarkup(
       createElement(
@@ -644,7 +644,7 @@ describe('Forecast Search & Filtered Map View', () => {
     );
     expect(zeroHtml).toContain('No states match');
     expect(zeroHtml).toMatch(/disabled=""[^>]*>.*<span>Export<\/span><\/button>/);
-    expect(zeroHtml).toMatch(/disabled=""[^>]*>.*<span>Map View<\/span>/);
+    expect(zeroHtml).toMatch(/disabled=""[^>]*>.*<span>View in Map<\/span>/);
 
     const singleHtml = renderToStaticMarkup(
       createElement(
@@ -666,9 +666,10 @@ describe('Forecast Search & Filtered Map View', () => {
     expect(singleHtml).toContain('Texas');
     expect(singleHtml).not.toContain('Minnesota');
     expect(singleHtml).toContain('91°F');
-    expect(singleHtml).not.toMatch(/disabled=""[^>]*>.*<span>Map View<\/span>/);
+    expect(singleHtml).not.toMatch(/disabled=""[^>]*>.*<span>View in Map<\/span>/);
     expect(singleHtml).toContain('<span>Export</span></button>');
     expect(singleHtml).not.toMatch(/disabled=""[^>]*>.*<span>Export<\/span><\/button>/);
+    expect(singleHtml.indexOf('<span>Export</span>')).toBeLessThan(singleHtml.indexOf('<span>View in Map</span>'));
 
     const crossHtml = renderToStaticMarkup(
       createElement(

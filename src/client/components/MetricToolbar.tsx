@@ -271,7 +271,7 @@ export function MetricToolbar({
       ? [
           {
             key: 'temp-conditions',
-            label: 'Temperature Conditions',
+            label: 'Temp. Conditions',
             active: tempFilterActive,
             onClick: onToggleTempFilter,
             title: tempFilterActive
