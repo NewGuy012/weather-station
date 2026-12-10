@@ -136,7 +136,7 @@ sequenceDiagram
 | :--- | :--- | :--- |
 | `GET /api/health` | Simple health probe | `no-store` |
 | `GET /api/states?mode=live\|historical` | 50-state snapshot + timeline (`Now → +72h` or archive window). Default historical preset serves bundled `seedHistorical.json` directly. | Live: 15m TTL (+6h stale grace, KV-backed); Archive (`<= today - 5d`): immutable |
-| `GET /api/forecast/states` | 50-state daily forecast summaries (`past_days=1`, `forecast_days=5`) powering Forecast Mode | 15m TTL (+6h stale grace, KV-backed) |
+| `GET /api/forecast/states` | 50-state daily forecast summaries (`past_days=1`, `forecast_days=5`) powering Temperature Conditions (Forecast source) | 15m TTL (+6h stale grace, KV-backed) |
 | `GET /api/state/:code` | Detailed hourly + daily forecast/archive (+ optional NWS alerts) for a state/city | 15m live / immutable archive |
 | `GET /api/state/:code/cities` | Current snapshot + timeline for the top 10 most populated cities in `:code` | 15m live / immutable archive |
 | `GET /api/alerts` | Active US NWS alerts grouped by state + sanitized GeoJSON alert polygons | 5m TTL, no stale grace |
@@ -157,7 +157,7 @@ sequenceDiagram
 ### Central State & Lifecycle (`src/client/App.tsx`)
 
 `App.tsx` acts as the single state coordinator:
-- **View & Filter State:** Active mode (`live` vs `historical`), metric layer (8 metrics including `temperatureAnomaly` vs 1991–2020 normals), precipitation sub-view (`rate` / `total` / `chance`), selected state/city, Top 10 city zoom mode (`detailedStateMode`), timeline scrubber index, and Forecast Mode / Export filter rules.
+- **View & Filter State:** Active mode (`live` vs `historical`), metric layer (8 metrics including `temperatureAnomaly` vs 1991–2020 normals), precipitation sub-view (`rate` / `total` / `chance`), selected state/city, Top 10 city zoom mode (`detailedStateMode`), timeline scrubber index, and shared Temperature Conditions / Export filter rules.
 - **URL Permalinks (`urlState.ts`) & Preferences:** View state (mode, state, metric, overlays, timeline frame) syncs bidirectionally with URL query parameters via `window.history.replaceState`. User preferences (`ws-theme`, `ws-colormap`, `ws-colormap-reverse`, `ws-timezone`) persist in `localStorage`.
 - **Background Auto-Refresh:** In `live` mode, `App.tsx` refreshes visible tabs every 15 minutes, refreshes stale tabs upon browser `online` / `visibilitychange` events, and runs exponential retry backoff (`30s -> 60s -> 120s`) whenever the server returns a `stale-cache` warning.
 
@@ -199,12 +199,12 @@ Key visual design choices:
 
 ### UI Shell & Major Workflows
 
-- **`TopBar.tsx`:** Mode toggle (`Live` / `Historical`), preset & custom date picker (back to `1940-01-01`), state quick-search, **Forecast Mode** trigger, permalink copy, **Export** trigger, **About** modal, and **Settings** (theme, `°F`/`°C`, local/UTC, 7 colormaps + reverse).
-- **`MetricToolbar.tsx` & `AlertsFeedPopover.tsx`:** Floating left rail for metric selection, colormap legend, overlay toggles (Radar, Wind, Weather FX, Alert Polygons, Temperature Map Filter), and active NWS alert feed.
-- **`ExtremesBar.tsx` & `MapTempConditionsBar.tsx`:** Top summary pills highlighting national/filtered extremes (hottest, coldest, wettest, windiest) and inline temperature filter controls.
+- **`TopBar.tsx`:** Mode toggle (`Live` / `Historical`), preset & custom date picker (back to `1940-01-01`), state quick-search, **Temperature Conditions** trigger, permalink copy, **Export** trigger, **About** modal, and **Settings** (theme, `°F`/`°C`, local/UTC, 7 colormaps + reverse).
+- **`MetricToolbar.tsx` & `AlertsFeedPopover.tsx`:** Floating left rail for metric selection, colormap legend, overlay toggles (Radar, Wind, Weather FX, Alert Polygons, Temperature Conditions Map Filter), and active NWS alert feed.
+- **`ExtremesBar.tsx` & `MapTempConditionsBar.tsx`:** Top summary pills highlighting national/filtered extremes (hottest, coldest, wettest, windiest) and the slim active Temperature Conditions map filter pill bar.
 - **`StateDrawer.tsx`:** Draggable slide-over inspector showing current telemetry, `Temp vs Normal` anomaly, precipitation summary, city switcher, Top 10 cities toggle (`D`), SVG `HourlyChart.tsx`, 3-day outlook, NWS alert details, and `DrawerWeatherBackdrop.tsx`.
 - **`BroadcastDock.tsx`:** Bottom timeline scrubber (`Now → +72h` live forecast or historical playback with `1x`/`2x`/`4x` speed) plus Doppler radar loop playback, opacity slider, and Weather FX showcase mode.
-- **`ForecastSearchModal.tsx` (`forecastSearch.ts`):** "Forecast Mode (Swimming Creatures)" queries all 50 states' daily High/Low/Mean temperatures (`Today` through `+3d`) with `AND`/`OR` condition rules (`TempFilterPanel.tsx`), jumping directly into a filtered **Map View** or **Export**.
+- **`TempConditionsModal.tsx` (`tempConditions.ts`, `forecastSearch.ts`):** Unified **Temperature Conditions** modal querying all 50 states across **Snapshot** and **Forecast** (`Today` through `+3d` High/Low/Average) with `OR`/`AND` condition rules (`TempFilterPanel.tsx`), example presets, sortable results table, **Map View**, and **Export**.
 - **`ExportModal.tsx` & `PrintSheet.tsx` (`exporters.ts`):** Exports **All 50 States**, **Select States**, **Temperature Conditions** (Snapshot or Forecast), or **Selected State** as **CSV**, **JSON**, high-res **PNG** (`1950×1330` composite of Layer 1 SVG + all `<canvas>` overlays + Layer 3 SVG), or portrait Letter **PDF** via `@media print` (`src/client/styles/print.css`).
 
 ---
@@ -233,7 +233,7 @@ bun run normals                  # Regenerate src/shared/climateNormals.json fro
 | `tests/api.test.ts` | API routing, HTTP methods, security/CSP headers, HSTS, L1/Edge/KV caching, coalescing, stale fallback & rate-limit cooldowns |
 | `tests/backend.test.ts` | Open-Meteo batch assembly, NWS alert parsing & GeoJSON sanitization, radar capabilities/PNG validation, climate normals, units |
 | `tests/client.test.ts` | SSR smoke renders (`App`, `MapCanvas`, `StateDrawer`, etc.), URL state round-trips, `apiClient` TTL/dedupe, map viewport & geometry math |
-| `tests/exportAndSearch.test.ts` | Forecast Mode search evaluator, temperature condition filtering, CSV/JSON/filtered dataset builders, `ExportModal` & `PrintSheet` |
+| `tests/exportAndSearch.test.ts` | Temperature Conditions (Snapshot & Forecast) evaluator, filtered map/bar, CSV/JSON/filtered dataset builders, `ExportModal` & `PrintSheet` |
 
 ### Quick "Where Do I Edit?" Cheat Sheet
 
@@ -245,4 +245,4 @@ bun run normals                  # Regenerate src/shared/climateNormals.json fro
 | Customize Weather FX animations or classification | `src/shared/weatherPhenomena.ts`, `src/client/utils/weatherCanvasPainters.ts`, `src/client/components/WeatherEffectsOverlay.tsx` |
 | Add historical presets or update archive rules | `src/shared/presets.ts` (and `bun run seed` if changing the default baseline) |
 | Update URL share parameters | `src/client/utils/urlState.ts`, `src/client/App.tsx` |
-| Modify Forecast Mode or Export/Print outputs | `src/client/utils/forecastSearch.ts`, `src/client/utils/exporters.ts`, `src/client/components/PrintSheet.tsx` |
+| Modify Temperature Conditions or Export/Print outputs | `src/client/components/TempConditionsModal.tsx`, `src/client/utils/forecastSearch.ts`, `src/client/utils/exporters.ts`, `src/client/components/PrintSheet.tsx` |

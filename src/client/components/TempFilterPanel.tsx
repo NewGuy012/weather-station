@@ -1,10 +1,11 @@
 import { CalendarSearch, ChevronDown, Plus, Thermometer, X } from './Icons';
 import { useMemo } from 'react';
 import type { StatesForecastResponse, TempUnit, TimeZoneMode } from '../../shared/types';
-import type {
-  ExportFilterConfig,
-  ResolvedForecastExportDetails,
-  TempFilterSource,
+import {
+  type ExportFilterConfig,
+  type ResolvedForecastExportDetails,
+  type TempFilterSource,
+  withTempFilterSource,
 } from '../utils/exporters';
 import {
   TEMP_COMBINATORS,
@@ -91,20 +92,7 @@ export function TempFilterPanel({
   }, [isForecast, forecast, activeForecastSlot, rangeMetric, unit]);
 
   const setTempSource = (nextSource: TempFilterSource) => {
-    onUpdateFilter({
-      ...filter,
-      tempSource: nextSource,
-      ...(nextSource === 'forecast'
-        ? {
-            forecastPreviewOffset: filter.forecastPreviewOffset ?? 3,
-            tempConditions: filter.tempConditions.map((c) => ({
-              ...c,
-              dayOffset: c.dayOffset ?? 3,
-              tempMetric: c.tempMetric ?? 'max',
-            })),
-          }
-        : {}),
-    });
+    onUpdateFilter(withTempFilterSource(filter, nextSource));
   };
 
   const updateCondition = (

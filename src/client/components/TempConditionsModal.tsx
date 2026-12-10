@@ -35,6 +35,7 @@ import {
   getStatesTempRange,
   resolveActiveTimestamp,
   toForecastSearchConfig,
+  withTempFilterSource,
 } from '../utils/exporters';
 import {
   FORECAST_METRIC_META,
@@ -146,39 +147,19 @@ function DataStatusBadge({
   partial?: boolean;
   historical?: boolean;
 }) {
-  if (historical) {
-    return (
-      <span className="rounded-full bg-indigo-100 px-2 py-0.5 text-[10px] font-semibold text-indigo-700 dark:bg-indigo-500/20 dark:text-indigo-300">
-        Historical
-      </span>
-    );
-  }
-  if (stale) {
-    return (
-      <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800 dark:bg-amber-500/20 dark:text-amber-300">
-        Stale Cache
-      </span>
-    );
-  }
-  if (partial) {
-    return (
-      <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800 dark:bg-amber-500/20 dark:text-amber-300">
-        Partial
-      </span>
-    );
-  }
-  if (cached) {
-    return (
-      <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
-        Cached
-      </span>
-    );
-  }
-  return (
-    <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300">
-      Fresh
-    </span>
-  );
+  const [label, cls] = historical
+    ? [
+        'Historical',
+        'bg-indigo-100 text-indigo-700 dark:bg-indigo-500/20 dark:text-indigo-300',
+      ]
+    : stale
+      ? ['Stale Cache', 'bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300']
+      : partial
+        ? ['Partial', 'bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300']
+        : cached
+          ? ['Cached', 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300']
+          : ['Fresh', 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300'];
+  return <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${cls}`}>{label}</span>;
 }
 
 function SortableHeaderButton({
@@ -356,24 +337,15 @@ export function TempConditionsModal({
     [forecastConfig, activePreviewSlot],
   );
 
-  const panelFilter = useMemo<ExportFilterConfig>(
-    () => ({
-      ...filter,
-      mode: 'temperature',
-      tempSource: activeSource,
-      ...(isForecast
-        ? {
-            forecastPreviewOffset: activePreviewSlot?.offset ?? filter.forecastPreviewOffset ?? 3,
-            tempConditions: filter.tempConditions.map((c) => ({
-              ...c,
-              dayOffset: c.dayOffset ?? 3,
-              tempMetric: c.tempMetric ?? 'max',
-            })),
-          }
-        : {}),
-    }),
-    [filter, activeSource, isForecast, activePreviewSlot?.offset],
-  );
+  const panelFilter = useMemo<ExportFilterConfig>(() => {
+    const normalized = withTempFilterSource({ ...filter, mode: 'temperature' }, activeSource);
+    return isForecast
+      ? {
+          ...normalized,
+          forecastPreviewOffset: activePreviewSlot?.offset ?? filter.forecastPreviewOffset ?? 3,
+        }
+      : normalized;
+  }, [filter, activeSource, isForecast, activePreviewSlot?.offset]);
 
   const tableRows = useMemo<WeatherRowData[]>(() => {
     if (isForecast) {
@@ -447,27 +419,41 @@ export function TempConditionsModal({
     return list;
   }, [tableRows, sortBy, sortDir]);
 
-  const forecastExamples = useMemo(() => getForecastSearchExamples(unit), [unit]);
-  const snapshotExamples = useMemo(() => getSnapshotSearchExamples(unit), [unit]);
+  const examples = useMemo(
+    () =>
+      isForecast
+        ? getForecastSearchExamples(unit).map((ex) => ({
+            id: ex.id,
+            title: ex.title,
+            subtitle: ex.subtitle,
+            apply: () =>
+              onFilterChange({
+                ...filter,
+                tempSource: 'forecast',
+                tempCombinator: ex.combinator,
+                tempConditions: ex.conditions.map((c) => createForecastCondition(c)),
+              }),
+          }))
+        : getSnapshotSearchExamples(unit).map((ex) => ({
+            id: ex.id,
+            title: ex.title,
+            subtitle: ex.subtitle,
+            apply: () =>
+              onFilterChange({
+                ...filter,
+                tempSource: 'snapshot',
+                tempCombinator: ex.combinator,
+                tempConditions: ex.conditions.map((c) => createTempCondition(c.operator, c.value)),
+              }),
+          })),
+    [isForecast, unit, filter, onFilterChange],
+  );
 
   if (!open) return null;
 
   const setTempSource = (nextSource: TempFilterSource) => {
     if (nextSource === activeSource) return;
-    onFilterChange({
-      ...filter,
-      tempSource: nextSource,
-      ...(nextSource === 'forecast'
-        ? {
-            forecastPreviewOffset: filter.forecastPreviewOffset ?? 3,
-            tempConditions: filter.tempConditions.map((c) => ({
-              ...c,
-              dayOffset: c.dayOffset ?? 3,
-              tempMetric: c.tempMetric ?? 'max',
-            })),
-          }
-        : {}),
-    });
+    onFilterChange(withTempFilterSource(filter, nextSource));
   };
 
   const applyQuickDay = (dayOffset: ForecastDayOffset) => {
@@ -700,59 +686,24 @@ export function TempConditionsModal({
                     </p>
                   </div>
                   <div className="mx-auto mt-5 grid max-w-3xl grid-cols-1 gap-2.5 sm:grid-cols-2">
-                    {isForecast
-                      ? forecastExamples.map((ex) => (
-                          <button
-                            key={ex.id}
-                            type="button"
-                            onClick={() =>
-                              onFilterChange({
-                                ...filter,
-                                tempSource: 'forecast',
-                                tempCombinator: ex.combinator,
-                                tempConditions: ex.conditions.map((c) => createForecastCondition(c)),
-                              })
-                            }
-                            className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-left transition hover:border-sky-300 hover:bg-sky-50/60 dark:border-slate-800 dark:bg-slate-800/40 dark:hover:border-sky-500/40 dark:hover:bg-sky-500/10"
-                          >
-                            <div className="min-w-0">
-                              <div className="text-xs font-semibold text-slate-800 dark:text-slate-100">
-                                {ex.title}
-                              </div>
-                              <div className="mt-0.5 text-[11px] text-slate-500 tabular-nums dark:text-slate-400">
-                                {ex.subtitle}
-                              </div>
-                            </div>
-                            <ChevronRight size={14} className="shrink-0 text-slate-400" />
-                          </button>
-                        ))
-                      : snapshotExamples.map((ex) => (
-                          <button
-                            key={ex.id}
-                            type="button"
-                            onClick={() =>
-                              onFilterChange({
-                                ...filter,
-                                tempSource: 'snapshot',
-                                tempCombinator: ex.combinator,
-                                tempConditions: ex.conditions.map((c) =>
-                                  createTempCondition(c.operator, c.value),
-                                ),
-                              })
-                            }
-                            className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-left transition hover:border-sky-300 hover:bg-sky-50/60 dark:border-slate-800 dark:bg-slate-800/40 dark:hover:border-sky-500/40 dark:hover:bg-sky-500/10"
-                          >
-                            <div className="min-w-0">
-                              <div className="text-xs font-semibold text-slate-800 dark:text-slate-100">
-                                {ex.title}
-                              </div>
-                              <div className="mt-0.5 text-[11px] text-slate-500 tabular-nums dark:text-slate-400">
-                                {ex.subtitle}
-                              </div>
-                            </div>
-                            <ChevronRight size={14} className="shrink-0 text-slate-400" />
-                          </button>
-                        ))}
+                    {examples.map((ex) => (
+                      <button
+                        key={ex.id}
+                        type="button"
+                        onClick={ex.apply}
+                        className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-left transition hover:border-sky-300 hover:bg-sky-50/60 dark:border-slate-800 dark:bg-slate-800/40 dark:hover:border-sky-500/40 dark:hover:bg-sky-500/10"
+                      >
+                        <div className="min-w-0">
+                          <div className="text-xs font-semibold text-slate-800 dark:text-slate-100">
+                            {ex.title}
+                          </div>
+                          <div className="mt-0.5 text-[11px] text-slate-500 tabular-nums dark:text-slate-400">
+                            {ex.subtitle}
+                          </div>
+                        </div>
+                        <ChevronRight size={14} className="shrink-0 text-slate-400" />
+                      </button>
+                    ))}
                   </div>
                 </div>
               ) : sortedRows.length === 0 ? (

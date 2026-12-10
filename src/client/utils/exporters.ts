@@ -230,6 +230,26 @@ function formatThresholdSlug(threshold: number): string {
     .replace(/[^a-zA-Z0-9_-]/g, '-');
 }
 
+export function withTempFilterSource(
+  filter: ExportFilterConfig,
+  nextSource: TempFilterSource,
+): ExportFilterConfig {
+  return {
+    ...filter,
+    tempSource: nextSource,
+    ...(nextSource === 'forecast'
+      ? {
+          forecastPreviewOffset: filter.forecastPreviewOffset ?? 3,
+          tempConditions: filter.tempConditions.map((c) => ({
+            ...c,
+            dayOffset: c.dayOffset ?? 3,
+            tempMetric: c.tempMetric ?? 'max',
+          })),
+        }
+      : {}),
+  };
+}
+
 export function toForecastSearchConfig(filter: ExportFilterConfig): ForecastSearchConfig {
   return {
     combinator: filter.tempCombinator,
