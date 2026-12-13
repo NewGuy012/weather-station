@@ -28,6 +28,6 @@
     "bun-plugin-tailwind": "0.1.2",
     "tailwindcss": "4.3.5",
     "typescript": "7.0.2",
-    "wrangler": "4.170.0"
+    "wrangler": "4.172.1"
   }
 }

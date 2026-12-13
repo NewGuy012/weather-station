@@ -373,7 +373,7 @@ export function DopplerRadarOverlay({
     ) {
       const nextFrame = currentFrames[(activeFrameIndex + 1) % currentFrames.length];
       if (nextFrame && !frameCacheRef.current.has(`${mode}:${nextFrame.timestamp}`)) {
-        void buildCompositeForFrame(nextFrame);
+        void buildCompositeForFrame(nextFrame).catch(() => {});
       }
     }
   }, [visible, mode, framesKey, activeFrameIndex, isPlaying, retryTick]);

@@ -838,7 +838,9 @@ async function fetchBatchedWeatherAndAq(
 
   return {
     locations,
-    aqLocations: coords.map((_, idx) => normalizedAq[idx] ?? null),
+    aqLocations: aqCountMismatch
+      ? coords.map(() => null)
+      : coords.map((_, idx) => normalizedAq[idx] ?? null),
     aqUnavailable: aqUnavailable || aqCountMismatch,
     startDate,
     endDate,

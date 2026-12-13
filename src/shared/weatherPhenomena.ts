@@ -187,9 +187,8 @@ export function classifyWeatherPhenomenon(
   }
   if (
     wmo.category === 'freezing-rain' ||
-    ((wmo.category === 'rain' || wmo.category === 'drizzle' || precip >= 0.25) &&
-      temp <= 32 &&
-      wmo.category !== 'snow')
+    ((wmo.category === 'rain' || wmo.category === 'drizzle') && temp <= 32) ||
+    (precip >= 0.25 && temp > 30 && temp <= 32 && wmo.category !== 'snow')
   ) {
     return emit('freezing-rain', 0.45 + precip / 6, Math.max(precip, 0.4), precip >= 2);
   }

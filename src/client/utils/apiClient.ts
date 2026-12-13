@@ -126,6 +126,9 @@ export async function fetchCachedApiJson<T>(
   opts: { signal?: AbortSignal; ttlMs?: number | null; forceRefresh?: boolean } = {},
 ): Promise<T> {
   const { signal, ttlMs = null, forceRefresh = false } = opts;
+  if (signal?.aborted) {
+    return Promise.reject(new DOMException('Aborted', 'AbortError'));
+  }
   if (forceRefresh) {
     return fetchAndCacheJson<T>(url, ttlMs, true, signal);
   }

@@ -50,7 +50,7 @@ export function usePointerDrag<T>(
       if (e && (!s || e.pointerId !== s.pointerId)) return;
       sessionRef.current = null;
       setActive(false);
-      endRef.current?.(s, !e);
+      endRef.current?.(s, !e || e.type === 'pointercancel');
     };
     const handleCancel = () => finish(null);
 
