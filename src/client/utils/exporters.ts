@@ -348,7 +348,7 @@ function toForecastMapSnapshot(
   };
 }
 
-export interface ResolvedFilteredMapView {
+interface ResolvedFilteredMapView {
   states: Record<string, StateWeatherSnapshot>;
   matchedCount: number;
   totalCount: number;
@@ -461,10 +461,9 @@ export function getStatesTempRange(
   return Number.isFinite(min) && Number.isFinite(max) ? { min, max } : null;
 }
 
-export interface SnapshotTempEvaluation {
+interface SnapshotTempEvaluation {
   matches: StateWeatherSnapshot[];
   activeConditionCount: number;
-  hasAnyInput: boolean;
   filterSummary: string | null;
   filenameBase: string;
   emptyReason: string | null;
@@ -478,13 +477,11 @@ export function evaluateSnapshotTempConditions(
   useTimeline: boolean,
 ): SnapshotTempEvaluation {
   const allSorted = getSortedStates(dataset.states);
-  const hasAnyInput = filter.tempConditions.some((c) => c.value.trim().length > 0);
   const activeConditions = getActiveTempConditions(filter.tempConditions);
   if (activeConditions.length === 0) {
     return {
       matches: [],
       activeConditionCount: 0,
-      hasAnyInput,
       filterSummary: null,
       filenameBase: 'us-states-temp-filter',
       emptyReason: `Enter a temperature value in °${unit} to filter matching states.`,
@@ -511,7 +508,6 @@ export function evaluateSnapshotTempConditions(
   return {
     matches,
     activeConditionCount: activeConditions.length,
-    hasAnyInput,
     filterSummary: `Temp ${summaryParts.join(joinerSymbol)}`,
     filenameBase: buildConditionFilenameBase('us-states-temp', slugParts, combinator, unit),
     emptyReason:

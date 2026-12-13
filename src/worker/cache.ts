@@ -49,11 +49,11 @@ export interface KvCacheNamespace {
   put(key: string, value: string, options?: { expirationTtl?: number }): Promise<void>;
 }
 
-export interface KvJsonGetOptions {
+interface KvJsonGetOptions {
   useKv?: boolean;
 }
 
-export interface KvJsonSetOptions {
+interface KvJsonSetOptions {
   persistKv?: boolean;
   minWriteIntervalMs?: number;
   degraded?: boolean;

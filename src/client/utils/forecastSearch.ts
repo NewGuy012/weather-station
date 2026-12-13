@@ -12,7 +12,6 @@ import {
   TEMP_OPERATOR_META,
   type TempConditionCombinator,
   type TempConditionOperator,
-  convertConditionsUnit,
   getCombinatorJoiners,
   matchesTempCondition,
   nextConditionId,
@@ -22,7 +21,7 @@ import { formatUtcDateLabel } from './time';
 
 export type { ForecastDayOffset, ForecastTempMetric };
 
-export interface ForecastTempCondition {
+interface ForecastTempCondition {
   id: string;
   dayOffset: ForecastDayOffset;
   tempMetric: ForecastTempMetric;
@@ -66,13 +65,12 @@ export interface ForecastSearchEvaluation {
   slots: ResolvedForecastDaySlot[];
   matches: ForecastSearchMatch[];
   activeConditionCount: number;
-  hasAnyInput: boolean;
   filterSummary: string | null;
   emptyReason: string | null;
   referencedOffsets: ForecastDayOffset[];
 }
 
-export interface ForecastSearchExample {
+interface ForecastSearchExample {
   id: string;
   title: string;
   subtitle: string;
@@ -113,19 +111,6 @@ export function formatMatchedChecks(checks: readonly ForecastConditionCheck[]): 
     )
     .join(', ');
 }
-
-export const DEFAULT_FORECAST_SEARCH_CONFIG: ForecastSearchConfig = {
-  combinator: 'or',
-  conditions: [
-    {
-      id: 'fc-1',
-      dayOffset: 3,
-      tempMetric: 'max',
-      operator: 'gt',
-      value: '',
-    },
-  ],
-};
 
 export function getForecastSearchExamples(unit: TempUnit): ForecastSearchExample[] {
   const hot85 = unit === 'C' ? '29' : '85';
@@ -248,18 +233,6 @@ export function resolveForecastDaySlots(
   return fallbackDates.map((date, idx) => buildForecastDaySlot(idx as ForecastDayOffset, date));
 }
 
-export function convertForecastSearchUnit(
-  config: ForecastSearchConfig,
-  fromUnit: TempUnit,
-  toUnit: TempUnit,
-): ForecastSearchConfig {
-  if (fromUnit === toUnit) return config;
-  return {
-    ...config,
-    conditions: convertConditionsUnit(config.conditions, fromUnit, toUnit),
-  };
-}
-
 export function getForecastMetricTempF(
   day: ForecastDaySummary,
   metric: ForecastTempMetric,
@@ -304,7 +277,6 @@ export function evaluateForecastSearch(
     slots.map((s) => [s.offset, s]),
   );
 
-  const hasAnyInput = config.conditions.some((c) => c.value.trim().length > 0);
   const parsedConditions: Array<{
     cond: ForecastTempCondition;
     slot: ResolvedForecastDaySlot;
@@ -335,7 +307,6 @@ export function evaluateForecastSearch(
       slots,
       matches: [],
       activeConditionCount: 0,
-      hasAnyInput,
       filterSummary: null,
       emptyReason: `Enter a temperature threshold in °${unit} to search forecasted states.`,
       referencedOffsets,
@@ -396,7 +367,6 @@ export function evaluateForecastSearch(
     slots,
     matches,
     activeConditionCount: parsedConditions.length,
-    hasAnyInput,
     filterSummary: summaryParts.join(joinerSymbol),
     emptyReason:
       matches.length === 0

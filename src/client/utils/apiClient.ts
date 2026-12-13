@@ -23,7 +23,7 @@ export function getStaleRetryDelayMs(attempt: number): number {
   return STALE_RETRY_DELAYS_MS[idx]!;
 }
 
-export function getCachedApiEntry<T>(url: string): T | null {
+function getCachedApiEntry<T>(url: string): T | null {
   const hit = apiClientCache.get(url);
   if (!hit) return null;
   if (hit.ttlMs !== null && Date.now() - hit.fetchedAt >= hit.ttlMs) {

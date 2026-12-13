@@ -163,22 +163,17 @@ export function findMatchingHourlyIndex(
   if (ms === null) return null;
 
   const tz = hourly[0]?.time.endsWith('Z') ? 'UTC' : locationTimeZone || 'UTC';
-  let localHourKey: string;
-  try {
-    const parts = partsMap(new Date(ms), `hourKey:${tz}`, {
-      timeZone: tz,
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-      hour: '2-digit',
-      hourCycle: 'h23',
-    });
-    if (!parts.year || !parts.month || !parts.day || !parts.hour) return null;
-    const hour = parts.hour === '24' ? '00' : parts.hour;
-    localHourKey = `${parts.year}-${parts.month}-${parts.day}T${hour}`;
-  } catch {
-    return null;
-  }
+  const parts = partsMap(new Date(ms), `hourKey:${tz}`, {
+    timeZone: tz,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    hourCycle: 'h23',
+  });
+  if (!parts.year || !parts.month || !parts.day || !parts.hour) return null;
+  const hour = parts.hour === '24' ? '00' : parts.hour;
+  const localHourKey = `${parts.year}-${parts.month}-${parts.day}T${hour}`;
 
   const exact = hourly.findIndex((pt) => pt.time.startsWith(localHourKey));
   if (exact >= 0) return exact;

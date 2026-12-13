@@ -23,9 +23,7 @@ import {
   resolveForecastExportDetails,
 } from '../src/client/utils/exporters';
 import {
-  DEFAULT_FORECAST_SEARCH_CONFIG,
   type ForecastSearchConfig,
-  convertForecastSearchUnit,
   createForecastCondition,
   evaluateForecastSearch,
   getForecastSearchExamples,
@@ -480,19 +478,6 @@ describe('Forecast Search & Filtered Map View', () => {
       ),
     ).toEqual(['2026-12-05', '2026-12-06']);
 
-    const converted = convertForecastSearchUnit(
-      {
-        combinator: 'and',
-        conditions: [
-          createForecastCondition({ dayOffset: 3, tempMetric: 'max', operator: 'gt', value: '86' }),
-          createForecastCondition({ dayOffset: 1, tempMetric: 'min', operator: 'lte', value: '' }),
-          createForecastCondition({ dayOffset: 2, tempMetric: 'mean', operator: 'eq', value: 'abc' }),
-        ],
-      },
-      'F',
-      'C',
-    );
-    expect(converted.conditions.map((c) => c.value)).toEqual(['30', '', 'abc']);
     expect(getForecastTempRange(SAMPLE_FORECAST, '2026-12-08', 'max', 'F')).toEqual({ min: 36, max: 91 });
     expect(getForecastTempRange(SAMPLE_FORECAST, '2026-12-08', 'min', 'C')).toEqual({ min: -7, max: 21 });
 
@@ -545,7 +530,7 @@ describe('Forecast Search & Filtered Map View', () => {
       ),
     ).toEqual(['AZ', 'TX']);
 
-    const blank = evalCfg(DEFAULT_FORECAST_SEARCH_CONFIG);
+    const blank = evalCfg({ combinator: 'or', conditions: [createForecastCondition({ value: '' })] });
     expect(blank.activeConditionCount).toBe(0);
     expect(blank.emptyReason).toContain('°F');
 
@@ -856,7 +841,6 @@ describe('Forecast Search & Filtered Map View', () => {
 
     const collapsedBarHtml = renderToStaticMarkup(createElement(MapTempConditionsBar, baseBarProps));
     expect(collapsedBarHtml).toContain('Temperature Conditions');
-    expect(collapsedBarHtml).toContain('data-temp-filter-trigger="true"');
     expect(collapsedBarHtml).toContain('aria-label="Clear temperature conditions filter"');
     expect(collapsedBarHtml).toContain('aria-label="Map forecast preview day"');
     expect(collapsedBarHtml).not.toContain('role="dialog"');
@@ -891,6 +875,5 @@ describe('Forecast Search & Filtered Map View', () => {
       }),
     );
     expect(toolbarHtml).toContain('aria-label="Edit temperature conditions (1 matched)"');
-    expect(toolbarHtml).toContain('data-temp-filter-trigger="true"');
   });
 });

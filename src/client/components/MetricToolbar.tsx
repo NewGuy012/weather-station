@@ -283,7 +283,6 @@ export function MetricToolbar({
               tempFilterActive && onToggleTempFilterEditor ? (
                 <button
                   type="button"
-                  data-temp-filter-trigger="true"
                   onClick={() => {
                     setMetricMenuOpen(false);
                     setAlertsMenuOpen(false);

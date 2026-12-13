@@ -44,7 +44,6 @@ export function MapTempConditionsBar({
       <div className="pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-1.5 rounded-2xl border border-slate-200/85 bg-white/90 p-1 text-xs shadow-sm backdrop-blur-md dark:border-slate-700/70 dark:bg-slate-900/90">
         <button
           type="button"
-          data-temp-filter-trigger="true"
           onClick={onOpenModal}
           aria-expanded={modalOpen}
           aria-haspopup="dialog"

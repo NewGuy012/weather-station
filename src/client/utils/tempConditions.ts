@@ -19,7 +19,7 @@ export interface ParsedTempCondition {
   threshold: number;
 }
 
-export interface SnapshotSearchExample {
+interface SnapshotSearchExample {
   id: string;
   title: string;
   subtitle: string;
@@ -129,7 +129,7 @@ export function parseTempThreshold(raw: string): number | null {
   return Number.isFinite(val) ? val : null;
 }
 
-export function convertTempThresholdInput(
+function convertTempThresholdInput(
   raw: string,
   fromUnit: TempUnit,
   toUnit: TempUnit,

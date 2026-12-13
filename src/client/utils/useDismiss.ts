@@ -7,7 +7,6 @@ export function useDismiss(
   open: boolean,
   onClose: () => void,
   ref?: DismissRefs,
-  ignoreSelector?: string,
 ): void {
   const onCloseRef = useRef(onClose);
   const refTarget = useRef(ref);
@@ -24,7 +23,6 @@ export function useDismiss(
       if (!current) return;
       const refs = Array.isArray(current) ? current : [current];
       const target = e.target as Element | null;
-      if (ignoreSelector && target?.closest?.(ignoreSelector)) return;
       if (refs.every((r) => !r.current?.contains(target))) onCloseRef.current();
     };
     window.addEventListener('keydown', onKey);
@@ -33,5 +31,5 @@ export function useDismiss(
       window.removeEventListener('keydown', onKey);
       window.removeEventListener('pointerdown', onPointerDown);
     };
-  }, [open, ignoreSelector]);
+  }, [open]);
 }
