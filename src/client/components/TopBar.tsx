@@ -5,7 +5,6 @@ import {
   Clock,
   Compass,
   Info,
-  Link2,
   Moon,
   Palette,
   Printer,
@@ -158,7 +157,6 @@ export function TopBar({
 }: TopBarProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [openMenu, setOpenMenu] = useState<'date' | 'search' | 'settings' | null>(null);
-  const [copiedLink, setCopiedLink] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [customStart, setCustomStart] = useState(startDate);
   const [customEnd, setCustomEnd] = useState(endDate);
@@ -166,48 +164,6 @@ export function TopBar({
   const searchRef = useRef<HTMLDivElement>(null);
   const dateMenuRef = useRef<HTMLDivElement>(null);
   const settingsRef = useRef<HTMLDivElement>(null);
-  const copyTimerRef = useRef<number | null>(null);
-
-  useEffect(() => {
-    return () => {
-      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
-    };
-  }, []);
-
-  const handleCopyShareLink = async () => {
-    if (typeof window === 'undefined') return;
-    const url = window.location.href;
-    let copied = false;
-    try {
-      if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(url);
-        copied = true;
-      }
-    } catch {
-      copied = false;
-    }
-    if (!copied && typeof document !== 'undefined') {
-      const ta = document.createElement('textarea');
-      ta.value = url;
-      ta.setAttribute('readonly', '');
-      ta.style.position = 'fixed';
-      ta.style.opacity = '0';
-      document.body.appendChild(ta);
-      ta.select();
-      try {
-        copied = document.execCommand('copy');
-      } catch {
-        copied = false;
-      } finally {
-        document.body.removeChild(ta);
-      }
-    }
-    if (copied) {
-      setCopiedLink(true);
-      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
-      copyTimerRef.current = window.setTimeout(() => setCopiedLink(false), 2000);
-    }
-  };
 
   useEffect(() => {
     setCustomStart(startDate);
@@ -551,23 +507,6 @@ export function TopBar({
               type="button"
               onClick={() => {
                 setOpenMenu(null);
-                void handleCopyShareLink();
-              }}
-              aria-label={copiedLink ? 'Shareable link copied' : 'Copy shareable link'}
-              title={copiedLink ? 'Link copied to clipboard' : 'Copy shareable link to this view'}
-              className={`flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-xl border transition ${
-                copiedLink
-                  ? 'border-emerald-300 bg-emerald-50 text-emerald-700 dark:border-emerald-500/40 dark:bg-emerald-950/50 dark:text-emerald-300'
-                  : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700'
-              }`}
-            >
-              {copiedLink ? <Check size={14} /> : <Link2 size={14} />}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                setOpenMenu(null);
                 onOpenExport();
               }}
               aria-label="Print or export briefing"
@@ -594,6 +533,25 @@ export function TopBar({
               }`}
             >
               <Thermometer size={15} />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setOpenMenu(null);
+                onOpenAbout?.();
+              }}
+              aria-label="About"
+              aria-expanded={aboutOpen}
+              aria-haspopup="dialog"
+              title="About, Data Sources & Copyrights"
+              className={`flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-xl border transition ${
+                aboutOpen
+                  ? 'border-sky-500 bg-sky-50 text-sky-700 dark:border-sky-400 dark:bg-sky-500/20 dark:text-sky-300'
+                  : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700'
+              }`}
+            >
+              <Info size={15} />
             </button>
 
             <div ref={settingsRef} className="relative shrink-0">
@@ -634,25 +592,6 @@ export function TopBar({
                 />
               )}
             </div>
-
-            <button
-              type="button"
-              onClick={() => {
-                setOpenMenu(null);
-                onOpenAbout?.();
-              }}
-              aria-label="About"
-              aria-expanded={aboutOpen}
-              aria-haspopup="dialog"
-              title="About, Data Sources & Copyrights"
-              className={`flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-xl border transition ${
-                aboutOpen
-                  ? 'border-sky-500 bg-sky-50 text-sky-700 dark:border-sky-400 dark:bg-sky-500/20 dark:text-sky-300'
-                  : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700'
-              }`}
-            >
-              <Info size={15} />
-            </button>
           </div>
         </div>
 

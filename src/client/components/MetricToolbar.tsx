@@ -175,28 +175,6 @@ export function MetricToolbar({
     accessory?: ReactNode;
     splitAction?: ReactNode;
   }> = [
-    {
-      key: 'radar',
-      label: 'Doppler Radar',
-      active: showRadar,
-      onClick: onToggleRadar,
-      accent: 'sky',
-      renderIcon: (iconClass) => (
-        <Radar
-          size={14}
-          className={`${iconClass} ${showRadar ? 'animate-spin' : ''}`}
-          style={{ animationDuration: '4s' }}
-        />
-      ),
-    },
-    {
-      key: 'wind',
-      label: 'Wind Flow',
-      active: showWind,
-      onClick: onToggleWind,
-      accent: 'teal',
-      renderIcon: (iconClass) => <Wind size={14} className={iconClass} />,
-    },
     ...(onToggleWeatherFx
       ? [
           {
@@ -304,6 +282,28 @@ export function MetricToolbar({
           },
         ]
       : []),
+    {
+      key: 'radar',
+      label: 'Doppler Radar',
+      active: showRadar,
+      onClick: onToggleRadar,
+      accent: 'sky',
+      renderIcon: (iconClass) => (
+        <Radar
+          size={14}
+          className={`${iconClass} ${showRadar ? 'animate-spin' : ''}`}
+          style={{ animationDuration: '4s' }}
+        />
+      ),
+    },
+    {
+      key: 'wind',
+      label: 'Wind Flow',
+      active: showWind,
+      onClick: onToggleWind,
+      accent: 'teal',
+      renderIcon: (iconClass) => <Wind size={14} className={iconClass} />,
+    },
   ];
 
   return (

@@ -607,7 +607,7 @@ export function MapCanvas({
   return (
     <div
       ref={viewportRef}
-      className="relative flex h-full w-full touch-none items-center justify-center overflow-hidden select-none"
+      className="relative h-full w-full touch-none overflow-hidden select-none lg:px-6"
       style={{
         cursor: isDragging ? 'grabbing' : spaceHeld ? 'grab' : 'default',
       }}
@@ -624,15 +624,20 @@ export function MapCanvas({
       }}
     >
       <div
-        ref={setStageRef}
-        className={`relative w-full max-w-[1180px] ${
-          isPanning ? 'transition-none' : 'transition-transform duration-300 ease-out'
-        }`}
-        style={{
-          aspectRatio: `${MAP_WIDTH} / ${MAP_HEIGHT}`,
-          transform: `translate(${view.pan.x}px, ${view.pan.y}px) scale(${view.zoom})`,
-        }}
+        className="flex h-full w-full items-center justify-center"
+        style={{ containerType: 'size' }}
       >
+        <div
+          ref={setStageRef}
+          className={`relative w-full ${
+            isPanning ? 'transition-none' : 'transition-transform duration-300 ease-out'
+          }`}
+          style={{
+            width: `min(100cqw, calc(100cqh * ${MAP_WIDTH} / ${MAP_HEIGHT}))`,
+            aspectRatio: `${MAP_WIDTH} / ${MAP_HEIGHT}`,
+            transform: `translate(${view.pan.x}px, ${view.pan.y}px) scale(${view.zoom})`,
+          }}
+        >
         <svg
           viewBox={`0 0 ${MAP_WIDTH} ${MAP_HEIGHT}`}
           className="h-full w-full overflow-visible"
@@ -994,6 +999,7 @@ export function MapCanvas({
               </g>
             )}
         </svg>
+        </div>
       </div>
 
       {(viewModified || showCitiesLoading) && (

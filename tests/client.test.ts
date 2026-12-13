@@ -728,15 +728,15 @@ describe('Client UI Smoke Tests', () => {
     expect(topBarHtml).toContain('aria-label="Retry live weather refresh"');
     expect(topBarHtml).toContain('Click to retry');
     expect(topBarHtml).not.toContain('aria-label="Reset map view"');
-    expect(topBarHtml).toContain('aria-label="Copy shareable link"');
+    expect(topBarHtml).not.toContain('aria-label="Copy shareable link"');
     expect(topBarHtml.indexOf('aria-label="Print or export briefing"')).toBeLessThan(
       topBarHtml.indexOf('aria-label="Temperature Conditions"'),
     );
     expect(topBarHtml.indexOf('aria-label="Temperature Conditions"')).toBeLessThan(
-      topBarHtml.indexOf('aria-label="Settings"'),
-    );
-    expect(topBarHtml.indexOf('aria-label="Settings"')).toBeLessThan(
       topBarHtml.indexOf('aria-label="About"'),
+    );
+    expect(topBarHtml.indexOf('aria-label="About"')).toBeLessThan(
+      topBarHtml.indexOf('aria-label="Settings"'),
     );
     expect(topBarHtml).toContain('aria-label="About" aria-expanded="true" aria-haspopup="dialog"');
 

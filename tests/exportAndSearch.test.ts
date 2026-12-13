@@ -901,5 +901,7 @@ describe('Forecast Search & Filtered Map View', () => {
       }),
     );
     expect(toolbarHtml).toContain('aria-label="Edit temperature conditions (1 matched)"');
+    expect(toolbarHtml.indexOf('Temp. Conditions')).toBeLessThan(toolbarHtml.indexOf('Doppler Radar'));
+    expect(toolbarHtml.indexOf('Doppler Radar')).toBeLessThan(toolbarHtml.indexOf('Wind Flow'));
   });
 });

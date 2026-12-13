@@ -199,7 +199,7 @@ Key visual design choices:
 
 ### UI Shell & Major Workflows
 
-- **`TopBar.tsx`:** Mode toggle (`Live` / `Historical`), preset & custom date picker (back to `1940-01-01`), state quick-search, **Temperature Conditions** trigger, permalink copy, **Export** trigger, **About** modal, and **Settings** (theme, `°F`/`°C`, local/UTC, 7 colormaps + reverse).
+- **`TopBar.tsx`:** Mode toggle (`Live` / `Historical`), preset & custom date picker (back to `1940-01-01`), state quick-search, **Temperature Conditions** trigger, **Export** trigger, **About** modal, and **Settings** (theme, `°F`/`°C`, local/UTC, 7 colormaps + reverse).
 - **`MetricToolbar.tsx` & `AlertsFeedPopover.tsx`:** Floating left rail for metric selection, colormap legend, overlay toggles (Radar, Wind, Weather FX, Alert Polygons, Temperature Conditions Map Filter), and active NWS alert feed.
 - **`ExtremesBar.tsx` & `MapTempConditionsBar.tsx`:** Top summary pills highlighting national/filtered extremes (hottest, coldest, wettest, windiest) and the slim active Temperature Conditions map filter pill bar.
 - **`StateDrawer.tsx`:** Draggable slide-over inspector showing current telemetry, `Temp vs Normal` anomaly, precipitation summary, city switcher, Top 10 cities toggle (`D`), SVG `HourlyChart.tsx`, 3-day outlook, NWS alert details, and `DrawerWeatherBackdrop.tsx`.
