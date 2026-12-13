@@ -336,6 +336,20 @@ describe('Providers & Shared Utilities', () => {
         expect(batchCurrentFields[0]).not.toContain('wind_gusts_10m');
         expect(batchDailyFields[0]).not.toContain('sunrise');
 
+        globalThis.fetch = (async (input: RequestInfo | URL) => {
+          const urlObj = new URL(String(input));
+          const lats = (urlObj.searchParams.get('latitude') ?? '').split(',').filter(Boolean);
+          if (urlObj.hostname === 'air-quality-api.open-meteo.com') {
+            return Response.json([{ current: { us_aqi: 42, uv_index: 3 } }]);
+          }
+          return Response.json(
+            lats.map((latStr, idx) => makeLocationPayload(Number(latStr), -90 - idx, [71, 72, 73])),
+          );
+        }) as unknown as typeof fetch;
+        const aqMismatch = await fetchAllStatesLive();
+        expect(aqMismatch.states[US_STATES[0]!.code]?.current.usAqi).toBeNull();
+        expect(aqMismatch.warnings).toContain('aq-unavailable');
+
         let detailCurrentParam = '';
         let detailDailyParam = '';
         globalThis.fetch = ((input: RequestInfo | URL) => {

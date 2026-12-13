@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url';
 import { US_STATES } from '../../shared/states';
 import { round1 } from '../../shared/units';
 
@@ -128,7 +129,7 @@ for (const st of US_STATES) {
   );
 }
 
-const outPath = new URL('../../shared/climateNormals.json', import.meta.url).pathname;
+const outPath = fileURLToPath(new URL('../../shared/climateNormals.json', import.meta.url));
 const output = {
   period: '1991-2020',
   source: 'noaa-ncei-normals',

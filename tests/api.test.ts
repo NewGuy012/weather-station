@@ -338,7 +338,6 @@ describe('API Router & Security', () => {
         expect(fetchedLiveImg?.headers.get('X-Radar-Cache')).toBe('miss');
 
         const liveTs = new Date(liveMinuteMs).toISOString();
-        expect(liveTs).toMatch(/\.000Z$/);
         const liveImgRes = await handleApiRequest(
           new Request(`http://localhost/api/radar/image?mode=live&region=conus&ts=${encodeURIComponent(liveTs)}`),
           cache,

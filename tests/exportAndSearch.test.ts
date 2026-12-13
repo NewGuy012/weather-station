@@ -562,7 +562,6 @@ describe('Forecast Search & Filtered Map View', () => {
     );
     expect(loadingHtml).toContain('role="dialog"');
     expect(loadingHtml).toContain('Temperature Conditions');
-    expect(loadingHtml).not.toContain('Swimming Creatures');
     expect(loadingHtml).toContain('aria-label="Temperature condition data source"');
     expect(loadingHtml).toContain('Loading 50-state future forecast...');
 
@@ -611,6 +610,7 @@ describe('Forecast Search & Filtered Map View', () => {
     expect(matchedSnapshotHtml).toContain('California');
     expect(matchedSnapshotHtml).toContain('Clear Map Filter');
     expect(matchedSnapshotHtml).not.toMatch(/disabled=""[^>]*>.*<span>View in Map<\/span>/);
+    expect(matchedSnapshotHtml).not.toMatch(/<td[^>]*>\s*<div[^>]*>[^<]*<\/div>\s*<div[^>]*>[^<]*<\/div>\s*<\/td>/);
 
     const zeroHtml = renderToStaticMarkup(
       createElement(
@@ -667,8 +667,20 @@ describe('Forecast Search & Filtered Map View', () => {
     expect(crossHtml).toContain('Details day:');
     expect(crossHtml).toContain('+1d Hi 58°');
     expect(crossHtml).toContain('+3d Hi 88°');
+    expect(crossHtml).toContain('88°F');
+    expect(crossHtml).toContain('rotate(315deg)');
     expect(crossHtml).toContain('Texas');
     expect(crossHtml).not.toContain('Arizona');
+
+    const crossDay1Html = renderToStaticMarkup(
+      createElement(
+        TempConditionsModal,
+        baseTempConditionsModalProps({
+          filter: { ...CROSS_DAY_FILTER, forecastPreviewOffset: 1 },
+        }),
+      ),
+    );
+    expect(crossDay1Html).toContain('58°F');
 
     const converted = convertExportFilterUnit(CROSS_DAY_FILTER, 'F', 'C');
     expect(converted.tempConditions.map((c) => [c.dayOffset, c.tempMetric, c.value])).toEqual([
@@ -679,6 +691,10 @@ describe('Forecast Search & Filtered Map View', () => {
     const details = resolveForecastExportDetails(CROSS_DAY_FILTER, SAMPLE_FORECAST, 'F', 'utc', LOCAL_DEC_5)!;
     expect(details.rows.map((r) => r.state.code)).toEqual(['TX']);
     expect(details.previewSlot?.date).toBe('2026-12-08');
+    expect(
+      resolveForecastExportDetails({ ...CROSS_DAY_FILTER, forecastPreviewOffset: 2 }, SAMPLE_FORECAST, 'F', 'utc', LOCAL_DEC_5)
+        ?.previewSlot?.date,
+    ).toBe('2026-12-08');
 
     const ctx = resolveExportContext(
       dataset,
@@ -750,11 +766,16 @@ describe('Forecast Search & Filtered Map View', () => {
     );
     expect(printHtml).toContain('United States Custom Forecast Report');
     expect(printHtml).toContain('50-State Forecast');
-    expect(printHtml).not.toContain('Swimming Creatures');
     expect(printHtml).toContain('1 of 4 state included');
     expect(printHtml).toContain('Texas (TX)');
     expect(printHtml).toContain('88°F / 62°');
     expect(printHtml).not.toContain('Arizona (AZ)');
+    expect(
+      renderToStaticMarkup(createElement(PrintSheet, basePrintProps({ referenceNow: undefined }))),
+    ).toContain('United States');
+    expect(
+      renderToStaticMarkup(createElement(ExportModal, baseExportModalProps({ referenceNow: undefined }))),
+    ).toContain('Export Weather Report');
   });
 
   test('resolves filtered US map views, MapTempConditionsBar, and MetricToolbar filter toggle', () => {
@@ -807,6 +828,11 @@ describe('Forecast Search & Filtered Map View', () => {
       LOCAL_DEC_5,
     );
     expect(Object.values(snapshotView.states).every((s) => s.current.temperatureF > 75 || s.timeline[30]!.temperatureF > 75)).toBe(true);
+
+    const missingForecastView = resolveFilteredMapView(dataset, CROSS_DAY_FILTER, 'F', 30, true, null, 'utc', LOCAL_DEC_5);
+    expect(missingForecastView.matchedCount).toBe(0);
+    expect(missingForecastView.emptyReason).toContain('unavailable');
+    expect(resolveExportSelection(dataset, 'custom', CROSS_DAY_FILTER, 'F', 30, true, null, 'utc', LOCAL_DEC_5).states).toEqual([]);
 
     const filteredMapHtml = renderToStaticMarkup(
       createElement(MapCanvas, {

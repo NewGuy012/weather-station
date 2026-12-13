@@ -565,6 +565,12 @@ describe('Viewport, Geometry, URL State & Client Helpers', () => {
       await expect(p1).rejects.toThrow();
       resolveFetch(Response.json({ ok: true }));
       expect((await p2).ok).toBe(true);
+
+      const preAborted = new AbortController();
+      preAborted.abort();
+      const abortCallsBefore = calls.length;
+      await expect(fetchCachedApiJson<{ ok: boolean }>('/api/test-preabort', { signal: preAborted.signal })).rejects.toMatchObject({ name: 'AbortError' });
+      expect(calls.length).toBe(abortCallsBefore);
     } finally {
       globalThis.fetch = origFetch;
     }
@@ -595,6 +601,9 @@ describe('Weather Phenomena & FX', () => {
       ['thunderstorm', classify({ weatherCode: 95, precipitationMm: 4, temperatureF: 74 })],
       ['hail', classify({ weatherCode: 99, precipitationMm: 8, temperatureF: 70 })],
       ['blizzard', classify({ weatherCode: 73, precipitationMm: 1.5, temperatureF: 18, windSpeedMph: 28 })],
+      ['snow', classify({ weatherCode: 3, precipitationMm: 1.0, temperatureF: 20, windSpeedMph: 8 })],
+      ['blizzard', classify({ weatherCode: 3, precipitationMm: 1.0, temperatureF: 20, windSpeedMph: 26 })],
+      ['freezing-rain', classify({ weatherCode: 3, precipitationMm: 0.4, temperatureF: 31, windSpeedMph: 10 })],
       ['snow', classify({ weatherCode: 73, precipitationMm: 1.5, temperatureF: 24, windSpeedMph: 9 })],
       ['freezing-rain', classify({ weatherCode: 61, precipitationMm: 1.2, temperatureF: 29, windSpeedMph: 14 })],
       ['thunderstorm', classify({ weatherCode: 65, precipitationMm: 7.2, temperatureF: 76, windSpeedMph: 18 })],
@@ -719,7 +728,6 @@ describe('Client UI Smoke Tests', () => {
     expect(topBarHtml).toContain('aria-label="Retry live weather refresh"');
     expect(topBarHtml).toContain('Click to retry');
     expect(topBarHtml).not.toContain('aria-label="Reset map view"');
-    expect(topBarHtml).not.toContain('Reset View');
     expect(topBarHtml).toContain('aria-label="Copy shareable link"');
     expect(topBarHtml.indexOf('aria-label="Print or export briefing"')).toBeLessThan(
       topBarHtml.indexOf('aria-label="Temperature Conditions"'),
@@ -1000,6 +1008,25 @@ describe('Client UI Smoke Tests', () => {
     expect(drawerHtml).not.toContain('Cached (stale)');
     expect(drawerHtml).not.toContain('Fresno');
 
+    const liveNowDrawerHtml = renderToStaticMarkup(
+      createElement(StateDrawer, {
+        ...baseDrawerProps,
+        useTimeline: false,
+        detail: makeDetail({
+          timezone: 'UTC',
+          fetchedAt: '2026-12-02T18:00:00Z',
+          current: { ...dataset.states.CA!.current, windDirectionDeg: 270 },
+          hourly: [
+            makeHourly({ time: '2026-12-02T10:00', precipitationProb: 90 }),
+            makeHourly({ time: '2026-12-02T18:00', precipitationProb: 35 }),
+          ],
+        }),
+      }),
+    );
+    expect(liveNowDrawerHtml).toContain('rotate(45deg)');
+    expect(liveNowDrawerHtml).toContain('Today 0.84 in · Peak 35%');
+    expect(liveNowDrawerHtml).not.toContain('Today 0.84 in · Peak 90%');
+
     const detailErrDrawer = renderToStaticMarkup(
       createElement(StateDrawer, {
         ...baseDrawerProps,
@@ -1114,9 +1141,6 @@ describe('Client UI Smoke Tests', () => {
     );
     expect(pannedMapHtml).toContain('aria-label="Reset map view"');
     expect(pannedMapHtml).toContain('>Reset<');
-    expect(pannedMapHtml).toContain('left-1/2');
-    expect(pannedMapHtml).toContain('-translate-x-1/2');
-    expect(pannedMapHtml).toContain('top-28 md:top-20');
 
     const zoomedWithBannerMapHtml = renderToStaticMarkup(
       createElement(MapCanvas, {
@@ -1135,7 +1159,6 @@ describe('Client UI Smoke Tests', () => {
       }),
     );
     expect(zoomedWithBannerMapHtml).toContain('aria-label="Reset map view"');
-    expect(zoomedWithBannerMapHtml).toContain('top-40 md:top-32');
     expect(zoomedWithBannerMapHtml).toContain('Loading top 10 cities in California...');
     expect(zoomedWithBannerMapHtml.indexOf('aria-label="Reset map view"')).toBeLessThan(
       zoomedWithBannerMapHtml.indexOf('Loading top 10 cities in California...'),

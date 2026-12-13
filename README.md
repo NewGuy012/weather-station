@@ -37,7 +37,7 @@ Install dependencies with [Bun](https://bun.sh/) and start the app locally:
 
 ```bash
 bun install
-bun run dev        # Bun full-stack dev server with HMR (http://localhost:3000)
+bun run dev        # Bun full-stack dev server with HMR (http://127.0.0.1:3000)
 ```
 
 <details>
