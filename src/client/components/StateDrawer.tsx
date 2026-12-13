@@ -529,9 +529,26 @@ export function StateDrawer({
 
   const totalPrecipMm = Math.max(0, baseCurrent.precipitationTotalMm ?? activeSlice.precipitationTotalMm);
 
+  const liveCurrentHourlyIdx = useMemo(() => {
+    if (mode !== 'live' || !activeDetail?.hourly?.length) return null;
+    if (matchedHourlyIdx !== null) return matchedHourlyIdx;
+    return findMatchingHourlyIndex(
+      activeDetail.hourly,
+      referenceTimestamp ?? activeDetail.fetchedAt,
+      activeDetail.timezone,
+    );
+  }, [
+    mode,
+    activeDetail?.hourly,
+    activeDetail?.fetchedAt,
+    activeDetail?.timezone,
+    matchedHourlyIdx,
+    referenceTimestamp,
+  ]);
+
   const precipOutlook = useMemo(() => {
     const hourly = activeDetail?.hourly ?? [];
-    const start = matchedHourlyIdx ?? 0;
+    const start = mode === 'live' ? (liveCurrentHourlyIdx ?? 0) : 0;
     const windowHours = mode === 'live' ? hourly.slice(start, start + 24) : hourly;
     let peakProb = -1;
     let peakProbTime = '';
@@ -573,7 +590,7 @@ export function StateDrawer({
           sub: `${peakRateTime.slice(5, 10)} ${formatHourShort(peakRateTime)}`,
         }
       : { primary: 'Dry', sub: 'No measurable rain' };
-  }, [activeDetail?.hourly, mode, matchedHourlyIdx, unit, baseCurrent.precipitationProbMax]);
+  }, [activeDetail?.hourly, mode, liveCurrentHourlyIdx, unit, baseCurrent.precipitationProbMax]);
 
   const activeProbLabel = formatPrecipProb(current.precipitationProb);
   const isActivelyWet = current.precipitationMm >= TRACE_PRECIP_MM;
@@ -1065,7 +1082,7 @@ export function StateDrawer({
                     <span className="inline-flex items-center gap-1">
                       <ArrowUpRight
                         size={12}
-                        style={{ transform: `rotate(${(current.windDirectionDeg + 180) % 360}deg)` }}
+                        style={{ transform: `rotate(${(current.windDirectionDeg + 135) % 360}deg)` }}
                         className="shrink-0 text-sky-500"
                       />
                       <span>

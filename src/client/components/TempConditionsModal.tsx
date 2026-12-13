@@ -34,6 +34,7 @@ import {
   evaluateSnapshotTempConditions,
   getStatesTempRange,
   resolveActiveTimestamp,
+  resolveForecastExportDetails,
   toForecastSearchConfig,
   withTempFilterSource,
 } from '../utils/exporters';
@@ -43,9 +44,7 @@ import {
   type ForecastDayOffset,
   type ForecastSearchConfig,
   type ForecastTempMetric,
-  type ResolvedForecastDaySlot,
   createForecastCondition,
-  evaluateForecastSearch,
   getForecastMetricTempF,
   getForecastSearchExamples,
 } from '../utils/forecastSearch';
@@ -221,17 +220,29 @@ function WeatherDetailCells({ row, unit }: { row: WeatherRowData; unit: TempUnit
         </div>
       </td>
       <td className="px-3 py-2.5 whitespace-nowrap tabular-nums">
-        <div className="text-xs font-medium text-slate-700 dark:text-slate-200">
-          {probText ?? (hasPrecip ? precipText : '0%')}
-        </div>
-        <div className="text-[10px] text-slate-400">{precipText}</div>
+        {probText !== null ? (
+          <>
+            <div className="text-xs font-medium text-slate-700 dark:text-slate-200">{probText}</div>
+            <div className="text-[10px] text-slate-400">{precipText}</div>
+          </>
+        ) : (
+          <div
+            className={`text-xs font-medium ${
+              hasPrecip
+                ? 'text-blue-600 dark:text-sky-400'
+                : 'text-slate-500 dark:text-slate-400'
+            }`}
+          >
+            {precipText}
+          </div>
+        )}
       </td>
       <td className="px-3 py-2.5 whitespace-nowrap tabular-nums">
         {row.windSpeedMph !== null && row.windDirectionDeg !== null ? (
           <span className="inline-flex items-center gap-1 text-xs font-medium text-slate-700 dark:text-slate-200">
             <ArrowUpRight
               size={12}
-              style={{ transform: `rotate(${(row.windDirectionDeg + 180) % 360}deg)` }}
+              style={{ transform: `rotate(${(row.windDirectionDeg + 135) % 360}deg)` }}
               className="shrink-0 text-sky-500"
             />
             <span>{formatWind(row.windSpeedMph, unit)}</span>
@@ -284,7 +295,6 @@ export function TempConditionsModal({
   onViewOnMap,
   onExport,
 }: TempConditionsModalProps) {
-  const [selectedPreviewOffset, setSelectedPreviewOffset] = useState<ForecastDayOffset | null>(null);
   const [sortBy, setSortBy] = useState<SortColumn>('name');
   const [sortDir, setSortDir] = useState<SortDirection>('asc');
 
@@ -292,14 +302,27 @@ export function TempConditionsModal({
 
   const activeSource: TempFilterSource = filter.tempSource === 'forecast' ? 'forecast' : 'snapshot';
   const isForecast = activeSource === 'forecast';
-  const forecastConfig = useMemo(() => toForecastSearchConfig(filter), [filter]);
-
-  const forecastEval = useMemo(
+  const resolvedNow = useMemo(
+    () => referenceNow ?? new Date(),
+    [referenceNow, open, forecast?.fetchedAt],
+  );
+  const forecastDetails = useMemo(
     () =>
-      isForecast && forecast
-        ? evaluateForecastSearch(forecast, forecastConfig, unit, referenceNow, timeZoneMode)
+      isForecast
+        ? resolveForecastExportDetails(
+            { ...filter, mode: 'temperature', tempSource: 'forecast' },
+            forecast,
+            unit,
+            timeZoneMode,
+            resolvedNow,
+          )
         : null,
-    [isForecast, forecast, forecastConfig, unit, referenceNow, timeZoneMode],
+    [isForecast, filter, forecast, unit, timeZoneMode, resolvedNow],
+  );
+  const forecastEval = forecastDetails?.evaluation ?? null;
+  const forecastConfig = useMemo(
+    () => forecastDetails?.config ?? toForecastSearchConfig(filter),
+    [forecastDetails, filter],
   );
 
   const snapshotEval = useMemo(
@@ -318,19 +341,8 @@ export function TempConditionsModal({
     [isForecast, dataset, unit, timelineIndex, useTimeline],
   );
 
-  const slots: ResolvedForecastDaySlot[] = forecastEval?.slots ?? [];
-  const activePreviewSlot = useMemo(() => {
-    if (!isForecast || slots.length === 0) return null;
-    const refs = forecastEval?.referencedOffsets ?? [];
-    if (selectedPreviewOffset !== null && refs.includes(selectedPreviewOffset)) {
-      return slots.find((s) => s.offset === selectedPreviewOffset) ?? null;
-    }
-    if (filter.forecastPreviewOffset !== undefined && refs.includes(filter.forecastPreviewOffset)) {
-      return slots.find((s) => s.offset === filter.forecastPreviewOffset) ?? null;
-    }
-    const defaultOffset = refs[refs.length - 1] ?? forecastConfig.conditions[0]?.dayOffset ?? 3;
-    return slots.find((s) => s.offset === defaultOffset) ?? slots[slots.length - 1] ?? null;
-  }, [isForecast, slots, forecastEval, selectedPreviewOffset, filter.forecastPreviewOffset, forecastConfig.conditions]);
+  const activePreviewSlot = forecastDetails?.previewSlot ?? null;
+  const referencedSlots = forecastDetails?.referencedSlots ?? [];
 
   const preferredTempMetric = useMemo(
     () => resolvePreferredTempMetric(forecastConfig, activePreviewSlot?.offset),
@@ -457,7 +469,6 @@ export function TempConditionsModal({
   };
 
   const applyQuickDay = (dayOffset: ForecastDayOffset) => {
-    setSelectedPreviewOffset(dayOffset);
     onFilterChange({
       ...filter,
       tempSource: 'forecast',
@@ -493,9 +504,6 @@ export function TempConditionsModal({
   const emptyReason = isForecast
     ? (forecastEval?.emptyReason ?? null)
     : (snapshotEval?.emptyReason ?? null);
-  const referencedSlots = (forecastEval?.referencedOffsets ?? [])
-    .map((offset) => slots.find((s) => s.offset === offset))
-    .filter((s): s is ResolvedForecastDaySlot => Boolean(s));
 
   const snapshotTimestamp = dataset
     ? resolveActiveTimestamp(dataset, timelineIndex, useTimeline)
@@ -609,7 +617,7 @@ export function TempConditionsModal({
             forecast={forecast}
             forecastLoading={forecastLoading}
             timeZoneMode={timeZoneMode}
-            referenceNow={referenceNow}
+            referenceNow={resolvedNow}
             showSourceToggle={false}
             onQuickDayChange={isForecast ? applyQuickDay : undefined}
             summaryBadge={filterSummary}
@@ -740,10 +748,9 @@ export function TempConditionsModal({
                               <button
                                 key={slot.offset}
                                 type="button"
-                                onClick={() => {
-                                  setSelectedPreviewOffset(slot.offset);
-                                  onFilterChange({ ...filter, forecastPreviewOffset: slot.offset });
-                                }}
+                                onClick={() =>
+                                  onFilterChange({ ...filter, forecastPreviewOffset: slot.offset })
+                                }
                                 aria-pressed={active}
                                 className={pillClass(active, 'px-2 py-0.5')}
                               >

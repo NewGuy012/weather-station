@@ -513,8 +513,10 @@ export function ExportModal({
 }: ExportModalProps) {
   const [pngBusy, setPngBusy] = useState(false);
   const [pngError, setPngError] = useState<string | null>(null);
-  const [fallbackNow] = useState(() => new Date());
-  const resolvedNow = referenceNow ?? fallbackNow;
+  const resolvedNow = useMemo(
+    () => referenceNow ?? new Date(),
+    [referenceNow, open, forecast?.fetchedAt],
+  );
   useDismiss(open, onClose);
 
   const setFormat = (next: ExportFormat) => {

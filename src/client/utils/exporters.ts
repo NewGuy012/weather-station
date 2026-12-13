@@ -281,7 +281,7 @@ export function resolveForecastExportDetails(
     .filter((s): s is ResolvedForecastDaySlot => Boolean(s));
   const previewSlot =
     (filter.forecastPreviewOffset !== undefined
-      ? slotByOffset.get(filter.forecastPreviewOffset)
+      ? referencedSlots.find((s) => s.offset === filter.forecastPreviewOffset)
       : undefined) ??
     referencedSlots[referencedSlots.length - 1] ??
     evaluation.slots[0] ??
@@ -376,7 +376,17 @@ export function resolveFilteredMapView(
     timeZoneMode,
     localNow,
   );
-  if (details) {
+  if (effectiveFilter.tempSource === 'forecast') {
+    if (!details) {
+      return {
+        states: {},
+        matchedCount: 0,
+        totalCount: Object.keys(dataset.states).length,
+        filterSummary: null,
+        forecastDetails: null,
+        emptyReason: '50-state forecast data is unavailable.',
+      };
+    }
     const states: Record<string, StateWeatherSnapshot> = {};
     const previewOffset = details.previewSlot?.offset;
     const previewDate = details.previewSlot?.date;
@@ -553,7 +563,16 @@ export function resolveExportSelection(
     };
   }
 
-  if (filter.tempSource === 'forecast' && forecast) {
+  if (filter.tempSource === 'forecast') {
+    if (!forecast) {
+      return {
+        states: [],
+        isFiltered: true,
+        filterSummary: null,
+        filenameBase: 'us-states-forecast',
+        emptyReason: '50-state forecast data is unavailable.',
+      };
+    }
     const details =
       precomputedForecastDetails !== undefined
         ? precomputedForecastDetails

@@ -1,4 +1,4 @@
-import { memo, useState } from 'react';
+import { memo } from 'react';
 import type {
   StateDetailResponse,
   StatesForecastResponse,
@@ -56,10 +56,9 @@ export const PrintSheet = memo(function PrintSheet({
   timeZoneMode = 'local',
   referenceNow,
 }: PrintSheetProps) {
-  const [fallbackNow] = useState(() => new Date());
   if (!dataset) return null;
 
-  const resolvedNow = referenceNow ?? fallbackNow;
+  const resolvedNow = referenceNow ?? new Date();
   const {
     showState,
     activeTimestamp,

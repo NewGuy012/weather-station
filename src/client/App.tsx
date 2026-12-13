@@ -570,6 +570,9 @@ export function App() {
       setShowWeatherFx(false);
       setDockExpanded(true);
     }
+    if (tempMapFilterEnabled && exportFilter.tempSource === 'forecast') {
+      setTempMapFilterEnabled(false);
+    }
     setLiveForecastActive(false);
     setPrecipView((v) => (v === 'chance' ? 'rate' : v));
     setActivePresetId(preset?.id);
@@ -638,7 +641,7 @@ export function App() {
     setTempConditionsOpen(true);
   }, []);
 
-  const handleToggleTempMapFilter = useCallback(() => {
+  const handleToggleTempMapFilter = () => {
     if (tempMapFilterEnabled) {
       handleClearTempMapFilter();
       return;
@@ -650,10 +653,13 @@ export function App() {
       setMetric('temperature');
       setTempMapFilterEnabled(true);
       setExportFilter((prev) => ({ ...prev, mode: 'temperature' }));
+      if (exportFilter.tempSource === 'forecast' && mode !== 'live') {
+        handleModeChange('live');
+      }
     } else {
       setTempConditionsOpen(true);
     }
-  }, [tempMapFilterEnabled, exportFilter.tempConditions, handleClearTempMapFilter]);
+  };
 
   const handleResetToLiveNow = useCallback(() => {
     setIsTimelinePlaying(false);
@@ -947,6 +953,9 @@ export function App() {
     pendingUrlTimelineRef.current = null;
     setStaleRetryAttempt(0);
     setRefreshTick((t) => t + 1);
+    if (forecastUrl !== null) {
+      setForecastRefreshTick((t) => t + 1);
+    }
     void loadDataset({
       targetMode: mode,
       start: startDate,
@@ -954,7 +963,7 @@ export function App() {
       presetId: activePresetId,
       refresh: true,
     });
-  }, [mode, startDate, endDate, activePresetId, loadDataset]);
+  }, [mode, startDate, endDate, activePresetId, forecastUrl, loadDataset]);
   const aqUnavailable = Boolean(
     datasetMatch?.warnings?.includes('aq-unavailable') ||
       activeDetail?.warnings?.includes('aq-unavailable'),
