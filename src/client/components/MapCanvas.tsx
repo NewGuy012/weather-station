@@ -650,12 +650,12 @@ export function MapCanvas({
             strokeDasharray="3 3"
             strokeWidth={0.9}
           >
-            <rect x={16} y={392} width={220} height={198} rx={10} />
-            <rect x={246} y={474} width={132} height={116} rx={10} />
+            <rect x={-55} y={454} width={267} height={152} rx={10} />
+            <rect x={216} y={517} width={125} height={89} rx={10} />
           </g>
           {[
-            { x: 26, y: 408, name: 'Alaska' },
-            { x: 256, y: 490, name: 'Hawaii' },
+            { x: -45, y: 470, name: 'Alaska' },
+            { x: 226, y: 596, name: 'Hawaii' },
           ].map((inset) => (
             <text
               key={inset.name}

@@ -41,8 +41,8 @@ function getRadarLut(): RadarLut {
       const [lon, lat] = lonLat;
       if (!Number.isFinite(lon) || !Number.isFinite(lat)) continue;
 
-      const inAkInset = svgX < 245 && svgY > 385;
-      const inHiInset = svgX >= 240 && svgX <= 390 && svgY > 465;
+      const inAkInset = svgX < 214 && svgY > 454;
+      const inHiInset = svgX >= 214 && svgX <= 342 && svgY > 515;
 
       let regionCode = 0;
       let region: RadarRegion = 'conus';

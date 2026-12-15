@@ -313,7 +313,7 @@ export function MetricToolbar({
         aria-label="Map layers"
         className="pointer-events-auto relative flex w-full flex-col rounded-2xl border border-slate-200/80 bg-white/85 p-2 shadow-sm backdrop-blur-md dark:border-slate-700/60 dark:bg-slate-900/85"
       >
-        <div className="mb-1.5 border-b border-slate-200/70 px-2.5 pt-0.5 pb-1 text-[10px] font-semibold tracking-wider text-slate-500 uppercase dark:border-slate-700/60 dark:text-slate-400">
+        <div className="mb-1.5 border-b border-slate-200/70 px-2.5 pt-0.5 pb-1 text-center text-[10px] font-semibold tracking-wider text-slate-500 uppercase dark:border-slate-700/60 dark:text-slate-400">
           Map Layers
         </div>
 

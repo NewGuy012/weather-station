@@ -254,7 +254,7 @@ export function ExtremesBar({
         offsetForFilterBanner ? 'top-44' : 'top-28'
       }`}
     >
-      <div className="mb-0.5 border-b border-slate-200/70 px-2 pt-0.5 pb-1 text-[10px] font-semibold tracking-wider text-slate-500 uppercase dark:border-slate-700/60 dark:text-slate-400">
+      <div className="mb-0.5 border-b border-slate-200/70 px-2 pt-0.5 pb-1 text-center text-[10px] font-semibold tracking-wider text-slate-500 uppercase dark:border-slate-700/60 dark:text-slate-400">
         State Extremes
       </div>
       {items.map((item) => {

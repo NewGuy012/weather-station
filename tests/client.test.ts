@@ -1108,6 +1108,22 @@ describe('Client UI Smoke Tests', () => {
     expect(mapHtml).toContain(`d="${projectAlertFeaturePath(alertPoly)}"`);
     expect(mapHtml).toContain('pointer-events-auto');
 
+    const insetRects = Array.from(
+      mapHtml.matchAll(/<rect x="(-?\d+(?:\.\d+)?)" y="(\d+(?:\.\d+)?)" width="(\d+(?:\.\d+)?)" height="(\d+(?:\.\d+)?)" rx="10"/g),
+      ([, x, y, w, h]) => ({ x0: +x!, y0: +y!, x1: +x! + +w!, y1: +y! + +h! }),
+    );
+    expect(insetRects).toHaveLength(2);
+    const geometries = getUsStateGeometries();
+    for (const [idx, code] of (['AK', 'HI'] as const).entries()) {
+      const box = insetRects[idx]!;
+      const [[gx0, gy0], [gx1, gy1]] = geometries.find((g) => g.meta.code === code)!.bounds;
+      expect(box.x0).toBeLessThan(gx0);
+      expect(box.y0).toBeLessThan(gy0);
+      expect(box.x1).toBeGreaterThan(gx1);
+      expect(box.y1).toBeGreaterThan(gy1);
+    }
+    expect(insetRects[0]!.x1).toBeLessThan(insetRects[1]!.x0);
+
     const detailedMapHtml = renderToStaticMarkup(
       createElement(MapCanvas, {
         states: dataset.states,
