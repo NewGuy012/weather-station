@@ -47,6 +47,7 @@ interface MetricToolbarProps {
   tempFilterCount?: number;
   tempFilterOpen?: boolean;
   onToggleTempFilterEditor?: () => void;
+  onOpenPrimaryCities?: () => void;
 }
 
 type LayerAccent = 'sky' | 'teal' | 'indigo' | 'rose';
@@ -129,6 +130,7 @@ export function MetricToolbar({
   tempFilterCount = 0,
   tempFilterOpen = false,
   onToggleTempFilterEditor,
+  onOpenPrimaryCities,
 }: MetricToolbarProps) {
   const [metricMenuOpen, setMetricMenuOpen] = useState(false);
   const [alertsMenuOpen, setAlertsMenuOpen] = useState(false);
@@ -535,6 +537,24 @@ export function MetricToolbar({
               <span>{activeStops[Math.floor(activeStops.length / 2)]?.label}</span>
               <span>{activeStops[activeStops.length - 1]?.label}</span>
             </div>
+            <button
+              type="button"
+              onClick={onOpenPrimaryCities}
+              disabled={!onOpenPrimaryCities}
+              title="View all 50 states' primary sampling cities"
+              className={`mt-1.5 flex w-full items-center justify-between gap-1 text-left text-[10px] text-slate-400 transition dark:text-slate-500 ${
+                onOpenPrimaryCities
+                  ? 'cursor-pointer hover:text-sky-600 dark:hover:text-sky-400'
+                  : 'cursor-default'
+              }`}
+            >
+              <span className="truncate">Uses each state&apos;s primary city</span>
+              {onOpenPrimaryCities && (
+                <span className="shrink-0 font-medium underline decoration-dotted underline-offset-2">
+                  All 50
+                </span>
+              )}
+            </button>
           </div>
         </div>
       </div>
