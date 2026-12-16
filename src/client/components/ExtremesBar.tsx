@@ -250,55 +250,53 @@ export function ExtremesBar({
   return (
     <div
       aria-label="National weather extremes"
-      className={`no-print pointer-events-auto fixed left-3 z-20 flex flex-col gap-0.5 rounded-2xl border border-slate-200/80 bg-white/85 p-1.5 text-[11px] shadow-sm backdrop-blur-md md:top-20 dark:border-slate-700/60 dark:bg-slate-900/85 ${
+      className={`no-print pointer-events-auto fixed left-3 z-20 flex flex-col gap-0.5 rounded-2xl border border-slate-200/80 bg-white/85 p-1.5 text-[11px] shadow-sm backdrop-blur-md sm:min-w-44 md:top-20 dark:border-slate-700/60 dark:bg-slate-900/85 ${
         offsetForFilterBanner ? 'top-44' : 'top-28'
       }`}
     >
       <div className="mb-0.5 border-b border-slate-200/70 px-2 pt-0.5 pb-1 text-center text-[10px] font-semibold tracking-wider text-slate-500 uppercase dark:border-slate-700/60 dark:text-slate-400">
         State Extremes
       </div>
-      <div className="grid grid-cols-2 gap-x-1 gap-y-0.5">
-        {items.map((item) => {
-          const content = (
-            <>
-              <span className="flex shrink-0 items-center gap-1.5 sm:w-14">
-                {item.icon}
-                <span className="hidden text-slate-500 sm:inline dark:text-slate-400">
-                  {item.label}
-                </span>
+      {items.map((item) => {
+        const content = (
+          <>
+            <span className="flex items-center gap-1.5">
+              {item.icon}
+              <span className="hidden text-slate-500 sm:inline dark:text-slate-400">
+                {item.label}
               </span>
+            </span>
+            <span className="flex items-center gap-1.5 tabular-nums">
               {item.code && (
                 <span className="w-5 shrink-0 font-semibold text-slate-900 dark:text-white">
                   {item.code}
                 </span>
               )}
-              <span className={`ml-auto text-right font-medium tabular-nums ${item.valueClass}`}>
-                {item.value}
-              </span>
-            </>
-          );
-
-          return item.interactive ? (
-            <button
-              key={item.key}
-              type="button"
-              onClick={() => onSelectState(item.code)}
-              title={item.title}
-              className="flex w-full items-center gap-1.5 rounded-xl px-2 py-1 text-left whitespace-nowrap transition hover:bg-slate-100 dark:hover:bg-slate-800"
-            >
-              {content}
-            </button>
-          ) : (
-            <span
-              key={item.key}
-              title={item.title}
-              className="flex w-full items-center gap-1.5 px-2 py-1 whitespace-nowrap"
-            >
-              {content}
+              <span className={`font-medium ${item.valueClass}`}>{item.value}</span>
             </span>
-          );
-        })}
-      </div>
+          </>
+        );
+
+        return item.interactive ? (
+          <button
+            key={item.key}
+            type="button"
+            onClick={() => onSelectState(item.code)}
+            title={item.title}
+            className="grid w-full grid-cols-[auto_1fr] items-center gap-2 rounded-xl px-2 py-1 text-left whitespace-nowrap transition hover:bg-slate-100 sm:grid-cols-[4.25rem_1fr] dark:hover:bg-slate-800"
+          >
+            {content}
+          </button>
+        ) : (
+          <span
+            key={item.key}
+            title={item.title}
+            className="grid w-full grid-cols-[auto_1fr] items-center gap-2 px-2 py-1 whitespace-nowrap sm:grid-cols-[4.25rem_1fr]"
+          >
+            {content}
+          </span>
+        );
+      })}
     </div>
   );
 }
