@@ -63,6 +63,7 @@ interface TopBarProps {
   onSelectState: (code: string) => void;
   onRefresh: () => void;
   onOpenExport: () => void;
+  exportOpen?: boolean;
   onOpenTempConditions: () => void;
   tempConditionsOpen?: boolean;
   onOpenAbout?: () => void;
@@ -141,6 +142,7 @@ export function TopBar({
   onSelectState,
   onRefresh,
   onOpenExport,
+  exportOpen = false,
   onOpenTempConditions,
   tempConditionsOpen = false,
   onOpenAbout,
@@ -180,7 +182,7 @@ export function TopBar({
   useDismiss(openMenu !== null, () => setOpenMenu(null), [dateMenuRef, searchRef, settingsRef]);
 
   useEffect(() => {
-    if (aboutOpen || tempConditionsOpen) return;
+    if (aboutOpen || tempConditionsOpen || exportOpen) return;
     const onKey = (e: KeyboardEvent) => {
       const openSearch =
         ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') ||
@@ -192,7 +194,7 @@ export function TopBar({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [aboutOpen, tempConditionsOpen]);
+  }, [aboutOpen, tempConditionsOpen, exportOpen]);
 
   const searchResults = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -510,8 +512,14 @@ export function TopBar({
                 onOpenExport();
               }}
               aria-label="Print or export briefing"
+              aria-expanded={exportOpen}
+              aria-haspopup="dialog"
               title="Print / Export Briefing"
-              className="flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+              className={`flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-xl border transition ${
+                exportOpen
+                  ? 'border-sky-500 bg-sky-50 text-sky-700 dark:border-sky-400 dark:bg-sky-500/20 dark:text-sky-300'
+                  : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700'
+              }`}
             >
               <Printer size={15} />
             </button>

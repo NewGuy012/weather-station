@@ -6,7 +6,7 @@ import type {
   TimelinePoint,
   WeatherAlert,
 } from './types';
-import { TRACE_PRECIP_MM, clamp } from './units';
+import { TRACE_PRECIP_MM, clamp, toNullProto } from './units';
 import { getWmoInfo } from './wmoCodes';
 
 export type WeatherPhenomenon =
@@ -317,7 +317,7 @@ function specToPhenomenon(spec?: ShowcaseSpec): StatePhenomenon {
   );
 }
 
-const SHOWCASE_BY_STATE: Record<string, ShowcaseSpec> = {
+const SHOWCASE_BY_STATE: Record<string, ShowcaseSpec> = toNullProto({
   WA: { phenomenon: 'rain', strength: 0.9, windDeg: 235, windMph: 16, precipMm: 4.5 },
   OR: { phenomenon: 'rain', strength: 0.72, windDeg: 230, windMph: 13, precipMm: 2.8 },
   CA: { phenomenon: 'fog', strength: 0.8, windDeg: 280, windMph: 8, precipMm: 0 },
@@ -348,7 +348,7 @@ const SHOWCASE_BY_STATE: Record<string, ShowcaseSpec> = {
   ME: { phenomenon: 'drizzle', strength: 0.75, windDeg: 165, windMph: 10, precipMm: 0.4 },
   MA: { phenomenon: 'drizzle', strength: 0.7, windDeg: 170, windMph: 11, precipMm: 0.3 },
   HI: { phenomenon: 'rain', strength: 0.75, windDeg: 75, windMph: 14, precipMm: 2.4 },
-};
+});
 
 export function buildShowcasePhenomena(
   states: Record<string, StateWeatherSnapshot>,

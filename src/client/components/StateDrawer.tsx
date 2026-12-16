@@ -51,6 +51,7 @@ import {
   formatTempDelta,
   formatWind,
   isStaleResponse,
+  parseIsoMs,
   uvCategory,
 } from '../../shared/units';
 import { getWmoInfo } from '../../shared/wmoCodes';
@@ -234,9 +235,10 @@ function AlertsSection({
     if (!matchedFocusedId) return;
     setIsOpen(true);
     setExpandedAlertId(matchedFocusedId);
-    requestAnimationFrame(() => {
+    const rafId = requestAnimationFrame(() => {
       focusedItemRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
     });
+    return () => cancelAnimationFrame(rafId);
   }, [matchedFocusedId]);
 
   return (
@@ -594,9 +596,16 @@ export function StateDrawer({
 
   const activeProbLabel = formatPrecipProb(current.precipitationProb);
   const isActivelyWet = current.precipitationMm >= TRACE_PRECIP_MM;
+  const tzRefMs = parseIsoMs(resolvedTimestamp);
   const tzAbbr = useMemo(
-    () => (activeDetail?.timezone ? getLocalTimeZoneAbbr(new Date(), activeDetail.timezone) : null),
-    [activeDetail?.timezone],
+    () =>
+      activeDetail?.timezone
+        ? getLocalTimeZoneAbbr(
+            tzRefMs !== null ? new Date(tzRefMs) : new Date(),
+            activeDetail.timezone,
+          )
+        : null,
+    [activeDetail?.timezone, tzRefMs],
   );
   const precipSummaryParts = [
     `${mode === 'historical' ? 'Window' : 'Today'} ${formatPrecip(totalPrecipMm, unit)}`,
@@ -1031,8 +1040,8 @@ export function StateDrawer({
                 </div>
                 <div className="grid grid-cols-[minmax(2.75rem,max-content)_16px_minmax(1.875rem,auto)_minmax(24px,auto)_1fr_minmax(24px,auto)] items-center gap-x-2.5 gap-y-1.5 text-xs">
                   {daily.map((d, idx) => {
-                    const leftPct = ((d.tempMinF - weekMin) / weekSpan) * 100;
-                    const widthPct = Math.max(8, ((d.tempMaxF - d.tempMinF) / weekSpan) * 100);
+                    const widthPct = clamp(((d.tempMaxF - d.tempMinF) / weekSpan) * 100, 8, 100);
+                    const leftPct = clamp(((d.tempMinF - weekMin) / weekSpan) * 100, 0, 100 - widthPct);
                     const fullDateLabel = formatUtcDateLabel(d.date, 'full');
                     const dayLabel =
                       mode === 'live'
@@ -1075,7 +1084,7 @@ export function StateDrawer({
                         <span className="text-right tabular-nums text-[11px] text-slate-400">
                           {formatTemp(d.tempMinF, unit)}
                         </span>
-                        <div className="relative h-1 rounded-full bg-slate-200/80 dark:bg-slate-700/70">
+                        <div className="relative h-1 overflow-hidden rounded-full bg-slate-200/80 dark:bg-slate-700/70">
                           <div
                             className="absolute top-0 h-1 rounded-full bg-gradient-to-r from-sky-400 via-amber-400 to-orange-500"
                             style={{ left: `${leftPct}%`, width: `${widthPct}%` }}

@@ -79,8 +79,10 @@ export function formatTimeOnlyLabel(
 }
 
 export function formatHourShort(iso: string): string {
-  const h = Number(iso.slice(11, 13));
-  if (Number.isNaN(h)) return iso.slice(11, 16);
+  const raw = iso.slice(11, 13);
+  if (!/^\d{2}$/.test(raw)) return iso.slice(11, 16);
+  const h = Number(raw);
+  if (h > 23) return iso.slice(11, 16);
   if (h === 0) return '12a';
   if (h === 12) return '12p';
   return h > 12 ? `${h - 12}p` : `${h}a`;

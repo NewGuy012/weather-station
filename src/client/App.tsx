@@ -789,6 +789,9 @@ export function App() {
   const isMapForecastView = Boolean(filteredMapView?.forecastDetails);
   const mapDisplayStates = filteredMapView ? filteredMapView.states : (dataset?.states ?? {});
   const mapUseTimeline = isMapForecastView ? false : useTimeline;
+  const mapReferenceTimestamp = isMapForecastView
+    ? (filteredMapView?.forecastDetails?.previewSlot?.date ?? activeReferenceTimestamp)
+    : activeReferenceTimestamp;
   const activeAlertsByState =
     mode === 'live' && !isForecastPreview && !isMapForecastView ? alertsData?.byState : undefined;
   const activeDetail = stateDetail?.code === selectedCode ? stateDetail : null;
@@ -1054,6 +1057,7 @@ export function App() {
           }
           setExportOpen(true);
         }}
+        exportOpen={exportOpen}
         onOpenTempConditions={() => setTempConditionsOpen(true)}
         tempConditionsOpen={tempConditionsOpen}
         onOpenAbout={() => {
@@ -1094,7 +1098,7 @@ export function App() {
           unit={unit}
           timelineIndex={timelineIndex}
           useTimeline={mapUseTimeline}
-          referenceTimestamp={activeReferenceTimestamp}
+          referenceTimestamp={mapReferenceTimestamp}
           onSelectState={handleSelectState}
           mode={mode}
           metric={metric}
@@ -1140,7 +1144,7 @@ export function App() {
             isDark={theme === 'dark'}
             timelineIndex={timelineIndex}
             useTimeline={mapUseTimeline}
-            referenceTimestamp={activeReferenceTimestamp}
+            referenceTimestamp={mapReferenceTimestamp}
             selectedCode={selectedCode}
             onSelectState={handleSelectState}
             alertsByState={activeAlertsByState}

@@ -143,23 +143,24 @@ const PRECIP_SCALES: Record<PrecipView, ScaleSpec> = {
   },
 };
 
+const TEMP_SCALE_BASE = {
+  unitLabel: (u: TempUnit) => `°${u}`,
+  stops: TEMP_STOPS,
+  formatMapValue: (v: number | null, u: TempUnit) => fmtNull(v, (n) => formatTemp(n, u)),
+  formatStopLabel: (v: number, u: TempUnit, s: string) => `${convertTemp(v, u)}°${s}`,
+};
+
 const METRIC_SCALES: Record<MetricLayer, ScaleSpec> = {
   temperature: {
+    ...TEMP_SCALE_BASE,
     id: 'temperature',
     label: 'Temperature',
-    unitLabel: (u) => `°${u}`,
-    stops: TEMP_STOPS,
-    formatMapValue: (v, u) => (v === null ? '—' : formatTemp(v, u)),
-    formatStopLabel: (v, u, s) => `${convertTemp(v, u)}°${s}`,
     extract: (s) => s.temperatureF,
   },
   apparentTemperature: {
+    ...TEMP_SCALE_BASE,
     id: 'apparentTemperature',
     label: 'Feels Like',
-    unitLabel: (u) => `°${u}`,
-    stops: TEMP_STOPS,
-    formatMapValue: (v, u) => (v === null ? '—' : formatTemp(v, u)),
-    formatStopLabel: (v, u, s) => `${convertTemp(v, u)}°${s}`,
     extract: (s) => s.apparentTemperatureF,
   },
   temperatureAnomaly: {

@@ -890,6 +890,7 @@ export function MapCanvas({
                     onMouseMove={hoverPoly}
                     onMouseLeave={() => {
                       setHoveredAlert((prev) => (prev?.id === poly.id ? null : prev));
+                      setHovered(null);
                     }}
                     onClick={(e) => {
                       e.stopPropagation();
