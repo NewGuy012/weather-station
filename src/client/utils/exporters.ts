@@ -28,6 +28,7 @@ import {
   evaluateForecastSearch,
   getForecastMetricTempF,
 } from './forecastSearch';
+import { MAP_HEIGHT, MAP_WIDTH } from './mapGeometry';
 import { resolveStateSlice } from './scales';
 import {
   type ParsedTempCondition,
@@ -977,6 +978,35 @@ export function triggerDownload(filename: string, content: BlobPart, mimeType: s
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+export function computePngMapLayout(
+  outW = 1950,
+  headerH = 110,
+  mapH = 1220,
+  padLeft = 64,
+  padRight = 16,
+) {
+  const vbX = -padLeft;
+  const vbW = MAP_WIDTH + padLeft + padRight;
+  const vbH = MAP_HEIGHT;
+  const scale = Math.min(outW / vbW, mapH / vbH);
+  const svgW = vbW * scale;
+  const svgH = vbH * scale;
+  const svgX = (outW - svgW) / 2;
+  const svgY = headerH + (mapH - svgH) / 2;
+  return {
+    viewBox: `${vbX} 0 ${vbW} ${vbH}`,
+    scale,
+    svgX,
+    svgY,
+    svgW,
+    svgH,
+    canvasX: svgX + padLeft * scale,
+    canvasY: svgY,
+    canvasW: MAP_WIDTH * scale,
+    canvasH: svgH,
+  };
+}
+
 export async function exportMapAsPng(
   mapStageEl: HTMLDivElement,
   title: string,
@@ -988,6 +1018,7 @@ export async function exportMapAsPng(
   const headerH = 110;
   const mapH = 1220;
   const outH = headerH + mapH;
+  const layout = computePngMapLayout(outW, headerH, mapH);
 
   const canvas = document.createElement('canvas');
   canvas.width = outW;
@@ -1011,8 +1042,10 @@ export async function exportMapAsPng(
 
   const drawSvg = async (svg: SVGSVGElement) => {
     const clone = svg.cloneNode(true) as SVGSVGElement;
-    clone.setAttribute('width', String(outW));
-    clone.setAttribute('height', String(mapH));
+    clone.setAttribute('viewBox', layout.viewBox);
+    clone.setAttribute('overflow', 'visible');
+    clone.setAttribute('width', String(layout.svgW));
+    clone.setAttribute('height', String(layout.svgH));
     clone.setAttribute('font-family', '-apple-system, BlinkMacSystemFont, Inter, sans-serif');
     if (options?.includedCodes) {
       const allowed = options.includedCodes;
@@ -1032,14 +1065,14 @@ export async function exportMapAsPng(
     const url = URL.createObjectURL(new Blob([xml], { type: 'image/svg+xml;charset=utf-8' }));
     try {
       const img = new Image();
-      img.width = outW;
-      img.height = mapH;
+      img.width = layout.svgW;
+      img.height = layout.svgH;
       await new Promise<void>((resolve, reject) => {
         img.onload = () => resolve();
         img.onerror = () => reject(new Error('SVG rasterize failed'));
         img.src = url;
       });
-      ctx.drawImage(img, 0, headerH, outW, mapH);
+      ctx.drawImage(img, layout.svgX, layout.svgY, layout.svgW, layout.svgH);
     } finally {
       URL.revokeObjectURL(url);
     }
@@ -1051,7 +1084,7 @@ export async function exportMapAsPng(
     const op = Number(layerCanvas.style.opacity || '1');
     ctx.save();
     ctx.globalAlpha = Number.isFinite(op) ? op : 1;
-    ctx.drawImage(layerCanvas, 0, headerH, outW, mapH);
+    ctx.drawImage(layerCanvas, layout.canvasX, layout.canvasY, layout.canvasW, layout.canvasH);
     ctx.restore();
   }
   if (svgs[1]) await drawSvg(svgs[1]);

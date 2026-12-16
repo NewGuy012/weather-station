@@ -159,15 +159,15 @@ export function useWeatherEndpoint<T>(
   const [data, setData] = useState<T | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const prevTickRef = useRef(refreshTick);
+  const handledTickRef = useRef(refreshTick);
   const keepPreviousRef = useRef(keepPrevious);
   keepPreviousRef.current = keepPrevious;
 
   useEffect(() => {
-    const forceRefresh = refreshTick !== prevTickRef.current;
-    prevTickRef.current = refreshTick;
+    const forceRefresh = refreshTick !== handledTickRef.current;
 
     if (!url) {
+      handledTickRef.current = refreshTick;
       if (clearOnNull) setData(null);
       setLoading(false);
       setError(null);
@@ -176,6 +176,7 @@ export function useWeatherEndpoint<T>(
 
     const cached = !forceRefresh ? getCachedApiEntry<T>(url) : null;
     if (cached) {
+      handledTickRef.current = refreshTick;
       setData(cached);
       setLoading(false);
       setError(null);
@@ -197,7 +198,10 @@ export function useWeatherEndpoint<T>(
         setError(err instanceof Error ? err.message : fallbackError);
       })
       .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
+        if (!controller.signal.aborted) {
+          handledTickRef.current = refreshTick;
+          setLoading(false);
+        }
       });
 
     return () => controller.abort();

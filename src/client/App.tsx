@@ -94,6 +94,13 @@ function useStoredState<T>(
 const LIVE_BACKGROUND_REFRESH_MS = 15 * 60_000;
 const MIN_VISIBILITY_RETRY_GAP_MS = 10_000;
 
+export function shouldApplySilentRefresh(
+  prev: WeatherDatasetResponse | null,
+  next: WeatherDatasetResponse,
+): boolean {
+  return !isStaleResponse(next) || !isStaleResponse(prev) || next.fetchedAt !== prev?.fetchedAt;
+}
+
 function readInitialUrlState(): ParsedUrlState {
   return typeof window !== 'undefined' ? parseUrlState(window.location.search) : {};
 }
@@ -327,7 +334,7 @@ export function App() {
         const prevDataset = datasetRef.current;
         const nextIsStale = isStaleResponse(json);
         setErrorMsg(null);
-        if (!opts.silent || !nextIsStale || json.fetchedAt !== prevDataset?.fetchedAt) {
+        if (!opts.silent || shouldApplySilentRefresh(prevDataset, json)) {
           setDataset(json);
         }
 
@@ -424,18 +431,19 @@ export function App() {
     return `${ts.slice(0, 11)}${String(bucketHour).padStart(2, '0')}:00:00Z`;
   }, [mode, dataset, timelineIndex, startDate]);
 
-  const prevRadarRetryRef = useRef(radarRetryTick);
+  const handledRadarRetryRef = useRef(radarRetryTick);
 
   useEffect(() => {
-    const forceRefresh = radarRetryTick !== prevRadarRetryRef.current;
-    prevRadarRetryRef.current = radarRetryTick;
+    const forceRefresh = radarRetryTick !== handledRadarRetryRef.current;
 
     if (!showRadar) {
+      handledRadarRetryRef.current = radarRetryTick;
       setRadarFramesLoading(false);
       setRadarUnavailable(false);
       return;
     }
     if (mode === 'historical') {
+      handledRadarRetryRef.current = radarRetryTick;
       setRadarFramesLoading(false);
       setRadarFallback(false);
       setRadarUnavailable(false);
@@ -471,7 +479,10 @@ export function App() {
         }
       })
       .finally(() => {
-        if (!controller.signal.aborted) setRadarFramesLoading(false);
+        if (!controller.signal.aborted) {
+          handledRadarRetryRef.current = radarRetryTick;
+          setRadarFramesLoading(false);
+        }
       });
 
     return () => controller.abort();
@@ -891,26 +902,33 @@ export function App() {
   useEffect(() => {
     if (typeof window === 'undefined' || mode !== 'live' || !liveDataset) return;
 
-    const triggerSilentRefresh = (resetBackoff = false) => {
-      if (isLoadingRef.current || (typeof document !== 'undefined' && document.hidden)) return;
+    let cancelled = false;
+
+    const triggerSilentRefresh = (resetBackoff = false): Promise<void> => {
+      if (isLoadingRef.current || (typeof document !== 'undefined' && document.hidden)) {
+        return Promise.resolve();
+      }
       lastAutoAttemptMsRef.current = Date.now();
       if (resetBackoff) {
         setStaleRetryAttempt(0);
       } else if (isStale) {
         setStaleRetryAttempt((n) => n + 1);
       }
-      void loadDataset({ targetMode: 'live', silent: true });
+      return loadDataset({ targetMode: 'live', silent: true });
     };
 
     const onOnline = () => {
       if (!isStale) return;
       if (Date.now() - lastAutoAttemptMsRef.current < MIN_VISIBILITY_RETRY_GAP_MS) return;
-      triggerSilentRefresh(true);
+      void triggerSilentRefresh(true);
     };
     window.addEventListener('online', onOnline);
 
     if (!tabVisible) {
-      return () => window.removeEventListener('online', onOnline);
+      return () => {
+        cancelled = true;
+        window.removeEventListener('online', onOnline);
+      };
     }
 
     const liveAgeMs = (() => {
@@ -924,15 +942,29 @@ export function App() {
       const gapOk = Date.now() - lastAutoAttemptMsRef.current >= MIN_VISIBILITY_RETRY_GAP_MS;
       if (gapOk && (isStale || liveAgeMs >= LIVE_BACKGROUND_REFRESH_MS)) {
         nextAttempt = isStale ? 1 : staleRetryAttempt;
-        triggerSilentRefresh(isStale);
+        void triggerSilentRefresh(isStale);
       }
     }
 
     let timerId: number | undefined;
+    const scheduleHealthyPoll = (delayMs: number) => {
+      if (cancelled) return;
+      timerId = window.setTimeout(() => {
+        void (async () => {
+          const prevSnapshot = datasetRef.current;
+          await triggerSilentRefresh(false);
+          // Re-arm polling if silent failure or concurrent load left dataset state unchanged
+          if (!cancelled && datasetRef.current === prevSnapshot) {
+            scheduleHealthyPoll(LIVE_BACKGROUND_REFRESH_MS);
+          }
+        })();
+      }, delayMs);
+    };
+
     if (isStale) {
       if (nextAttempt < MAX_STALE_AUTO_RETRIES) {
         timerId = window.setTimeout(
-          () => triggerSilentRefresh(false),
+          () => void triggerSilentRefresh(false),
           getStaleRetryDelayMs(nextAttempt),
         );
       }
@@ -941,10 +973,11 @@ export function App() {
         liveAgeMs < 24 * 60 * 60_000
           ? Math.max(60_000, LIVE_BACKGROUND_REFRESH_MS - liveAgeMs)
           : LIVE_BACKGROUND_REFRESH_MS;
-      timerId = window.setTimeout(() => triggerSilentRefresh(false), remainingMs);
+      scheduleHealthyPoll(remainingMs);
     }
 
     return () => {
+      cancelled = true;
       window.removeEventListener('online', onOnline);
       if (timerId !== undefined) window.clearTimeout(timerId);
     };

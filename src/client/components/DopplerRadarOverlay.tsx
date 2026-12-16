@@ -79,13 +79,10 @@ type WorkCanvas = {
   ctx: OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D | null;
 };
 
-type ScratchSlot = RadarRegion | 'out';
-
-const scratchPool: Record<ScratchSlot, WorkCanvas | null> = {
+const scratchPool: Record<RadarRegion, WorkCanvas | null> = {
   conus: null,
   alaska: null,
   hawaii: null,
-  out: null,
 };
 
 function createWorkCanvas(w: number, h: number): WorkCanvas {
@@ -99,11 +96,11 @@ function createWorkCanvas(w: number, h: number): WorkCanvas {
   return { canvas, ctx: canvas.getContext('2d') };
 }
 
-function getScratchCanvas(slot: ScratchSlot, w: number, h: number): WorkCanvas {
-  let entry = scratchPool[slot];
+function getScratchCanvas(region: RadarRegion, w: number, h: number): WorkCanvas {
+  let entry = scratchPool[region];
   if (!entry) {
     entry = createWorkCanvas(w, h);
-    scratchPool[slot] = entry;
+    scratchPool[region] = entry;
   } else if (entry.canvas.width !== w || entry.canvas.height !== h) {
     entry.canvas.width = w;
     entry.canvas.height = h;
@@ -293,10 +290,7 @@ export function DopplerRadarOverlay({
           if (px !== 0) dst32[i] = px;
         }
 
-        const { canvas: off, ctx: octx } = getScratchCanvas('out', WORK_W, WORK_H);
-        if (!octx) return null;
-        octx.putImageData(outImg, 0, 0);
-        const bitmap = await createImageBitmap(off);
+        const bitmap = await createImageBitmap(outImg);
         if (controller.signal.aborted) {
           bitmap.close();
           return null;
