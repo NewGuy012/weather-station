@@ -173,43 +173,41 @@ export function AboutModal({
         </div>
 
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
-          <p className="text-xs leading-relaxed text-slate-500 dark:text-slate-400">
-            Statewide metrics sample each state&apos;s primary city (or top 10 cities in Detailed
-            State Mode).
-          </p>
-
-          <section
-            aria-labelledby="about-primary-cities-heading"
-            className="overflow-hidden rounded-xl border border-slate-200/90 bg-slate-50/40 dark:border-slate-800 dark:bg-slate-950/35"
-          >
-            <button
-              id="about-primary-cities-heading"
-              type="button"
-              onClick={() => setPrimaryCitiesOpen((v) => !v)}
-              aria-expanded={primaryCitiesOpen}
-              className="flex w-full cursor-pointer items-center justify-between gap-2 px-3 py-2.5 text-left transition hover:bg-slate-100/70 dark:hover:bg-slate-800/50"
+          <section aria-labelledby="about-sampling-heading" className="space-y-2">
+            <h3
+              id="about-sampling-heading"
+              className="text-[11px] font-semibold tracking-wider text-slate-400 uppercase"
             >
-              <span className="inline-flex items-center gap-2 text-xs font-semibold text-slate-900 dark:text-white">
-                <MapPinned size={14} className="shrink-0 text-sky-600 dark:text-sky-400" />
-                <span>Primary Cities (50 States)</span>
-              </span>
-              <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-400">
-                <span>{primaryCitiesOpen ? 'Hide' : 'View list'}</span>
-                <ChevronDown
-                  size={13}
-                  className={`transition-transform ${primaryCitiesOpen ? 'rotate-180' : ''}`}
-                />
-              </span>
-            </button>
+              State Sampling
+            </h3>
+            <p className="text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+              Each state uses one fixed primary city—usually its largest city or capital—rather than
+              a statewide average. Readings pull Open-Meteo model grid data (2 m air temperature) at
+              those coordinates, with live snapshots cached for 15 minutes.
+            </p>
 
-            {primaryCitiesOpen && (
-              <div className="border-t border-slate-200/80 dark:border-slate-800">
-                <p className="border-b border-slate-200/60 px-3 py-2 text-[11.5px] leading-relaxed text-slate-500 dark:border-slate-800/80 dark:text-slate-400">
-                  Each state uses one fixed primary city—usually its largest city or capital—rather
-                  than a statewide average. Readings pull Open-Meteo model grid data (2 m air
-                  temperature) at those coordinates, with live snapshots cached for 15 minutes.
-                </p>
-                <div className="grid max-h-56 grid-cols-1 gap-1 overflow-y-auto p-2 sm:grid-cols-2">
+            <div className="overflow-hidden rounded-xl border border-slate-200/90 bg-slate-50/40 dark:border-slate-800 dark:bg-slate-950/35">
+              <button
+                type="button"
+                onClick={() => setPrimaryCitiesOpen((v) => !v)}
+                aria-expanded={primaryCitiesOpen}
+                className="flex w-full cursor-pointer items-center justify-between gap-2 px-3 py-2.5 text-left transition hover:bg-slate-100/70 dark:hover:bg-slate-800/50"
+              >
+                <span className="inline-flex items-center gap-2 text-xs font-semibold text-slate-900 dark:text-white">
+                  <MapPinned size={14} className="shrink-0 text-sky-600 dark:text-sky-400" />
+                  <span>Primary Cities (50 States)</span>
+                </span>
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-400">
+                  <span>{primaryCitiesOpen ? 'Hide' : 'View list'}</span>
+                  <ChevronDown
+                    size={13}
+                    className={`transition-transform ${primaryCitiesOpen ? 'rotate-180' : ''}`}
+                  />
+                </span>
+              </button>
+
+              {primaryCitiesOpen && (
+                <div className="grid max-h-56 grid-cols-1 gap-1 overflow-y-auto border-t border-slate-200/80 p-2 sm:grid-cols-2 dark:border-slate-800">
                   {US_STATES.map((st) => (
                     <button
                       key={st.code}
@@ -235,8 +233,8 @@ export function AboutModal({
                     </button>
                   ))}
                 </div>
-              </div>
-            )}
+              )}
+            </div>
           </section>
 
           <section aria-labelledby="about-datasources-heading" className="space-y-2">

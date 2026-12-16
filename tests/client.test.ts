@@ -757,6 +757,11 @@ describe('Client UI Smoke Tests', () => {
     expect(aboutModalHtml).toContain('d3-geo');
     expect(aboutModalHtml).toContain('React &amp; React DOM');
     expect(aboutModalHtml).toContain('Tailwind CSS');
+    expect(aboutModalHtml).toContain('State Sampling');
+    expect(aboutModalHtml).toContain('fixed primary city');
+    expect(aboutModalHtml).toContain('Open-Meteo model grid data');
+    expect(aboutModalHtml).toContain('cached for 15 minutes');
+    expect(aboutModalHtml).not.toContain('Detailed State Mode');
     expect(aboutModalHtml).toContain('Primary Cities (50 States)');
     expect(aboutModalHtml).not.toContain('Cheyenne');
 
@@ -768,9 +773,6 @@ describe('Client UI Smoke Tests', () => {
         onSelectState: () => {},
       }),
     );
-    expect(aboutExpandedHtml).toContain('fixed primary city');
-    expect(aboutExpandedHtml).toContain('Open-Meteo model grid data');
-    expect(aboutExpandedHtml).toContain('cached for 15 minutes');
     expect(aboutExpandedHtml).toContain('Los Angeles');
     expect(aboutExpandedHtml).toContain('Cheyenne');
 
