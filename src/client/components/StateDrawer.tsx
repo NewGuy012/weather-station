@@ -645,6 +645,8 @@ export function StateDrawer({
     const target = (selectedCity || activeDetail?.city || snapshot.city).toLowerCase();
     return cityOptions.find((n) => n.toLowerCase() === target) ?? cityOptions[0] ?? '';
   }, [cityOptions, selectedCity, activeDetail?.city, snapshot.city]);
+  const primaryCityLower = meta.primaryCity.toLowerCase();
+  const isPrimaryCitySelected = activeCityValue.toLowerCase() === primaryCityLower;
 
   return (
     <aside
@@ -736,7 +738,9 @@ export function StateDrawer({
                     value={cityName}
                     className="bg-white text-slate-900 dark:bg-slate-900 dark:text-slate-100"
                   >
-                    {cityName}
+                    {cityName.toLowerCase() === primaryCityLower
+                      ? `${cityName} (Primary)`
+                      : cityName}
                   </option>
                 ))}
               </select>
@@ -780,6 +784,20 @@ export function StateDrawer({
             </span>
           )}
         </div>
+
+        {!isPrimaryCitySelected && (
+          <div className="mt-1 flex items-center gap-1 text-[11px] text-slate-400 dark:text-slate-500">
+            <span>State map samples</span>
+            <button
+              type="button"
+              onClick={() => onSelectCity(meta.primaryCity)}
+              onPointerDown={(e) => e.stopPropagation()}
+              className="cursor-pointer font-medium text-sky-600 hover:underline dark:text-sky-400"
+            >
+              {meta.primaryCity}
+            </button>
+          </div>
+        )}
       </div>
 
       <div className="flex-1 space-y-2.5 overflow-y-auto px-4 py-3">
