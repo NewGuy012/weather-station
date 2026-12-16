@@ -775,6 +775,13 @@ describe('Client UI Smoke Tests', () => {
     );
     expect(aboutExpandedHtml).toContain('Los Angeles');
     expect(aboutExpandedHtml).toContain('Cheyenne');
+    expect(aboutExpandedHtml).toContain('<div class="flex flex-col gap-1">');
+    expect(aboutExpandedHtml.indexOf('Missouri')).toBeLessThan(
+      aboutExpandedHtml.indexOf('</div><div class="flex flex-col gap-1">'),
+    );
+    expect(aboutExpandedHtml.indexOf('</div><div class="flex flex-col gap-1">')).toBeLessThan(
+      aboutExpandedHtml.indexOf('Montana'),
+    );
 
     const healthyTopBarHtml = renderToStaticMarkup(
       createElement(TopBar, {
