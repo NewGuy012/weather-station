@@ -768,7 +768,9 @@ describe('Client UI Smoke Tests', () => {
         onSelectState: () => {},
       }),
     );
-    expect(aboutExpandedHtml).toContain('These cities are used to represent each state&#x27;s temperature.');
+    expect(aboutExpandedHtml).toContain('fixed primary city');
+    expect(aboutExpandedHtml).toContain('Open-Meteo model grid data');
+    expect(aboutExpandedHtml).toContain('cached for 15 minutes');
     expect(aboutExpandedHtml).toContain('Los Angeles');
     expect(aboutExpandedHtml).toContain('Cheyenne');
 

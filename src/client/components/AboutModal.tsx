@@ -205,7 +205,9 @@ export function AboutModal({
             {primaryCitiesOpen && (
               <div className="border-t border-slate-200/80 dark:border-slate-800">
                 <p className="border-b border-slate-200/60 px-3 py-2 text-[11.5px] leading-relaxed text-slate-500 dark:border-slate-800/80 dark:text-slate-400">
-                  These cities are used to represent each state&apos;s temperature.
+                  Each state uses one fixed primary city—usually its largest city or capital—rather
+                  than a statewide average. Readings pull Open-Meteo model grid data (2 m air
+                  temperature) at those coordinates, with live snapshots cached for 15 minutes.
                 </p>
                 <div className="grid max-h-56 grid-cols-1 gap-1 overflow-y-auto p-2 sm:grid-cols-2">
                   {US_STATES.map((st) => (
