@@ -53,7 +53,7 @@ import { createTempCondition, getSnapshotSearchExamples } from '../utils/tempCon
 import { formatTimestampLabel } from '../utils/time';
 import { useDismiss } from '../utils/useDismiss';
 import { CircularProgress } from './CircularProgress';
-import { TempFilterPanel, filterPillClass as pillClass } from './TempFilterPanel';
+import { ForecastPreviewDayPills, TempFilterPanel, filterPillClass as pillClass } from './TempFilterPanel';
 import { WeatherIcon } from './WeatherIcon';
 
 type SortColumn = 'name' | 'temp' | 'precip' | 'wind' | 'humidity' | 'uv';
@@ -738,28 +738,16 @@ export function TempConditionsModal({
                           : ''}
                     </span>
 
-                    {isForecast && referencedSlots.length > 1 && (
-                      <div className="flex items-center gap-1.5">
-                        <span className="text-[11px] text-slate-400">Details day:</span>
-                        <div className="flex items-center rounded-lg bg-slate-100 p-0.5 text-[11px] font-medium dark:bg-slate-800">
-                          {referencedSlots.map((slot) => {
-                            const active = activePreviewSlot?.offset === slot.offset;
-                            return (
-                              <button
-                                key={slot.offset}
-                                type="button"
-                                onClick={() =>
-                                  onFilterChange({ ...filter, forecastPreviewOffset: slot.offset })
-                                }
-                                aria-pressed={active}
-                                className={pillClass(active, 'px-2 py-0.5')}
-                              >
-                                {slot.shortLabel}
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
+                    {isForecast && (
+                      <ForecastPreviewDayPills
+                        slots={referencedSlots}
+                        activeOffset={activePreviewSlot?.offset}
+                        onSelect={(offset) =>
+                          onFilterChange({ ...filter, forecastPreviewOffset: offset })
+                        }
+                        label="Details day:"
+                        groupClassName="rounded-lg bg-slate-100 p-0.5 text-[11px] font-medium dark:bg-slate-800"
+                      />
                     )}
                   </div>
 

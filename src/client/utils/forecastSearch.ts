@@ -61,9 +61,18 @@ export interface ForecastSearchMatch {
   checks: ForecastConditionCheck[];
 }
 
+export interface ParsedForecastCondition {
+  dayOffset: ForecastDayOffset;
+  date: string;
+  tempMetric: ForecastTempMetric;
+  operator: TempConditionOperator;
+  threshold: number;
+}
+
 export interface ForecastSearchEvaluation {
   slots: ResolvedForecastDaySlot[];
   matches: ForecastSearchMatch[];
+  activeConditions: ParsedForecastCondition[];
   activeConditionCount: number;
   filterSummary: string | null;
   emptyReason: string | null;
@@ -306,12 +315,23 @@ export function evaluateForecastSearch(
     return {
       slots,
       matches: [],
+      activeConditions: [],
       activeConditionCount: 0,
       filterSummary: null,
       emptyReason: `Enter a temperature threshold in °${unit} to search forecasted states.`,
       referencedOffsets,
     };
   }
+
+  const activeConditions: ParsedForecastCondition[] = parsedConditions.map(
+    ({ cond, slot, threshold }) => ({
+      dayOffset: slot.offset,
+      date: slot.date,
+      tempMetric: cond.tempMetric,
+      operator: cond.operator,
+      threshold,
+    }),
+  );
 
   const sortedStates = Object.values(forecast.states).sort((a, b) => a.name.localeCompare(b.name));
   const matches: ForecastSearchMatch[] = [];
@@ -366,6 +386,7 @@ export function evaluateForecastSearch(
   return {
     slots,
     matches,
+    activeConditions,
     activeConditionCount: parsedConditions.length,
     filterSummary: summaryParts.join(joinerSymbol),
     emptyReason:

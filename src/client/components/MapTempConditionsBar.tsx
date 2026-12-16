@@ -1,7 +1,7 @@
 import { CalendarSearch, ChevronRight, Thermometer, X } from './Icons';
 import type { StatesForecastResponse } from '../../shared/types';
 import type { ExportFilterConfig, ResolvedForecastExportDetails } from '../utils/exporters';
-import { filterPillClass } from './TempFilterPanel';
+import { ForecastPreviewDayPills } from './TempFilterPanel';
 
 interface MapTempConditionsBarProps {
   open: boolean;
@@ -67,28 +67,15 @@ export function MapTempConditionsBar({
           <ChevronRight size={13} className="shrink-0 text-sky-600 dark:text-sky-300" />
         </button>
 
-        {isForecast && referencedSlots.length > 1 && (
-          <div
-            role="group"
-            aria-label="Map forecast preview day"
-            className="flex items-center rounded-xl bg-slate-100 p-0.5 text-[11px] font-medium dark:bg-slate-800"
-          >
-            {referencedSlots.map((slot) => {
-              const active = previewSlot?.offset === slot.offset;
-              return (
-                <button
-                  key={slot.offset}
-                  type="button"
-                  onClick={() => onUpdateFilter({ ...filter, forecastPreviewOffset: slot.offset })}
-                  aria-pressed={active}
-                  title={`Show ${slot.label} temperatures on map`}
-                  className={filterPillClass(active, 'px-2 py-0.5')}
-                >
-                  {slot.shortLabel}
-                </button>
-              );
-            })}
-          </div>
+        {isForecast && (
+          <ForecastPreviewDayPills
+            slots={referencedSlots}
+            activeOffset={previewSlot?.offset}
+            onSelect={(offset) => onUpdateFilter({ ...filter, forecastPreviewOffset: offset })}
+            ariaLabel="Map forecast preview day"
+            groupClassName="rounded-xl bg-slate-100 p-0.5 text-[11px] font-medium dark:bg-slate-800"
+            buttonTitle={(slot) => `Show ${slot.label} temperatures on map`}
+          />
         )}
 
         <button

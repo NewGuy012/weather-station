@@ -22,6 +22,7 @@ import {
   FORECAST_TEMP_METRICS,
   type ForecastDayOffset,
   type ForecastTempMetric,
+  type ResolvedForecastDaySlot,
   getForecastTempRange,
   resolveForecastDaySlots,
 } from '../utils/forecastSearch';
@@ -35,6 +36,52 @@ export const filterPillClass = (active: boolean, extra = '') =>
 
 export const filterSecondaryBtnClass =
   'cursor-pointer rounded-lg border border-slate-200 bg-white px-2.5 py-1 font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-40 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700';
+
+export function ForecastPreviewDayPills({
+  slots,
+  activeOffset,
+  onSelect,
+  label,
+  ariaLabel,
+  groupClassName = 'rounded-lg bg-slate-200/70 p-0.5 font-medium dark:bg-slate-800',
+  buttonTitle,
+}: {
+  slots: readonly ResolvedForecastDaySlot[];
+  activeOffset?: ForecastDayOffset;
+  onSelect: (offset: ForecastDayOffset) => void;
+  label?: string;
+  ariaLabel?: string;
+  groupClassName?: string;
+  buttonTitle?: (slot: ResolvedForecastDaySlot) => string;
+}) {
+  if (slots.length <= 1) return null;
+  const group = (
+    <div role="group" aria-label={ariaLabel} className={`flex items-center ${groupClassName}`}>
+      {slots.map((slot) => {
+        const active = activeOffset === slot.offset;
+        return (
+          <button
+            key={slot.offset}
+            type="button"
+            onClick={() => onSelect(slot.offset)}
+            aria-pressed={active}
+            title={buttonTitle?.(slot)}
+            className={filterPillClass(active, 'px-2 py-0.5')}
+          >
+            {slot.shortLabel}
+          </button>
+        );
+      })}
+    </div>
+  );
+  if (!label) return group;
+  return (
+    <div className="flex items-center gap-1.5">
+      <span className="text-[11px] text-slate-400">{label}</span>
+      {group}
+    </div>
+  );
+}
 
 interface TempFilterPanelProps {
   filter: ExportFilterConfig;
@@ -253,28 +300,13 @@ export function TempFilterPanel({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 text-[11px]">
-          {!onQuickDayChange && isForecast && referencedSlots.length > 1 && (
-            <div className="flex items-center gap-1">
-              <span className="text-slate-400">Day:</span>
-              <div className="flex items-center rounded-lg bg-slate-200/70 p-0.5 font-medium dark:bg-slate-800">
-                {referencedSlots.map((slot) => {
-                  const active = previewSlot?.offset === slot.offset;
-                  return (
-                    <button
-                      key={slot.offset}
-                      type="button"
-                      onClick={() =>
-                        onUpdateFilter({ ...filter, forecastPreviewOffset: slot.offset })
-                      }
-                      aria-pressed={active}
-                      className={filterPillClass(active, 'px-2 py-0.5')}
-                    >
-                      {slot.shortLabel}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
+          {!onQuickDayChange && isForecast && (
+            <ForecastPreviewDayPills
+              slots={referencedSlots}
+              activeOffset={previewSlot?.offset}
+              onSelect={(offset) => onUpdateFilter({ ...filter, forecastPreviewOffset: offset })}
+              label="Day:"
+            />
           )}
           <span className="font-medium text-slate-500 tabular-nums dark:text-slate-400">
             <span className="font-semibold text-slate-800 dark:text-slate-200">{matchedCount}</span> of{' '}

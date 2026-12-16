@@ -370,14 +370,14 @@ export function resolveFilteredMapView(
 ): ResolvedFilteredMapView {
   const effectiveFilter: ExportFilterConfig =
     filter.mode === 'temperature' ? filter : { ...filter, mode: 'temperature' };
-  const details = resolveForecastExportDetails(
-    effectiveFilter,
-    forecast,
-    unit,
-    timeZoneMode,
-    localNow,
-  );
   if (effectiveFilter.tempSource === 'forecast') {
+    const details = resolveForecastExportDetails(
+      effectiveFilter,
+      forecast,
+      unit,
+      timeZoneMode,
+      localNow,
+    );
     if (!details) {
       return {
         states: {},
@@ -415,33 +415,24 @@ export function resolveFilteredMapView(
     };
   }
 
-  const snapshotFilter: ExportFilterConfig = {
-    ...effectiveFilter,
-    mode: 'temperature',
-    tempSource: 'snapshot',
-  };
-  const selection = resolveExportSelection(
+  const snapshotEval = evaluateSnapshotTempConditions(
     dataset,
-    'custom',
-    snapshotFilter,
+    effectiveFilter,
     unit,
     timelineIndex,
     useTimeline,
-    null,
-    timeZoneMode,
-    localNow,
   );
   const states: Record<string, StateWeatherSnapshot> = {};
-  for (const snap of selection.states) {
+  for (const snap of snapshotEval.matches) {
     states[snap.code] = snap;
   }
   return {
     states,
-    matchedCount: selection.states.length,
+    matchedCount: snapshotEval.matches.length,
     totalCount: Object.keys(dataset.states).length,
-    filterSummary: selection.filterSummary,
+    filterSummary: snapshotEval.filterSummary,
     forecastDetails: null,
-    emptyReason: selection.emptyReason,
+    emptyReason: snapshotEval.emptyReason,
   };
 }
 
@@ -592,21 +583,10 @@ export function resolveExportSelection(
       return toForecastMapSnapshot(row.state, day);
     });
 
-    const firstRowChecks = details.evaluation.matches[0]?.checks ?? [];
-    const slugParts =
-      firstRowChecks.length > 0
-        ? firstRowChecks.map(
-            (c) =>
-              `d${c.dayOffset}-${c.tempMetric}-${TEMP_OPERATOR_META[c.operator].slug}-${formatThresholdSlug(c.threshold)}`,
-          )
-        : details.config.conditions
-            .map((c) => {
-              const t = parseTempThreshold(c.value);
-              return t === null
-                ? null
-                : `d${c.dayOffset}-${c.tempMetric}-${TEMP_OPERATOR_META[c.operator].slug}-${formatThresholdSlug(t)}`;
-            })
-            .filter((s): s is string => Boolean(s));
+    const slugParts = details.evaluation.activeConditions.map(
+      (c) =>
+        `d${c.dayOffset}-${c.tempMetric}-${TEMP_OPERATOR_META[c.operator].slug}-${formatThresholdSlug(c.threshold)}`,
+    );
 
     const filenameBase =
       slugParts.length > 0
@@ -748,22 +728,14 @@ export function buildFilteredDatasetPayload(
     for (const row of details.rows) {
       states[row.state.code] = row.state;
     }
-    const slotByOffset = new Map(details.evaluation.slots.map((s) => [s.offset, s]));
-    const activeConditions = details.config.conditions
-      .map((c) => {
-        const threshold = parseTempThreshold(c.value);
-        const slot = slotByOffset.get(c.dayOffset);
-        if (threshold === null || !slot) return null;
-        return {
-          dayOffset: c.dayOffset,
-          date: slot.date,
-          tempMetric: c.tempMetric,
-          operator: c.operator,
-          value: threshold,
-          unit,
-        };
-      })
-      .filter((c): c is NonNullable<typeof c> => Boolean(c));
+    const activeConditions = details.evaluation.activeConditions.map((c) => ({
+      dayOffset: c.dayOffset,
+      date: c.date,
+      tempMetric: c.tempMetric,
+      operator: c.operator,
+      value: c.threshold,
+      unit,
+    }));
 
     return {
       source: details.forecast.source,
