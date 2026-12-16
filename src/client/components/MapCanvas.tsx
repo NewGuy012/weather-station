@@ -62,6 +62,28 @@ import {
 } from '../../shared/weatherPhenomena';
 
 const EMPTY_ALERTS: Record<string, WeatherAlert[]> = {};
+const ZOOMED_CITY_LABEL_MIN_ZOOM = 1.65;
+
+interface ScreenRect {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+function overlapsAnyRect(rect: ScreenRect, existing: readonly ScreenRect[]): boolean {
+  for (const prev of existing) {
+    if (
+      rect.left < prev.right &&
+      rect.right > prev.left &&
+      rect.top < prev.bottom &&
+      rect.bottom > prev.top
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
 
 const ALERT_SEVERITY_STYLE: Record<string, { fill: string; stroke: string; pulse?: boolean }> =
   toNullProto({
@@ -574,6 +596,121 @@ export function MapCanvas({
     normalizedSelectedCity.length > 0 &&
     cityMarkers.some((city) => city.name.toLowerCase() === normalizedSelectedCity);
   const markerInvScale = 1 / Math.max(0.8, view.zoom);
+  const selectedPin = useMemo(() => {
+    if (detailedStateMode || !selectedGeo || !stateVisuals[selectedGeo.meta.code] || !selectedCityPoint) {
+      return null;
+    }
+    const cityName = selectedCity.trim() || selectedGeo.meta.primaryCity;
+    const isPrimary = cityName.toLowerCase() === selectedGeo.meta.primaryCity.toLowerCase();
+    const label = isPrimary ? `${cityName} · Primary` : cityName;
+    const boxW = clamp(label.length * 5.5 + 16, 68, 184);
+    const boxH = 18;
+    const oy = selectedCityPoint[1] < selectedGeo.labelPoint[1] ? -(boxH / 2 + 8) : boxH / 2 + 8;
+    return {
+      px: selectedCityPoint[0],
+      py: selectedCityPoint[1],
+      oy,
+      boxW,
+      boxH,
+      label,
+    };
+  }, [detailedStateMode, selectedGeo, stateVisuals, selectedCityPoint, selectedCity]);
+
+  const zoomedPrimaryPins = useMemo(() => {
+    if (view.zoom < ZOOMED_CITY_LABEL_MIN_ZOOM) return [];
+
+    const z = view.zoom;
+    const placed: ScreenRect[] = [];
+    for (const item of geometries) {
+      if (!stateVisuals[item.meta.code]) continue;
+      if (detailedStateMode && item.meta.code === selectedCode) continue;
+      const [lx, ly] = item.labelPoint;
+      const halfW = (item.meta.labelOffset ? 22 : 18) * z;
+      const halfH = (item.meta.labelOffset ? 9 : 12) * z;
+      placed.push({
+        left: lx * z - halfW,
+        top: ly * z - halfH,
+        right: lx * z + halfW,
+        bottom: ly * z + halfH,
+      });
+    }
+    if (selectedPin) {
+      const sx = selectedPin.px * z;
+      const sy = selectedPin.py * z + selectedPin.oy;
+      placed.push({
+        left: sx - selectedPin.boxW / 2,
+        top: sy - selectedPin.boxH / 2,
+        right: sx + selectedPin.boxW / 2,
+        bottom: sy + selectedPin.boxH / 2,
+      });
+    }
+    for (const city of cityMarkers) {
+      const sx = city.px * z + city.offset.ox;
+      const sy = city.py * z + city.offset.oy;
+      placed.push({
+        left: sx - city.boxWidth / 2,
+        top: sy - city.boxHeight / 2,
+        right: sx + city.boxWidth / 2,
+        bottom: sy + city.boxHeight / 2,
+      });
+    }
+
+    const pins: Array<{
+      code: string;
+      city: string;
+      px: number;
+      py: number;
+      oy: number;
+      boxW: number;
+      boxH: number;
+      showLabel: boolean;
+      isDryPrecip: boolean;
+    }> = [];
+
+    for (const item of geometries) {
+      const visual = stateVisuals[item.meta.code];
+      if (!visual || item.meta.code === selectedCode) continue;
+
+      const [px, py] = item.cityPoint;
+      const boxW = clamp(item.meta.primaryCity.length * 5.1 + 12, 46, 118);
+      const boxH = 15;
+      const preferredDir = py < item.labelPoint[1] ? -1 : 1;
+      let chosenOy = preferredDir * (boxH / 2 + 6);
+      let showLabel = false;
+
+      for (const dir of [preferredDir, -preferredDir]) {
+        const oy = dir * (boxH / 2 + 6);
+        const sx = px * z;
+        const sy = py * z + oy;
+        const rect: ScreenRect = {
+          left: sx - boxW / 2 - 2,
+          top: sy - boxH / 2 - 2,
+          right: sx + boxW / 2 + 2,
+          bottom: sy + boxH / 2 + 2,
+        };
+        if (!overlapsAnyRect(rect, placed)) {
+          placed.push(rect);
+          chosenOy = oy;
+          showLabel = true;
+          break;
+        }
+      }
+
+      pins.push({
+        code: item.meta.code,
+        city: item.meta.primaryCity,
+        px,
+        py,
+        oy: chosenOy,
+        boxW,
+        boxH,
+        showLabel,
+        isDryPrecip: visual.isDryPrecip,
+      });
+    }
+
+    return pins;
+  }, [view.zoom, geometries, stateVisuals, detailedStateMode, selectedCode, selectedPin, cityMarkers]);
   const hoveredSnap = hovered ? states[hovered.code] : undefined;
   const hoveredVisual = hovered ? stateVisuals[hovered.code] : undefined;
   const isPanning = isDragging || spaceHeld;
@@ -897,19 +1034,70 @@ export function MapCanvas({
             );
           })}
 
-          {!detailedStateMode &&
-            selectedGeo &&
-            stateVisuals[selectedGeo.meta.code] &&
-            selectedCityPoint && (
+          {zoomedPrimaryPins.map((pin) => (
+            <g
+              key={`zoom-city-${pin.code}`}
+              transform={`translate(${pin.px}, ${pin.py}) scale(${markerInvScale})`}
+              opacity={pin.isDryPrecip ? 0.55 : 0.92}
+              className="pointer-events-none"
+            >
               <circle
-                cx={selectedCityPoint[0]}
-                cy={selectedCityPoint[1]}
-                r={4}
-                fill="#0284c7"
-                stroke="#ffffff"
-                strokeWidth={1.5}
+                cx={0}
+                cy={0}
+                r={2.5}
+                fill={isDark ? '#e2e8f0' : '#334155'}
+                stroke={isDark ? '#0f172a' : '#ffffff'}
+                strokeWidth={1.1}
               />
-            )}
+              {pin.showLabel && (
+                <g transform={`translate(0, ${pin.oy})`}>
+                  <rect
+                    x={-pin.boxW / 2}
+                    y={-pin.boxH / 2}
+                    width={pin.boxW}
+                    height={pin.boxH}
+                    rx={4}
+                    fill={isDark ? 'rgba(15, 23, 42, 0.84)' : 'rgba(255, 255, 255, 0.9)'}
+                    stroke={isDark ? 'rgba(148,163,184,0.35)' : 'rgba(148,163,184,0.5)'}
+                    strokeWidth={0.7}
+                  />
+                  <text
+                    textAnchor="middle"
+                    y={3}
+                    fontSize={8.5}
+                    fontWeight={500}
+                    fill={isDark ? '#cbd5e1' : '#334155'}
+                  >
+                    {pin.city}
+                  </text>
+                </g>
+              )}
+            </g>
+          ))}
+
+          {selectedPin && (
+            <g
+              transform={`translate(${selectedPin.px}, ${selectedPin.py}) scale(${markerInvScale})`}
+              className="pointer-events-none"
+            >
+              <circle cx={0} cy={0} r={4} fill="#0284c7" stroke="#ffffff" strokeWidth={1.5} />
+              <g transform={`translate(0, ${selectedPin.oy})`}>
+                <rect
+                  x={-selectedPin.boxW / 2}
+                  y={-selectedPin.boxH / 2}
+                  width={selectedPin.boxW}
+                  height={selectedPin.boxH}
+                  rx={5}
+                  fill="#0284c7"
+                  stroke="#38bdf8"
+                  strokeWidth={1.1}
+                />
+                <text textAnchor="middle" y={3.2} fontSize={9.5} fontWeight={600} fill="#ffffff">
+                  {selectedPin.label}
+                </text>
+              </g>
+            </g>
+          )}
 
           {cityMarkers.map((city) => {
             const isActiveCity =

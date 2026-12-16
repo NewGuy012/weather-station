@@ -1104,7 +1104,9 @@ describe('Client UI Smoke Tests', () => {
         alertPolygons: { type: 'FeatureCollection', features: [alertPoly] },
       }),
     );
-    expect(mapHtml).toContain(`<circle cx="${sfPoint[0]}" cy="${sfPoint[1]}" r="4" fill="#0284c7"`);
+    expect(mapHtml).toContain(`translate(${sfPoint[0]}, ${sfPoint[1]})`);
+    expect(mapHtml).toContain('r="4" fill="#0284c7"');
+    expect(mapHtml).toContain('>San Francisco</text>');
     expect(mapHtml).toContain(`d="${projectAlertFeaturePath(alertPoly)}"`);
     expect(mapHtml).toContain('pointer-events-auto');
 
