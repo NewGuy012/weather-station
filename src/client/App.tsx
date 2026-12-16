@@ -199,6 +199,7 @@ export function App() {
   const [tempMapFilterEnabled, setTempMapFilterEnabled] = useState(false);
   const [tempConditionsOpen, setTempConditionsOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
+  const [aboutPrimaryCitiesOpen, setAboutPrimaryCitiesOpen] = useState(false);
   const [forecastRefreshTick, setForecastRefreshTick] = useState(0);
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const datasetAbortRef = useRef<AbortController | null>(null);
@@ -1022,7 +1023,10 @@ export function App() {
         }}
         onOpenTempConditions={() => setTempConditionsOpen(true)}
         tempConditionsOpen={tempConditionsOpen}
-        onOpenAbout={() => setAboutOpen(true)}
+        onOpenAbout={() => {
+          setAboutPrimaryCitiesOpen(false);
+          setAboutOpen(true);
+        }}
         aboutOpen={aboutOpen}
         isLoading={isLoading}
         sourceLabel={sourceLabel}
@@ -1272,6 +1276,10 @@ export function App() {
         tempFilterCount={filteredMapView?.matchedCount ?? Object.keys(mapDisplayStates).length}
         tempFilterOpen={tempConditionsOpen}
         onToggleTempFilterEditor={() => setTempConditionsOpen((v) => !v)}
+        onOpenPrimaryCities={() => {
+          setAboutPrimaryCitiesOpen(true);
+          setAboutOpen(true);
+        }}
       />
 
       {dataset && (
@@ -1371,7 +1379,12 @@ export function App() {
         onExport={handleExportFromTempConditions}
       />
 
-      <AboutModal open={aboutOpen} onClose={() => setAboutOpen(false)} />
+      <AboutModal
+        open={aboutOpen}
+        onClose={() => setAboutOpen(false)}
+        initialPrimaryCitiesOpen={aboutPrimaryCitiesOpen}
+        onSelectState={handleSelectState}
+      />
 
       <PrintSheet
         scope={exportScope}
