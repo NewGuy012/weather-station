@@ -376,6 +376,13 @@ describe('API Router & Security', () => {
         expect(redirectModes.every((m) => m === 'manual')).toBe(true);
         expect(await cache.getJson('live:states')).toBeNull();
 
+        const callsBeforeCooldownCheck = redirectModes.length;
+        const cooled502Res = await handleApiRequest(new Request('http://localhost/api/states?mode=live'), cache);
+        expect(cooled502Res?.status).toBe(502);
+        expect(Number(cooled502Res?.headers.get('Retry-After'))).toBeGreaterThan(0);
+        expect(redirectModes.length).toBe(callsBeforeCooldownCheck);
+        clearApiCooldowns();
+
         globalThis.fetch = ((_input: RequestInfo | URL, init?: RequestInit) => {
           expect(init?.redirect).toBe('manual');
           return Promise.resolve(new Response(null, { status: 302, headers: { Location: 'https://example.com/' } }));
@@ -403,7 +410,20 @@ describe('API Router & Security', () => {
         );
         expect(overRes?.status).toBe(404);
         expect(await cache.getBlob(`radar:live:conus:${liveTs}`)).toBeNull();
+
+        let histRadarCalls = 0;
+        globalThis.fetch = (() => {
+          histRadarCalls += 1;
+          return Promise.reject(new Error('should not fetch'));
+        }) as unknown as typeof fetch;
+        const histAkRes = await handleApiRequest(
+          new Request('http://localhost/api/radar/image?mode=historical&region=alaska&ts=2023-07-16T21:00:00Z'),
+          cache,
+        );
+        expect(histAkRes?.status).toBe(404);
+        expect(histRadarCalls).toBe(0);
       } finally {
+        clearApiCooldowns();
         globalThis.fetch = origFetch;
       }
     });

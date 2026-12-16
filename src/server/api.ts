@@ -21,7 +21,7 @@ import type {
 import { clamp } from '../shared/units';
 import type { WorkerWeatherCache } from '../worker/cache';
 import seedHistorical from './data/seedHistorical.json';
-import { getUpstreamRetryDelayMs, isRateLimitError, logUpstreamWarning } from './providers/http';
+import { RateLimitError, getUpstreamRetryDelayMs, isRateLimitError, logUpstreamWarning } from './providers/http';
 import { fetchActiveNwsAlerts } from './providers/nws';
 import {
   fetchAllStatesForecast,
@@ -300,17 +300,19 @@ async function getOrCache<T>(
     return { value: hit.value, fromCache: true, stale: false, expiresAt: hit.expiresAt };
   }
 
-  const activeCooldown = hit && allowStale ? upstreamCooldowns.get(key) : undefined;
+  const activeCooldown = upstreamCooldowns.get(key);
   if (activeCooldown) {
     if (activeCooldown.until <= now) {
       upstreamCooldowns.delete(key);
-    } else if (activeCooldown.rateLimited || !forceRefresh) {
+    } else if (hit && allowStale && (activeCooldown.rateLimited || !forceRefresh)) {
       return {
-        value: hit!.value,
+        value: hit.value,
         fromCache: true,
-        stale: Boolean(hit!.stale),
-        expiresAt: hit!.stale ? null : hit!.expiresAt,
+        stale: Boolean(hit.stale),
+        expiresAt: hit.stale ? null : hit.expiresAt,
       };
+    } else if (activeCooldown.rateLimited) {
+      throw new RateLimitError('Upstream rate-limit cooldown active', activeCooldown.until - now);
     }
   }
 
@@ -339,8 +341,8 @@ async function getOrCache<T>(
     upstreamCooldowns.delete(key);
     return { value: fresh.val, fromCache: false, stale: false, expiresAt: fresh.expiresAt };
   } catch (err) {
+    const failNow = Date.now();
     if (hit && allowStale) {
-      const failNow = Date.now();
       const nextCooldown = resolveFailureCooldown(err, failNow);
       setBoundedLru(upstreamCooldowns, key, nextCooldown, MAX_COOLDOWN_ENTRIES);
       logUpstreamWarning('cache-stale-fallback', err instanceof Error ? err.message : String(err), {
@@ -349,6 +351,15 @@ async function getOrCache<T>(
         rateLimited: nextCooldown.rateLimited,
       });
       return { value: hit.value, fromCache: true, stale: true, expiresAt: null };
+    }
+    if (isRateLimitError(err)) {
+      const nextCooldown = resolveFailureCooldown(err, failNow);
+      setBoundedLru(upstreamCooldowns, key, nextCooldown, MAX_COOLDOWN_ENTRIES);
+      logUpstreamWarning('cache-rate-limit-cooldown', err instanceof Error ? err.message : String(err), {
+        key,
+        cooldownMs: Math.max(0, nextCooldown.until - failNow),
+        rateLimited: true,
+      });
     }
     throw err;
   }
@@ -649,6 +660,9 @@ async function dispatchApi(
       if (!ts) {
         return jsonError(400, 'Invalid ts query parameter');
       }
+      if (mode === 'historical' && region !== 'conus') {
+        return jsonError(404, 'Historical radar archive is only available for CONUS');
+      }
 
       const key = `radar:${mode}:${region}:${ts}`;
       const hit = await cache.getBlob(key);
@@ -680,6 +694,11 @@ async function dispatchApi(
         reason: err instanceof Error ? err.message : String(err),
       }),
     );
-    return jsonError(502, 'Upstream weather service unavailable');
+    const retryAfterMs = isRateLimitError(err) ? getUpstreamRetryDelayMs(err) : undefined;
+    const extraHeaders =
+      retryAfterMs !== undefined && retryAfterMs > 0
+        ? { 'Retry-After': String(Math.max(1, Math.ceil(retryAfterMs / 1000))) }
+        : undefined;
+    return jsonError(502, 'Upstream weather service unavailable', extraHeaders);
   }
 }
