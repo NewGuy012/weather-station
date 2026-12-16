@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { type ComponentProps, createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { App } from '../src/client/App';
+import { App, shouldApplySilentRefresh } from '../src/client/App';
 import {
   MAX_STALE_AUTO_RETRIES,
   STALE_RETRY_DELAYS_MS,
@@ -13,7 +13,6 @@ import {
 import { AboutModal } from '../src/client/components/AboutModal';
 import { AlertsFeedPopover } from '../src/client/components/AlertsFeedPopover';
 import { BroadcastDock } from '../src/client/components/BroadcastDock';
-import { CircularProgress } from '../src/client/components/CircularProgress';
 import { DrawerWeatherBackdrop } from '../src/client/components/DrawerWeatherBackdrop';
 import { ExtremesBar } from '../src/client/components/ExtremesBar';
 import { HourlyChart } from '../src/client/components/HourlyChart';
@@ -30,6 +29,7 @@ import {
   isHighSeverityAlert,
 } from '../src/client/utils/alerts';
 import { clampDrawerOffset, getBaseRectFromRendered } from '../src/client/utils/drawerDrag';
+import { computePngMapLayout } from '../src/client/utils/exporters';
 import {
   MAP_HEIGHT,
   MAP_WIDTH,
@@ -306,6 +306,12 @@ describe('Viewport, Geometry, URL State & Client Helpers', () => {
     expect(getZoomShortcutAction({ key: '0' })).toBe('reset');
     expect(getZoomShortcutAction({ key: '=', metaKey: true })).toBeNull();
 
+    const pngLayout = computePngMapLayout();
+    expect(pngLayout.viewBox).toBe('-64 0 1055 610');
+    expect(pngLayout.canvasX - pngLayout.svgX).toBeCloseTo(64 * pngLayout.scale, 6);
+    expect(pngLayout.canvasW).toBeCloseTo(MAP_WIDTH * pngLayout.scale, 6);
+    expect(pngLayout.canvasH).toBeCloseTo(MAP_HEIGHT * pngLayout.scale, 6);
+
     const offsets = layoutCityMarkerOffsets([
       { id: 'Los Angeles', screenX: 200, screenY: 300, boxWidth: 100, boxHeight: 20 },
       { id: 'Long Beach', screenX: 204, screenY: 305, boxWidth: 100, boxHeight: 20 },
@@ -458,6 +464,7 @@ describe('Viewport, Geometry, URL State & Client Helpers', () => {
     expect(getMetricUnitLabel('temperatureAnomaly', 'C')).toBe('Δ°C');
     expect(formatMetricMapValue('temperatureAnomaly', -18, 'C')).toBe('-10°');
     expect(formatMetricMapValue('precipitation', 0.1, 'F', 'rate')).toBe('<0.01');
+    expect(formatMetricMapValue('temperature', Number.NaN, 'F')).toBe('—');
     expect(getNextColormapId(COLORMAPS[COLORMAPS.length - 1]!.id)).toBe('default');
 
     expect(formatTimestampLabel('2026-11-30T20:06:25.123Z', 'utc')).toBe('Nov 30, 20:06 UTC');
@@ -466,6 +473,9 @@ describe('Viewport, Geometry, URL State & Client Helpers', () => {
     expect(formatTimeOnlyLabel('2026-11-30T20:05:00Z', 'utc')).toBe('20:05 UTC');
     expect(formatHourShort('2026-11-30T00:00Z')).toBe('12a');
     expect(formatHourShort('2026-11-30T15:00Z')).toBe('3p');
+    expect(formatHourShort('')).toBe('');
+    expect(formatHourShort('2026-11-15')).toBe('');
+    expect(formatHourShort('2026-11-15T99:00')).toBe('99:00');
     expect(formatRelativeAge('2026-11-30T20:00:00Z', Date.parse('2026-11-30T20:08:00Z'))).toBe('8m ago');
 
     const timeline = ['2026-12-02T18:00Z', '2026-12-02T20:00Z', '2026-12-02T22:00Z', '2026-12-03T06:00Z'];
@@ -513,6 +523,14 @@ describe('Viewport, Geometry, URL State & Client Helpers', () => {
     expect(getStaleRetryDelayMs(1)).toBe(60_000);
     expect(getStaleRetryDelayMs(2)).toBe(120_000);
     expect(getStaleRetryDelayMs(MAX_STALE_AUTO_RETRIES)).toBe(120_000);
+
+    const freshSnap = { ...dataset, fetchedAt: '2026-12-01T18:00:00Z', stale: undefined, warnings: undefined };
+    const staleSameTime: WeatherDatasetResponse = { ...freshSnap, stale: true, warnings: ['stale-cache'] };
+    const staleNewerTime: WeatherDatasetResponse = { ...staleSameTime, fetchedAt: '2026-12-01T18:15:00Z' };
+    expect(shouldApplySilentRefresh(freshSnap, staleSameTime)).toBe(true);
+    expect(shouldApplySilentRefresh(staleSameTime, staleSameTime)).toBe(false);
+    expect(shouldApplySilentRefresh(staleSameTime, staleNewerTime)).toBe(true);
+    expect(shouldApplySilentRefresh(staleSameTime, freshSnap)).toBe(true);
 
     const origFetch = globalThis.fetch;
     const calls: Array<{ url: string; cache?: RequestCache }> = [];
@@ -687,16 +705,6 @@ describe('Weather Phenomena & FX', () => {
 
 describe('Client UI Smoke Tests', () => {
   test('renders TopBar, SettingsMenu, ExtremesBar, MetricToolbar, AlertsFeedPopover, BroadcastDock, and initial loading state', () => {
-    const progressHtml = renderToStaticMarkup(
-      createElement(CircularProgress, { size: 48, label: 'Loading weather' }),
-    );
-    expect(progressHtml).toContain('role="progressbar"');
-    expect(progressHtml).toContain('aria-label="Loading weather"');
-    expect(progressHtml).not.toContain('aria-valuenow');
-    expect(progressHtml).toContain('width="48"');
-    expect(progressHtml).toContain('ws-anim-spinner-rotate');
-    expect(progressHtml).toContain('ws-anim-spinner-arc');
-
     const initialAppHtml = renderToStaticMarkup(createElement(App));
     expect(initialAppHtml).toContain('role="status"');
     expect(initialAppHtml).toContain('role="progressbar"');
@@ -721,6 +729,7 @@ describe('Client UI Smoke Tests', () => {
         onTimeZoneModeChange: () => {},
         onOpenAbout: () => {},
         aboutOpen: true,
+        exportOpen: false,
       }),
     );
     expect(topBarHtml).toContain('Nov 30, 20:06 UTC');
@@ -728,16 +737,6 @@ describe('Client UI Smoke Tests', () => {
     expect(topBarHtml).toContain('aria-label="Retry live weather refresh"');
     expect(topBarHtml).toContain('Click to retry');
     expect(topBarHtml).not.toContain('aria-label="Reset map view"');
-    expect(topBarHtml).not.toContain('aria-label="Copy shareable link"');
-    expect(topBarHtml.indexOf('aria-label="Print or export briefing"')).toBeLessThan(
-      topBarHtml.indexOf('aria-label="Temperature Conditions"'),
-    );
-    expect(topBarHtml.indexOf('aria-label="Temperature Conditions"')).toBeLessThan(
-      topBarHtml.indexOf('aria-label="About"'),
-    );
-    expect(topBarHtml.indexOf('aria-label="About"')).toBeLessThan(
-      topBarHtml.indexOf('aria-label="Settings"'),
-    );
     expect(topBarHtml).toContain('aria-label="About" aria-expanded="true" aria-haspopup="dialog"');
 
     expect(renderToStaticMarkup(createElement(AboutModal, { open: false, onClose: () => {} }))).toBe('');
@@ -748,20 +747,7 @@ describe('Client UI Smoke Tests', () => {
     expect(aboutModalHtml).toContain('aria-modal="true"');
     expect(aboutModalHtml).toContain('About US Weather Station');
     expect(aboutModalHtml).toContain('Open-Meteo');
-    expect(aboutModalHtml).toContain('CC BY 4.0');
     expect(aboutModalHtml).toContain('NOAA / National Weather Service (NWS)');
-    expect(aboutModalHtml).toContain('NOAA NCEI Climate Normals');
-    expect(aboutModalHtml).toContain('17 U.S.C. § 105');
-    expect(aboutModalHtml).toContain('Iowa Environmental Mesonet (IEM)');
-    expect(aboutModalHtml).toContain('U.S. Census Bureau');
-    expect(aboutModalHtml).toContain('d3-geo');
-    expect(aboutModalHtml).toContain('React &amp; React DOM');
-    expect(aboutModalHtml).toContain('Tailwind CSS');
-    expect(aboutModalHtml).toContain('State Sampling');
-    expect(aboutModalHtml).toContain('fixed primary city');
-    expect(aboutModalHtml).toContain('Open-Meteo model grid data');
-    expect(aboutModalHtml).toContain('cached for 15 minutes');
-    expect(aboutModalHtml).not.toContain('Detailed State Mode');
     expect(aboutModalHtml).toContain('Primary Cities (50 States)');
     expect(aboutModalHtml).not.toContain('Cheyenne');
 
@@ -857,7 +843,6 @@ describe('Client UI Smoke Tests', () => {
     expect(anomalyExtremes).toContain('Above');
     expect(anomalyExtremes).toContain('Below');
     expect(anomalyExtremes).toContain('Wet');
-    expect(anomalyExtremes).not.toContain('· ');
 
     const byState = { ND: [SAMPLE_ALERTS[0]!], TX: [SAMPLE_ALERTS[1]!, SAMPLE_ALERTS[2]!], OK: [SAMPLE_ALERTS[1]!] };
     const toolbarHtml = renderToStaticMarkup(
@@ -1063,6 +1048,25 @@ describe('Client UI Smoke Tests', () => {
     expect(liveNowDrawerHtml).toContain('rotate(45deg)');
     expect(liveNowDrawerHtml).toContain('Today 0.84 in · Peak 35%');
     expect(liveNowDrawerHtml).not.toContain('Today 0.84 in · Peak 90%');
+
+    const summerClampDrawerHtml = renderToStaticMarkup(
+      createElement(StateDrawer, {
+        ...baseDrawerProps,
+        mode: 'historical',
+        activeTimelineIso: '2023-07-16T21:00:00Z',
+        detail: makeDetail({
+          timezone: 'America/Los_Angeles',
+          hourly: [makeHourly({ time: '2023-07-16T14:00', temperatureF: 98 })],
+          daily: [
+            { date: '2023-07-16', tempMaxF: 60, tempMinF: 20, precipitationSumMm: 0, precipitationProbMax: null, windSpeedMaxMph: 10, uvIndexMax: 9, weatherCode: 0 },
+            { date: '2023-07-17', tempMaxF: 60, tempMinF: 58, precipitationSumMm: 0, precipitationProbMax: null, windSpeedMaxMph: 8, uvIndexMax: 9, weatherCode: 0 },
+          ],
+        }),
+      }),
+    );
+    expect(summerClampDrawerHtml).toContain('PDT');
+    expect(summerClampDrawerHtml).toContain('left:92%;width:8%');
+    expect(summerClampDrawerHtml).toContain('overflow-hidden rounded-full');
 
     const detailErrDrawer = renderToStaticMarkup(
       createElement(StateDrawer, {

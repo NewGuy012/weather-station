@@ -115,8 +115,8 @@ sequenceDiagram
       API-->>UI: "200 OK (fresh payload)"
     else "Upstream fails or 429 rate-limited"
       Up-->>API: "Error / 429 Retry-After"
-      API->>API: "Set upstreamCooldowns entry"
-      API-->>UI: "Serve stale cache if within 6h grace (warnings: ['stale-cache'])"
+      API->>API: "Set upstreamCooldowns entry (429 cooldowns enforce on cold misses too)"
+      API-->>UI: "Serve stale cache within 6h grace or 502 (Retry-After on 429 cooldown)"
     end
   end
 ```
@@ -193,19 +193,19 @@ flowchart TB
 ```
 
 Key visual design choices:
-- **Fast Radar Reprojection (`DopplerRadarOverlay.tsx`):** NOAA MRMS and IEM NEXRAD serve equirectangular (`EPSG:4326`) PNGs. On first enable, the overlay precomputes a `650×407` inverse-projection lookup table (`getRadarLut`) mapping Albers pixels to `(region, srcIndex)`, allowing subsequent radar frames to reproject onto CONUS, Alaska, and Hawaii via direct pixel lookup and cache up to 24 `ImageBitmap` frames.
+- **Fast Radar Reprojection (`DopplerRadarOverlay.tsx`):** NOAA MRMS and IEM NEXRAD serve equirectangular (`EPSG:4326`) PNGs. On first enable, the overlay precomputes a `650×407` inverse-projection lookup table (`getRadarLut`) mapping Albers pixels to `(region, srcIndex)`, allowing subsequent radar frames to reproject onto CONUS, Alaska, and Hawaii via direct pixel lookup into per-frame `ImageData` buffers (`createImageBitmap`) and cache up to 24 `ImageBitmap` frames.
 - **Procedural Weather FX (`weatherPhenomena.ts` + `WeatherEffectsOverlay.tsx`):** Telemetry, WMO weather codes, and active NWS alerts are classified into 17 phenomena (`rain`, `thunderstorm`, `blizzard`, `hail`, `cyclone`, `fog`, `heat`, `frost`, `aqi`, etc.). Each phenomenon drives clipped particle/cloud/lightning painters in `weatherCanvasPainters.ts` inside a visibility-aware `requestAnimationFrame` loop (`canvasLoop.ts`, respecting `prefers-reduced-motion`).
 - **Wind Streamlines (`WindOverlay.tsx`):** Advects 260 particles across state centroids using inverse-distance weighting (IDW) of each state's wind speed and direction.
 
 ### UI Shell & Major Workflows
 
 - **`TopBar.tsx`:** Mode toggle (`Live` / `Historical`), preset & custom date picker (back to `1940-01-01`), state quick-search, **Temperature Conditions** trigger, **Export** trigger, **About** modal, and **Settings** (theme, `°F`/`°C`, local/UTC, 7 colormaps + reverse).
-- **`MetricToolbar.tsx` & `AlertsFeedPopover.tsx`:** Floating left rail for metric selection, colormap legend, overlay toggles (Radar, Wind, Weather FX, Alert Polygons, Temperature Conditions Map Filter), and active NWS alert feed.
+- **`MetricToolbar.tsx` & `AlertsFeedPopover.tsx`:** Floating left rail for metric selection, colormap legend, overlay toggles (Radar, Wind, Weather FX, Alert Polygons, Temperature Conditions Map Filter), the `"All 50"` primary-cities sampling note, and active NWS alert feed.
 - **`ExtremesBar.tsx` & `MapTempConditionsBar.tsx`:** Top summary pills highlighting national/filtered extremes (hottest, coldest, wettest, windiest) and the slim active Temperature Conditions map filter pill bar.
 - **`StateDrawer.tsx`:** Draggable slide-over inspector showing current telemetry, `Temp vs Normal` anomaly, precipitation summary, city switcher, Top 10 cities toggle (`D`), SVG `HourlyChart.tsx`, 3-day outlook, NWS alert details, and `DrawerWeatherBackdrop.tsx`.
 - **`BroadcastDock.tsx`:** Bottom timeline scrubber (`Now → +72h` live forecast or historical playback with `1x`/`2x`/`4x` speed) plus Doppler radar loop playback, opacity slider, and Weather FX showcase mode.
 - **`TempConditionsModal.tsx` (`tempConditions.ts`, `forecastSearch.ts`):** Unified **Temperature Conditions** modal querying all 50 states across **Snapshot** and **Forecast** (`Today` through `+3d` High/Low/Average) with `OR`/`AND` condition rules (`TempFilterPanel.tsx`), example presets, sortable results table, **Export**, and **View in Map**.
-- **`ExportModal.tsx` & `PrintSheet.tsx` (`exporters.ts`):** Exports **All 50 States**, **Select States**, **Temperature Conditions** (Snapshot or Forecast), or **Selected State** as **CSV**, **JSON**, high-res **PNG** (`1950×1330` composite of Layer 1 SVG + all `<canvas>` overlays + Layer 3 SVG), or portrait Letter **PDF** via `@media print` (`src/client/styles/print.css`).
+- **`ExportModal.tsx` & `PrintSheet.tsx` (`exporters.ts`):** Exports **All 50 States**, **Select States**, **Temperature Conditions** (Snapshot or Forecast), or **Selected State** as **CSV**, **JSON**, high-res **PNG** (`1950×1330` composite of Layer 1 SVG + all `<canvas>` overlays + Layer 3 SVG with full Alaska inset bleed), or portrait Letter **PDF** via `@media print` (`src/client/styles/print.css`).
 
 ---
 

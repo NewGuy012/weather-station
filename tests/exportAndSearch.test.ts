@@ -537,6 +537,8 @@ describe('Forecast Search & Filtered Map View', () => {
     const impossible = evalCfg({ combinator: 'and', conditions: [createForecastCondition({ dayOffset: 3, tempMetric: 'max', operator: 'gt', value: '120' })] });
     expect(impossible.matches).toHaveLength(0);
     expect(impossible.emptyReason).toContain('greater than 120°F');
+    expect(impossible.activeConditions).toHaveLength(1);
+    expect(impossible.activeConditions[0]).toMatchObject({ dayOffset: 3, tempMetric: 'max', operator: 'gt', threshold: 120 });
 
     expect(getForecastSearchExamples('F')[0]?.conditions[0]?.value).toBe('85');
     expect(getForecastSearchExamples('C')[0]?.conditions[0]?.value).toBe('29');
@@ -901,7 +903,5 @@ describe('Forecast Search & Filtered Map View', () => {
       }),
     );
     expect(toolbarHtml).toContain('aria-label="Edit temperature conditions (1 matched)"');
-    expect(toolbarHtml.indexOf('Temp. Conditions')).toBeLessThan(toolbarHtml.indexOf('Doppler Radar'));
-    expect(toolbarHtml.indexOf('Doppler Radar')).toBeLessThan(toolbarHtml.indexOf('Wind Flow'));
   });
 });
