@@ -768,6 +768,7 @@ describe('Client UI Smoke Tests', () => {
         onSelectState: () => {},
       }),
     );
+    expect(aboutExpandedHtml).toContain('These cities are used to represent each state&#x27;s temperature.');
     expect(aboutExpandedHtml).toContain('Los Angeles');
     expect(aboutExpandedHtml).toContain('Cheyenne');
 
@@ -845,7 +846,7 @@ describe('Client UI Smoke Tests', () => {
     expect(anomalyExtremes).toContain('Above');
     expect(anomalyExtremes).toContain('Below');
     expect(anomalyExtremes).toContain('Wet');
-    expect(anomalyExtremes).toContain('· ');
+    expect(anomalyExtremes).not.toContain('· ');
 
     const byState = { ND: [SAMPLE_ALERTS[0]!], TX: [SAMPLE_ALERTS[1]!, SAMPLE_ALERTS[2]!], OK: [SAMPLE_ALERTS[1]!] };
     const toolbarHtml = renderToStaticMarkup(

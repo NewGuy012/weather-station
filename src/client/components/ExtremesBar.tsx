@@ -112,14 +112,12 @@ export function ExtremesBar({
 
     if (useChance && chanceVal > 0) {
       const code = summary.wettestChance.snap.code;
-      const city = summary.wettestChance.snap.city;
       const val = `${Math.round(chanceVal)}%`;
       return {
         label: 'Precip',
         code,
-        city,
         value: val,
-        title: `Inspect ${code} — ${city} (Peak precip chance: ${val})`,
+        title: `Inspect ${code} (Peak precip chance: ${val})`,
         valueClass: 'text-blue-600 dark:text-blue-400',
         interactive: true,
       };
@@ -127,15 +125,13 @@ export function ExtremesBar({
 
     const makeTotalItem = (drySuffix?: string) => {
       const code = summary.wettestTotal.snap.code;
-      const city = summary.wettestTotal.snap.city;
       const mm = summary.wettestTotal.slice.precipitationTotalMm;
       const period = mode === 'historical' ? 'Window total' : 'Today total';
       return {
         label: 'Wet',
         code,
-        city,
         value: formatPrecipCompact(mm, unit),
-        title: `Inspect ${code} — ${city} (${period}: ${formatPrecip(mm, unit)}${drySuffix ?? ''})`,
+        title: `Inspect ${code} (${period}: ${formatPrecip(mm, unit)}${drySuffix ?? ''})`,
         valueClass: 'text-blue-600 dark:text-blue-400',
         interactive: true,
       };
@@ -147,7 +143,6 @@ export function ExtremesBar({
 
     if (summary.wettestRate.slice.precipitationMm >= TRACE_PRECIP_MM) {
       const code = summary.wettestRate.snap.code;
-      const city = summary.wettestRate.snap.city;
       const mm = summary.wettestRate.slice.precipitationMm;
       const countNote =
         summary.wetStateCount > 0
@@ -156,9 +151,8 @@ export function ExtremesBar({
       return {
         label: 'Wet',
         code,
-        city,
         value: formatPrecipCompact(mm, unit),
-        title: `Inspect ${code} — ${city} (Wettest: ${formatPrecipRate(mm, unit)}${countNote})`,
+        title: `Inspect ${code} (Wettest: ${formatPrecipRate(mm, unit)}${countNote})`,
         valueClass: 'text-blue-600 dark:text-blue-400',
         interactive: true,
       };
@@ -171,7 +165,6 @@ export function ExtremesBar({
     return {
       label: 'Precip',
       code: '',
-      city: '',
       value: 'Dry',
       title: 'No measurable precipitation nationwide',
       valueClass: 'text-slate-400 dark:text-slate-500',
@@ -190,9 +183,8 @@ export function ExtremesBar({
           key: 'above-normal',
           label: 'Above',
           code: summary.highestAnomaly!.snap.code,
-          city: summary.highestAnomaly!.snap.city,
           value: formatTempDelta(summary.highestAnomaly!.slice.tempAnomalyF!, unit),
-          title: `Inspect ${summary.highestAnomaly!.snap.code} — ${summary.highestAnomaly!.snap.city} (Warmest vs normal: ${formatTempDelta(summary.highestAnomaly!.slice.tempAnomalyF!, unit, true)})`,
+          title: `Inspect ${summary.highestAnomaly!.snap.code} (Warmest vs normal: ${formatTempDelta(summary.highestAnomaly!.slice.tempAnomalyF!, unit, true)})`,
           icon: <Flame size={12} className="shrink-0 text-orange-500" />,
           valueClass: 'text-orange-600 dark:text-orange-400',
           interactive: true,
@@ -201,9 +193,8 @@ export function ExtremesBar({
           key: 'warm',
           label: 'Warm',
           code: summary.warmest.snap.code,
-          city: summary.warmest.snap.city,
           value: formatTemp(summary.warmest.slice.temperatureF, unit),
-          title: `Inspect ${summary.warmest.snap.code} — ${summary.warmest.snap.city} (Warmest: ${formatTemp(summary.warmest.slice.temperatureF, unit, true)})`,
+          title: `Inspect ${summary.warmest.snap.code} (Warmest: ${formatTemp(summary.warmest.slice.temperatureF, unit, true)})`,
           icon: <Flame size={12} className="shrink-0 text-orange-500" />,
           valueClass: 'text-orange-600 dark:text-orange-400',
           interactive: true,
@@ -213,9 +204,8 @@ export function ExtremesBar({
           key: 'below-normal',
           label: 'Below',
           code: summary.lowestAnomaly!.snap.code,
-          city: summary.lowestAnomaly!.snap.city,
           value: formatTempDelta(summary.lowestAnomaly!.slice.tempAnomalyF!, unit),
-          title: `Inspect ${summary.lowestAnomaly!.snap.code} — ${summary.lowestAnomaly!.snap.city} (Coldest vs normal: ${formatTempDelta(summary.lowestAnomaly!.slice.tempAnomalyF!, unit, true)})`,
+          title: `Inspect ${summary.lowestAnomaly!.snap.code} (Coldest vs normal: ${formatTempDelta(summary.lowestAnomaly!.slice.tempAnomalyF!, unit, true)})`,
           icon: <Snowflake size={12} className="shrink-0 text-sky-500" />,
           valueClass: 'text-sky-600 dark:text-sky-400',
           interactive: true,
@@ -224,9 +214,8 @@ export function ExtremesBar({
           key: 'cold',
           label: 'Cold',
           code: summary.coldest.snap.code,
-          city: summary.coldest.snap.city,
           value: formatTemp(summary.coldest.slice.temperatureF, unit),
-          title: `Inspect ${summary.coldest.snap.code} — ${summary.coldest.snap.city} (Coldest: ${formatTemp(summary.coldest.slice.temperatureF, unit, true)})`,
+          title: `Inspect ${summary.coldest.snap.code} (Coldest: ${formatTemp(summary.coldest.slice.temperatureF, unit, true)})`,
           icon: <Snowflake size={12} className="shrink-0 text-sky-500" />,
           valueClass: 'text-sky-600 dark:text-sky-400',
           interactive: true,
@@ -235,9 +224,8 @@ export function ExtremesBar({
       key: 'wind',
       label: 'Wind',
       code: summary.windiest.snap.code,
-      city: summary.windiest.snap.city,
       value: formatWind(summary.windiest.slice.windSpeedMph, unit),
-      title: `Inspect ${summary.windiest.snap.code} — ${summary.windiest.snap.city} (Windiest: ${formatWind(summary.windiest.slice.windSpeedMph, unit)})`,
+      title: `Inspect ${summary.windiest.snap.code} (Windiest: ${formatWind(summary.windiest.slice.windSpeedMph, unit)})`,
       icon: <Wind size={12} className="shrink-0 text-teal-500" />,
       valueClass: 'text-teal-600 dark:text-teal-400',
       interactive: true,
@@ -246,7 +234,6 @@ export function ExtremesBar({
       key: 'precip',
       label: precipItem.label,
       code: precipItem.code,
-      city: precipItem.city,
       value: precipItem.value,
       title: precipItem.title,
       icon: (
@@ -263,7 +250,7 @@ export function ExtremesBar({
   return (
     <div
       aria-label="National weather extremes"
-      className={`no-print pointer-events-auto fixed left-3 z-20 flex flex-col gap-0.5 rounded-2xl border border-slate-200/80 bg-white/85 p-1.5 text-[11px] shadow-sm backdrop-blur-md sm:min-w-52 md:top-20 dark:border-slate-700/60 dark:bg-slate-900/85 ${
+      className={`no-print pointer-events-auto fixed left-3 z-20 flex flex-col gap-0.5 rounded-2xl border border-slate-200/80 bg-white/85 p-1.5 text-[11px] shadow-sm backdrop-blur-md sm:min-w-44 md:top-20 dark:border-slate-700/60 dark:bg-slate-900/85 ${
         offsetForFilterBanner ? 'top-44' : 'top-28'
       }`}
     >
@@ -279,20 +266,11 @@ export function ExtremesBar({
                 {item.label}
               </span>
             </span>
-            <span className="flex min-w-0 items-center gap-1.5 tabular-nums">
+            <span className="flex items-center gap-1.5 tabular-nums">
               {item.code && (
-                <span className="inline-flex min-w-0 items-baseline gap-1">
-                  <span className="shrink-0 font-semibold text-slate-900 dark:text-white">
-                    {item.code}
-                  </span>
-                  {item.city && (
-                    <span className="hidden max-w-[7.5rem] truncate font-normal text-slate-500 sm:inline dark:text-slate-400">
-                      · {item.city}
-                    </span>
-                  )}
-                </span>
+                <span className="font-semibold text-slate-900 dark:text-white">{item.code}</span>
               )}
-              <span className={`shrink-0 font-medium ${item.valueClass}`}>{item.value}</span>
+              <span className={`font-medium ${item.valueClass}`}>{item.value}</span>
             </span>
           </>
         );

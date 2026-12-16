@@ -203,31 +203,36 @@ export function AboutModal({
             </button>
 
             {primaryCitiesOpen && (
-              <div className="grid max-h-56 grid-cols-1 gap-1 overflow-y-auto border-t border-slate-200/80 p-2 sm:grid-cols-2 dark:border-slate-800">
-                {US_STATES.map((st) => (
-                  <button
-                    key={st.code}
-                    type="button"
-                    disabled={!onSelectState}
-                    onClick={() => {
-                      onSelectState?.(st.code);
-                      onClose();
-                    }}
-                    className="flex cursor-pointer items-center justify-between gap-2 rounded-lg px-2 py-1 text-left text-[11.5px] transition hover:bg-sky-50/80 disabled:cursor-default disabled:hover:bg-transparent dark:hover:bg-sky-500/10"
-                  >
-                    <span className="flex min-w-0 items-center gap-1.5">
-                      <span className="w-6 shrink-0 rounded bg-slate-200/70 py-0.5 text-center text-[10px] font-bold text-slate-700 dark:bg-slate-800 dark:text-slate-300">
-                        {st.code}
+              <div className="border-t border-slate-200/80 dark:border-slate-800">
+                <p className="border-b border-slate-200/60 px-3 py-2 text-[11.5px] leading-relaxed text-slate-500 dark:border-slate-800/80 dark:text-slate-400">
+                  These cities are used to represent each state&apos;s temperature.
+                </p>
+                <div className="grid max-h-56 grid-cols-1 gap-1 overflow-y-auto p-2 sm:grid-cols-2">
+                  {US_STATES.map((st) => (
+                    <button
+                      key={st.code}
+                      type="button"
+                      disabled={!onSelectState}
+                      onClick={() => {
+                        onSelectState?.(st.code);
+                        onClose();
+                      }}
+                      className="flex cursor-pointer items-center justify-between gap-2 rounded-lg px-2 py-1 text-left text-[11.5px] transition hover:bg-sky-50/80 disabled:cursor-default disabled:hover:bg-transparent dark:hover:bg-sky-500/10"
+                    >
+                      <span className="flex min-w-0 items-center gap-1.5">
+                        <span className="w-6 shrink-0 rounded bg-slate-200/70 py-0.5 text-center text-[10px] font-bold text-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                          {st.code}
+                        </span>
+                        <span className="truncate font-medium text-slate-800 dark:text-slate-200">
+                          {st.name}
+                        </span>
                       </span>
-                      <span className="truncate font-medium text-slate-800 dark:text-slate-200">
-                        {st.name}
+                      <span className="shrink-0 text-slate-500 dark:text-slate-400">
+                        {st.primaryCity}
                       </span>
-                    </span>
-                    <span className="shrink-0 text-slate-500 dark:text-slate-400">
-                      {st.primaryCity}
-                    </span>
-                  </button>
-                ))}
+                    </button>
+                  ))}
+                </div>
               </div>
             )}
           </section>
