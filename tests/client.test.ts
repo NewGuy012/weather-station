@@ -757,6 +757,19 @@ describe('Client UI Smoke Tests', () => {
     expect(aboutModalHtml).toContain('d3-geo');
     expect(aboutModalHtml).toContain('React &amp; React DOM');
     expect(aboutModalHtml).toContain('Tailwind CSS');
+    expect(aboutModalHtml).toContain('Primary Cities (50 States)');
+    expect(aboutModalHtml).not.toContain('Cheyenne');
+
+    const aboutExpandedHtml = renderToStaticMarkup(
+      createElement(AboutModal, {
+        open: true,
+        onClose: () => {},
+        initialPrimaryCitiesOpen: true,
+        onSelectState: () => {},
+      }),
+    );
+    expect(aboutExpandedHtml).toContain('Los Angeles');
+    expect(aboutExpandedHtml).toContain('Cheyenne');
 
     const healthyTopBarHtml = renderToStaticMarkup(
       createElement(TopBar, {
@@ -832,6 +845,7 @@ describe('Client UI Smoke Tests', () => {
     expect(anomalyExtremes).toContain('Above');
     expect(anomalyExtremes).toContain('Below');
     expect(anomalyExtremes).toContain('Wet');
+    expect(anomalyExtremes).toContain('· ');
 
     const byState = { ND: [SAMPLE_ALERTS[0]!], TX: [SAMPLE_ALERTS[1]!, SAMPLE_ALERTS[2]!], OK: [SAMPLE_ALERTS[1]!] };
     const toolbarHtml = renderToStaticMarkup(
@@ -856,11 +870,14 @@ describe('Client UI Smoke Tests', () => {
         alertsCount: 3,
         alertsByState: byState,
         onSelectAlert: () => {},
+        onOpenPrimaryCities: () => {},
       }),
     );
     expect(toolbarHtml).toContain(stopsToCssGradient(resolveMetricStops('precipitation', 'viridis', false, 'F', 'rate')));
     expect(toolbarHtml).toContain('Chance');
     expect(toolbarHtml).toContain('aria-label="Browse 3 active alerts"');
+    expect(toolbarHtml).toContain('Uses each state&#x27;s primary city');
+    expect(toolbarHtml).toContain('All 50');
 
     const feedHtml = renderToStaticMarkup(
       createElement(AlertsFeedPopover, {
@@ -1007,6 +1024,14 @@ describe('Client UI Smoke Tests', () => {
     expect(drawerHtml).toContain('Take shelter immediately.');
     expect(drawerHtml).not.toContain('Cached (stale)');
     expect(drawerHtml).not.toContain('Fresno');
+    expect(drawerHtml).toContain('Los Angeles (Primary)');
+    expect(drawerHtml).toContain('State map samples');
+
+    const primaryDrawerHtml = renderToStaticMarkup(
+      createElement(StateDrawer, { ...baseDrawerProps, selectedCity: 'Los Angeles' }),
+    );
+    expect(primaryDrawerHtml).toContain('Los Angeles (Primary)');
+    expect(primaryDrawerHtml).not.toContain('State map samples');
 
     const liveNowDrawerHtml = renderToStaticMarkup(
       createElement(StateDrawer, {
@@ -1107,8 +1132,24 @@ describe('Client UI Smoke Tests', () => {
     expect(mapHtml).toContain(`translate(${sfPoint[0]}, ${sfPoint[1]})`);
     expect(mapHtml).toContain('r="4" fill="#0284c7"');
     expect(mapHtml).toContain('>San Francisco</text>');
+    expect(mapHtml).not.toContain('>Phoenix</text>');
     expect(mapHtml).toContain(`d="${projectAlertFeaturePath(alertPoly)}"`);
     expect(mapHtml).toContain('pointer-events-auto');
+
+    const primaryPinMapHtml = renderToStaticMarkup(
+      createElement(MapCanvas, {
+        states: dataset.states,
+        metric: 'temperature',
+        unit: 'F',
+        isDark: false,
+        timelineIndex: 0,
+        useTimeline: true,
+        selectedCode: 'CA',
+        selectedCity: 'Los Angeles',
+        onSelectState: () => {},
+      }),
+    );
+    expect(primaryPinMapHtml).toContain('>Los Angeles · Primary</text>');
 
     const insetRects = Array.from(
       mapHtml.matchAll(/<rect x="(-?\d+(?:\.\d+)?)" y="(\d+(?:\.\d+)?)" width="(\d+(?:\.\d+)?)" height="(\d+(?:\.\d+)?)" rx="10"/g),
@@ -1178,6 +1219,7 @@ describe('Client UI Smoke Tests', () => {
     );
     expect(zoomedWithBannerMapHtml).toContain('aria-label="Reset map view"');
     expect(zoomedWithBannerMapHtml).toContain('Loading top 10 cities in California...');
+    expect(zoomedWithBannerMapHtml).toContain('>Phoenix</text>');
     expect(zoomedWithBannerMapHtml.indexOf('aria-label="Reset map view"')).toBeLessThan(
       zoomedWithBannerMapHtml.indexOf('Loading top 10 cities in California...'),
     );
