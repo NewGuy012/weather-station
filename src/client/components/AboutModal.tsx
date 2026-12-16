@@ -180,11 +180,13 @@ export function AboutModal({
             >
               State Sampling
             </h3>
-            <p className="text-xs leading-relaxed text-slate-500 dark:text-slate-400">
-              Each state uses one fixed primary city—usually its largest city or capital—rather than
-              a statewide average. Readings pull Open-Meteo model grid data (2 m air temperature) at
-              those coordinates, with live snapshots cached for 15 minutes.
-            </p>
+            <div className="rounded-xl border border-slate-200/80 bg-slate-50/60 p-3 text-[11.5px] leading-relaxed text-slate-600 dark:border-slate-800 dark:bg-slate-950/35 dark:text-slate-300">
+              <p>
+                Each state uses one fixed primary city—usually its largest city or capital—rather
+                than a statewide average. Readings pull Open-Meteo model grid data (2 m air
+                temperature) at those coordinates, with live snapshots cached for 15 minutes.
+              </p>
+            </div>
 
             <div className="overflow-hidden rounded-xl border border-slate-200/90 bg-slate-50/40 dark:border-slate-800 dark:bg-slate-950/35">
               <button
