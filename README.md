@@ -2,7 +2,7 @@
 
 # US Weather Station
 
-An interactive 50-state US weather atlas with historical archives, live forecasts, animated Doppler radar, wind streamlines, and printable briefings — with zero API keys required.
+Interactive 50-state US weather atlas with live forecasts, archives back to 1940, animated Doppler radar, and printable briefings — zero API keys required.
 
 **Try it live:** **[https://weather-station.juyoung-m-yoo.workers.dev/](https://weather-station.juyoung-m-yoo.workers.dev/)**
 
@@ -21,36 +21,50 @@ An interactive 50-state US weather atlas with historical archives, live forecast
 
 ## Features
 
-- **50-State Interactive Map** — Explore temperatures, feels-like, **Temp vs Normal** (`1991–2020` climate anomaly), precipitation (rate, total, and live chance via `P`), wind, humidity, AQI, and UV across all 50 states in light or dark mode.
-- **Live 72h Forecast & Historical Archive** — Opens directly on **Live** current observations with active NWS severe alerts (browseable via the national alerts feed or clickable map polygons) and a **72h Forecast Sweep** (`Now → +72h`), or switch to **Historical** for curated US weather events, custom dates back to 1940, and archive timeline playback.
-- **State Details & Top 10 Cities** — Click any state for a dedicated precipitation summary, hourly temperature & precipitation charts, daily forecasts, and a city selector dropdown, or toggle **Top 10** (`D`) to zoom in on its 10 most populated cities.
-- **Radar, Wind & Weather FX** — Overlay animated Doppler radar loops, live wind flow lines, and procedural **Weather FX** (`A`, enabled by default in **Live** mode), using the bottom dock for radar/FX controls and Forecast/Archive timeline scrubbing.
-- **Temperature Conditions** — Query and filter all 50 states across **Snapshot** (live, timeline, or historical) and **Forecast** (High, Low, or Average temperature `Today` through `+3d`) with `OR`/`AND` rules, sortable state results, and direct jumps to **Export** or **View in Map**.
-- **Export Reports** — Open **Export Weather Report** from the printer button / state panel to export PDF briefings, high-res map PNGs, CSV spreadsheets, or JSON across **All 50 States**, region/search-filtered **Select States**, multi-condition `OR`/`AND` **Temperature Conditions** (Snapshot or Forecast), or a selected state.
-- **Settings & Controls** — Configure units (`°F`/`°C`), light/dark theme, and colormaps (`C` / `Shift+C`) from the top-right Settings menu, plus pan (drag or hold `Space`) and zoom (`+`/`-`/`0` or scroll).
+- **50-State Weather Layers** — Map temperature, feels-like, **Temp vs Normal**, precipitation (rate, total, chance), wind, humidity, AQI, and UV.
+- **Live & Historical Modes** — View live observations, active NWS alerts, and a 72h forecast sweep, or explore historical archives back to 1940.
+- **Radar, Wind & Weather FX** — Overlay animated Doppler radar, wind flow lines, and procedural weather effects with timeline playback.
+- **State & City Drilldown** — Click any state for hourly charts and daily forecasts, or toggle **Top 10** to view its 10 largest cities.
+- **Temperature Conditions** — Filter all 50 states with `OR`/`AND` rules across current snapshots or multi-day forecast highs, lows, and averages.
+- **Exports & Customization** — Export PDF briefings, map PNGs, CSV, or JSON, and switch units (`°F`/`°C`), light/dark themes, and colormaps.
+
+<details>
+<summary>Keyboard shortcuts</summary>
+
+| Key | Action |
+| :--- | :--- |
+| `/` or `⌘K` / `Ctrl+K` | Search states and cities |
+| `P` | Toggle Precipitation / Temperature layer |
+| `D` | Toggle Top 10 Cities view |
+| `A` | Toggle Weather FX |
+| `C` / `Shift+C` | Cycle colormap / reverse color scale |
+| `+` / `-` / `0` | Zoom in / zoom out / reset map |
+| `Space` + drag or arrows | Pan map |
+
+</details>
 
 [![Detailed State Mode — California Top 10 Populated Cities with Weather FX (Dark Mode)](docs/screenshot-detailed.png)](https://weather-station.juyoung-m-yoo.workers.dev/)
 
 ## Quickstart
 
-Install dependencies with [Bun](https://bun.sh/) and start the app locally:
+Requires [Bun](https://bun.sh/) (`>=1.4`):
 
 ```bash
 bun install
-bun run dev        # Bun full-stack dev server with HMR (http://127.0.0.1:3000)
+bun run dev        # Local dev server with HMR (http://127.0.0.1:3000)
 ```
 
 <details>
-<summary>Other useful commands (build, test, deploy)</summary>
+<summary>Other commands (test, typecheck, build, deploy)</summary>
 
 ```bash
 bun test                         # Run unit, Worker, and API tests
-bun run typecheck                # Run TypeScript typechecking across client, server, and Worker
-bun run check                    # Typecheck, build, and dry-run Cloudflare deploy
+bun run typecheck                # Typecheck client, server, and Worker
+bun run check                    # Build and dry-run Cloudflare deploy
 bun run build && bun run deploy  # Build and deploy to Cloudflare Workers
 bun run preview                  # Preview the production bundle locally
-bun run seed                     # Regenerate the default historical snapshot
-bun run normals                  # Regenerate 1991–2020 NOAA NCEI state climate normals
+bun run seed                     # Regenerate default historical snapshot
+bun run normals                  # Regenerate 1991–2020 NOAA NCEI normals
 ```
 
 </details>
@@ -59,17 +73,19 @@ bun run normals                  # Regenerate 1991–2020 NOAA NCEI state climat
 
 | Area | Built With |
 | :--- | :--- |
-| Frontend | React 19, TypeScript, Tailwind CSS v4, `d3-geo` + vendored US Census 50-state TopoJSON |
-| Backend & Edge | Cloudflare Workers, Bun (dev & client bundler), Edge Cache API + Workers KV |
-| Weather & Radar | Open-Meteo (Forecast, ERA5, Air Quality), NOAA/NWS Alerts, NOAA NCEI 1991–2020 Normals, NOAA MRMS & IEM NEXRAD |
+| **Frontend** | React 19, TypeScript, Tailwind CSS v4, `d3-geo` + vendored US Census TopoJSON |
+| **Edge & Tooling** | Cloudflare Workers, Edge Cache + Workers KV, Bun (dev server, bundler, tests) |
+| **Weather & Radar** | Open-Meteo (Forecast, ERA5, Air Quality), NOAA/NWS Alerts, NOAA NCEI Normals, NOAA MRMS & IEM NEXRAD |
 
 ## Project Structure
 
 ```text
 src/
-├── client/   # React UI, interactive map, radar/wind overlays, print & export views
-├── worker/   # Cloudflare Worker entrypoint & L1/Edge/KV cache adapter
-├── server/   # API router, Open-Meteo/NWS/radar providers, baseline seed snapshot
-└── shared/   # Shared types, state/city tables, phenomena, radar, weather codes, presets, units, helpers
+├── client/   # React UI, interactive map, radar/wind/FX overlays, export views
+├── worker/   # Cloudflare Worker entrypoint & 3-tier cache adapter
+├── server/   # API router, Open-Meteo/NWS/radar providers, Bun dev/build scripts
+└── shared/   # Types, state/city tables, climate normals, radar, presets, units
 tests/        # Unit, Worker, and API test suites
 ```
+
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for system topology, caching tiers, API routes, and map rendering.
