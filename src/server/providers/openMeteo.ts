@@ -687,7 +687,6 @@ async function fetchOpenMeteoPair<W, A>(opts: {
   weatherTimeoutMs?: number;
   weatherRetries?: number;
   aqTimeoutMs?: number;
-  aqRetries?: number;
   skipAq?: boolean;
 }): Promise<{
   weather: W;
@@ -748,7 +747,7 @@ async function fetchOpenMeteoPair<W, A>(opts: {
       ? fetchJson<A>(
           `${AIR_QUALITY_BASE}?${aqParams.toString()}`,
           opts.aqTimeoutMs,
-          opts.aqRetries ?? 1,
+          0,
         ).catch((err) => {
           aqRequestFailed = true;
           logUpstreamWarning('Open-Meteo-AQ', err instanceof Error ? err.message : String(err));
@@ -773,10 +772,11 @@ async function fetchOpenMeteoPair<W, A>(opts: {
 
 function assertOpenMeteoOk(raw: unknown): void {
   if (!raw || typeof raw !== 'object' || isOpenMeteoError(raw)) {
-    const reason =
+    const rawReason =
       raw && typeof raw === 'object' && 'reason' in raw
-        ? String((raw as { reason?: unknown }).reason ?? '')
-        : '';
+        ? (raw as { reason?: unknown }).reason
+        : undefined;
+    const reason = typeof rawReason === 'string' ? rawReason : '';
     if (/limit|quota|too many/i.test(reason)) {
       throw new RateLimitError(`Open-Meteo rate limit: ${reason}`);
     }
@@ -838,7 +838,6 @@ async function fetchBatchedWeatherAndAq(
     weatherTimeoutMs: isHistorical ? 18_000 : 12_000,
     weatherRetries: 1,
     aqTimeoutMs: isHistorical ? 8_000 : 4_000,
-    aqRetries: 0,
     skipAq: opts.skipAq,
   });
 
@@ -1310,7 +1309,6 @@ export async function fetchStateDetail(opts: {
     ],
     forecastDays: 3,
     aqTimeoutMs: 6_000,
-    aqRetries: 0,
   });
 
   return buildStateDetailFromPayloads(weatherData, aqData, {

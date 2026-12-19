@@ -34,6 +34,14 @@ function parseTimestampParts(isoTimestamp: string): ParsedDateParts | null {
   );
   if (!match) return null;
 
+  const year = Number(match[1]);
+  const month0 = Number(match[2]) - 1;
+  const day = Number(match[3]);
+  const hour = match[4] !== undefined ? Number(match[4]) : null;
+  const minute = match[5] !== undefined ? Number(match[5]) : 0;
+  if (month0 < 0 || month0 > 11 || day < 1 || day > daysInMonth(year, month0)) return null;
+  if (hour !== null && (hour < 0 || hour > 23 || minute < 0 || minute > 59)) return null;
+
   if (match[6]) {
     const ms = parseIsoMs(trimmed);
     if (ms === null) return null;
@@ -47,14 +55,6 @@ function parseTimestampParts(isoTimestamp: string): ParsedDateParts | null {
       isUtc: true,
     };
   }
-
-  const year = Number(match[1]);
-  const month0 = Number(match[2]) - 1;
-  const day = Number(match[3]);
-  const hour = match[4] !== undefined ? Number(match[4]) : null;
-  const minute = match[5] !== undefined ? Number(match[5]) : 0;
-  if (month0 < 0 || month0 > 11 || day < 1 || day > daysInMonth(year, month0)) return null;
-  if (hour !== null && (hour < 0 || hour > 23 || minute < 0 || minute > 59)) return null;
 
   return { year, month0, day, hour, minute, isUtc: false };
 }

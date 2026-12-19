@@ -284,6 +284,7 @@ export class WorkerWeatherCache {
         staleMemHit?.createdAt,
       );
       if (!status) {
+        await res.body?.cancel().catch(() => {});
         return staleMemHit ? { entry: staleMemHit, stale: true } : null;
       }
 
@@ -451,7 +452,7 @@ export class WorkerWeatherCache {
     const hit = await this.getEntry<T>(
       'json',
       memoryJsonCache as Map<string, MemoryEntry<T>>,
-      setBoundedJson as (k: string, e: MemoryEntry<T>) => void,
+      setBoundedJson,
       undefined,
       key,
       (r) => r.json() as Promise<T>,

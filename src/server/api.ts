@@ -145,11 +145,11 @@ function parseUtcTimestamp(
   if (typeof value !== 'string') return null;
   const m = value.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.000)?)?Z$/);
   if (!m) return null;
-  const [y, mo, d, hh, mm, ss] = m.slice(1).map((v) => Number(v ?? '0'));
-  const dt = new Date(Date.UTC(y!, mo! - 1, d!, hh!, mm!, ss!));
+  const [y = 0, mo = 1, d = 1, hh = 0, mm = 0, ss = 0] = m.slice(1).map((v) => Number(v ?? '0'));
+  const dt = new Date(Date.UTC(y, mo - 1, d, hh, mm, ss));
   if (
     dt.getUTCFullYear() !== y ||
-    dt.getUTCMonth() !== mo! - 1 ||
+    dt.getUTCMonth() !== mo - 1 ||
     dt.getUTCDate() !== d ||
     dt.getUTCHours() !== hh ||
     dt.getUTCMinutes() !== mm ||

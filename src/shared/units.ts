@@ -20,26 +20,28 @@ export function parseIsoMs(iso: string | undefined): number | null {
 }
 
 export function toNullProto<T extends object>(obj: T): T {
-  return Object.assign(Object.create(null), obj);
+  return Object.assign(Object.create(null) as T, obj);
 }
 
-const ALERT_SEVERITY_RANK: Record<WeatherAlert['severity'], number> = {
+const ALERT_SEVERITY_RANK: Record<WeatherAlert['severity'], number> = toNullProto({
   Extreme: 0,
   Severe: 1,
   Moderate: 2,
   Minor: 3,
   Unknown: 4,
-};
+});
 
 export function compareWeatherAlerts(
   a: Pick<WeatherAlert, 'severity' | 'effective' | 'event'>,
   b: Pick<WeatherAlert, 'severity' | 'effective' | 'event'>,
 ): number {
-  return (
-    ALERT_SEVERITY_RANK[a.severity] - ALERT_SEVERITY_RANK[b.severity] ||
-    b.effective.localeCompare(a.effective) ||
-    a.event.localeCompare(b.event)
-  );
+  const sevDiff = (ALERT_SEVERITY_RANK[a.severity] ?? 4) - (ALERT_SEVERITY_RANK[b.severity] ?? 4);
+  if (sevDiff !== 0) return sevDiff;
+  const aMs = parseIsoMs(a.effective);
+  const bMs = parseIsoMs(b.effective);
+  const timeDiff =
+    aMs !== null && bMs !== null ? bMs - aMs : b.effective.localeCompare(a.effective);
+  return timeDiff || a.event.localeCompare(b.event);
 }
 
 export function isStaleResponse(
@@ -94,7 +96,10 @@ export function formatPrecipValue(mm: number, unit: TempUnit): string {
 /** Trace-safe precipitation display (avoids "0.00" for light rain in inches). */
 export function formatPrecipDisplay(mm: number, unit: TempUnit): string {
   if (!Number.isFinite(mm) || mm < TRACE_PRECIP_MM) return '0';
-  if (unit === 'C') return mm >= 10 ? mm.toFixed(1).replace(/\.0$/, '') : mm.toFixed(1);
+  if (unit === 'C') {
+    const rounded = round1(mm);
+    return rounded >= 10 ? rounded.toFixed(1).replace(/\.0$/, '') : rounded.toFixed(1);
+  }
   const inches = mm / 25.4;
   return inches < 0.01 ? '<0.01' : inches.toFixed(2);
 }
@@ -110,7 +115,7 @@ export function formatPrecipRate(mm: number, unit: TempUnit, includeUnit = true)
 
 export function formatPrecipCompact(mm: number, unit: TempUnit): string {
   if (!Number.isFinite(mm) || mm < TRACE_PRECIP_MM) return unit === 'C' ? '0mm' : '0"';
-  if (unit === 'C') return `${mm >= 10 ? Math.round(mm) : mm.toFixed(1)}mm`;
+  if (unit === 'C') return `${round1(mm) >= 10 ? Math.round(mm) : mm.toFixed(1)}mm`;
   const inches = mm / 25.4;
   return inches < 0.01 ? '<.01"' : `${inches.toFixed(2)}"`;
 }
@@ -120,10 +125,14 @@ export function formatPrecipProb(prob: number | null | undefined): string | null
   return `${Math.round(clamp(prob, 0, 100))}%`;
 }
 
+const COMPASS_DIRS = [
+  'N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE',
+  'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW',
+] as const;
+
 export function degToCompass(deg: number): string {
-  const dirs = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];
   const idx = Math.round((((deg % 360) + 360) % 360) / 22.5) % 16;
-  return dirs[idx] ?? 'N';
+  return COMPASS_DIRS[idx] ?? 'N';
 }
 
 export function aqiCategory(aqi: number | null): { label: string; color: string } {

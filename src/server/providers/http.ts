@@ -62,7 +62,10 @@ export function isTimeoutError(err: unknown): boolean {
 
 export function getUpstreamRetryDelayMs(err: unknown): number | undefined {
   return findInErrorChain(err, (cur) =>
-    cur instanceof RateLimitError && cur.retryAfterMs !== undefined ? cur.retryAfterMs : undefined,
+    (cur instanceof RateLimitError || (cur instanceof RetryableHttpError && cur.status === 429)) &&
+    cur.retryAfterMs !== undefined
+      ? cur.retryAfterMs
+      : undefined,
   );
 }
 

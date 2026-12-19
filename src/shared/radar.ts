@@ -17,16 +17,9 @@ export function formatUtcIsoSeconds(ms: number): string {
 }
 
 export function formatRadarFrameLabel(iso: string): string {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso;
-  return (
-    d.toLocaleTimeString('en-US', {
-      hour: '2-digit',
-      minute: '2-digit',
-      hour12: false,
-      timeZone: 'UTC',
-    }) + ' UTC'
-  );
+  const ms = parseIsoMs(iso);
+  if (ms === null) return iso;
+  return `${new Date(ms).toISOString().slice(11, 16)} UTC`;
 }
 
 export function buildSteppedRadarFrames(opts: {
@@ -63,9 +56,10 @@ export function buildSteppedRadarFrames(opts: {
 }
 
 export function buildHistoricalRadarFrames(anchorIso: string, count = 12): RadarFramesResponse {
-  const parsed = parseIsoMs(anchorIso.endsWith('Z') ? anchorIso : `${anchorIso}Z`);
+  const hasTz = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(anchorIso);
+  const parsed = parseIsoMs(hasTz ? anchorIso : `${anchorIso}Z`);
   const anchorMs =
-    parsed === null ? Date.now() - 5 * 86_400_000 : Math.floor(parsed / 300_000) * 300_000;
+    Math.floor((parsed ?? Date.now() - 5 * 86_400_000) / 300_000) * 300_000;
 
   // 15-min steps spanning 3h leading up to anchor time for clear front motion
   return buildSteppedRadarFrames({

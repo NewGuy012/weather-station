@@ -41,8 +41,8 @@ function fileAssetResponse(
   });
 }
 
-async function serveBuiltAsset(pathname: string, method: string): Promise<Response> {
-  let decoded = '/';
+export async function serveBuiltAsset(pathname: string, method: string): Promise<Response> {
+  let decoded: string;
   try {
     decoded = decodeURIComponent(pathname);
   } catch {
@@ -51,7 +51,7 @@ async function serveBuiltAsset(pathname: string, method: string): Promise<Respon
   if (decoded.includes('\0') || decoded.includes('\\')) {
     return textResponse(400, 'Bad Request');
   }
-  if (decoded.split('/').some((seg) => seg.startsWith('.') || seg === '_headers')) {
+  if (decoded.split('/').some((seg) => seg.startsWith('.') || seg.toLowerCase() === '_headers')) {
     return textResponse(404, 'Not Found');
   }
 
@@ -70,32 +70,34 @@ async function serveBuiltAsset(pathname: string, method: string): Promise<Respon
   return textResponse(404, 'Not Found');
 }
 
-const server = Bun.serve({
-  hostname,
-  port,
-  idleTimeout: 35,
-  routes: isProd
-    ? undefined
-    : {
-        '/': homepage,
-      },
-  async fetch(req) {
-    const { pathname } = new URL(req.url);
-    if (pathname.startsWith('/api/')) {
-      return worker.fetch(req);
-    }
-    if (req.method !== 'GET' && req.method !== 'HEAD') {
-      return textResponse(405, 'Method Not Allowed', { Allow: 'GET, HEAD' });
-    }
-    if (isProd) {
-      return serveBuiltAsset(pathname, req.method);
-    }
-    return textResponse(404, 'Not Found');
-  },
-  development: !isProd && {
-    hmr: true,
-    console: true,
-  },
-});
+if (import.meta.main) {
+  const server = Bun.serve({
+    hostname,
+    port,
+    idleTimeout: 35,
+    routes: isProd
+      ? undefined
+      : {
+          '/': homepage,
+        },
+    async fetch(req) {
+      const { pathname } = new URL(req.url);
+      if (pathname.startsWith('/api/')) {
+        return worker.fetch(req);
+      }
+      if (req.method !== 'GET' && req.method !== 'HEAD') {
+        return textResponse(405, 'Method Not Allowed', { Allow: 'GET, HEAD' });
+      }
+      if (isProd) {
+        return serveBuiltAsset(pathname, req.method);
+      }
+      return textResponse(404, 'Not Found');
+    },
+    development: !isProd && {
+      hmr: true,
+      console: true,
+    },
+  });
 
-console.log(`US Weather Station (${isProd ? 'preview' : 'dev'}) running at ${server.url}`);
+  console.log(`US Weather Station (${isProd ? 'preview' : 'dev'}) running at ${server.url}`);
+}

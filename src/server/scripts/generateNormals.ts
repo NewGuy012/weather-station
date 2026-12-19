@@ -49,7 +49,7 @@ function parseInventory(text: string): Array<Omit<StationCandidate, 'distKm'>> {
 }
 
 console.log('Downloading NOAA NCEI 1991–2020 station inventory...');
-const invRes = await fetch(INVENTORY_URL);
+const invRes = await fetch(INVENTORY_URL, { signal: AbortSignal.timeout(30_000) });
 if (!invRes.ok) {
   throw new Error(`Failed to fetch NCEI inventory (${invRes.status})`);
 }
@@ -90,7 +90,9 @@ for (let i = 0; i < stationIds.length; i += 50) {
     format: 'json',
     units: 'standard',
   });
-  const res = await fetch(`${DATA_URL}?${params.toString()}`);
+  const res = await fetch(`${DATA_URL}?${params.toString()}`, {
+    signal: AbortSignal.timeout(30_000),
+  });
   if (!res.ok) {
     throw new Error(`NCEI data fetch failed (${res.status}): ${await res.text()}`);
   }
@@ -123,7 +125,7 @@ for (const st of US_STATES) {
   if (!chosen) {
     throw new Error(`No complete 12-month temperature normals found for ${st.code}`);
   }
-  states[st.code] = Array.from({ length: 12 }, (_, m) => chosen!.months.get(m)!);
+  states[st.code] = Array.from({ length: 12 }, (_, m) => chosen.months.get(m)!);
   console.log(
     `  ${st.code} (${st.primaryCity}) -> ${chosen.candidate.id} (${chosen.candidate.name}, ${chosen.candidate.distKm.toFixed(1)} km)`,
   );

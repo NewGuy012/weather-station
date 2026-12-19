@@ -55,20 +55,24 @@ export function isoDateDaysAgo(daysAgo: number): string {
 export function isValidArchiveDate(value: string | null | undefined): value is string {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   if (value < MIN_ARCHIVE_DATE || value > isoDateDaysAgo(-2)) return false;
-  const [y, m, d] = value.split('-').map(Number);
-  const dt = new Date(Date.UTC(y!, m! - 1, d!));
-  return dt.getUTCFullYear() === y && dt.getUTCMonth() === m! - 1 && dt.getUTCDate() === d;
+  const [y = 0, m = 1, d = 1] = value.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
 }
 
 export function validateArchiveDateRange(startDate: string, endDate: string): string | null {
-  if (!isValidArchiveDate(startDate)) return 'Invalid startDate (expected YYYY-MM-DD in 1940..present)';
-  if (!isValidArchiveDate(endDate)) return 'Invalid endDate (expected YYYY-MM-DD in 1940..present)';
+  if (!isValidArchiveDate(startDate)) {
+    return `Invalid startDate (expected YYYY-MM-DD from ${MIN_ARCHIVE_DATE} to 2 days ahead)`;
+  }
+  if (!isValidArchiveDate(endDate)) {
+    return `Invalid endDate (expected YYYY-MM-DD from ${MIN_ARCHIVE_DATE} to 2 days ahead)`;
+  }
   if (startDate > endDate) return 'startDate must be before or equal to endDate';
   const span = Math.round(
     (Date.parse(`${endDate}T00:00:00Z`) - Date.parse(`${startDate}T00:00:00Z`)) / 86_400_000,
   );
   if (span > MAX_HISTORICAL_SPAN_DAYS) {
-    return `Historical range cannot exceed ${MAX_HISTORICAL_SPAN_DAYS} days`;
+    return `Historical range cannot exceed ${MAX_HISTORICAL_SPAN_DAYS + 1} calendar days`;
   }
   return null;
 }

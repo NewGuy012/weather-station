@@ -13,6 +13,18 @@ const dataset = await fetchAllStatesHistorical({
   defaultFrameIndex: DEFAULT_HISTORICAL_PRESET.defaultFrameIndex,
 });
 
+const stateCount = Object.keys(dataset.states).length;
+if (stateCount !== 50) {
+  throw new Error(`Refusing to write incomplete seed: expected 50 states, got ${stateCount}`);
+}
+if (
+  dataset.warnings?.some((w) => w === 'partial-data' || w === 'aq-unavailable')
+) {
+  throw new Error(
+    `Refusing to write degraded seed with warnings: ${dataset.warnings.join(', ')}`,
+  );
+}
+
 dataset.source = 'seed-archive';
 dataset.cached = true;
 
