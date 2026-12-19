@@ -45,8 +45,16 @@ const WMO_TABLE: Record<number, Omit<WmoInfo, 'code'>> = toNullProto({
   85: { label: 'Slight Snow Showers', shortLabel: 'Snow Showers', category: 'snow' },
   86: { label: 'Heavy Snow Showers', shortLabel: 'Hvy Snow Shwr', category: 'snow' },
   95: { label: 'Thunderstorm', shortLabel: 'T-Storm', category: 'thunderstorm' },
-  96: { label: 'Thunderstorm with Slight Hail', shortLabel: 'T-Storm/Hail', category: 'thunderstorm' },
-  99: { label: 'Thunderstorm with Heavy Hail', shortLabel: 'Severe Storm', category: 'thunderstorm' },
+  96: {
+    label: 'Thunderstorm with Slight Hail',
+    shortLabel: 'T-Storm/Hail',
+    category: 'thunderstorm',
+  },
+  99: {
+    label: 'Thunderstorm with Heavy Hail',
+    shortLabel: 'Severe Storm',
+    category: 'thunderstorm',
+  },
 });
 
 export function getWmoInfo(code: number | null | undefined): WmoInfo {
@@ -55,5 +63,10 @@ export function getWmoInfo(code: number | null | undefined): WmoInfo {
   if (match) {
     return { code: safeCode, ...match };
   }
-  return { code: safeCode, label: 'Partly Cloudy', shortLabel: 'Cloudy', category: 'partly-cloudy' };
+  return {
+    code: safeCode,
+    label: 'Partly Cloudy',
+    shortLabel: 'Cloudy',
+    category: 'partly-cloudy',
+  };
 }

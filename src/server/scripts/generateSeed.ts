@@ -4,7 +4,9 @@ import { fetchAllStatesHistorical } from '../providers/openMeteo';
 
 const outPath = fileURLToPath(new URL('../data/seedHistorical.json', import.meta.url));
 
-console.log(`Fetching 50-state historical seed for ${DEFAULT_HISTORICAL_PRESET.startDate}..${DEFAULT_HISTORICAL_PRESET.endDate}...`);
+console.log(
+  `Fetching 50-state historical seed for ${DEFAULT_HISTORICAL_PRESET.startDate}..${DEFAULT_HISTORICAL_PRESET.endDate}...`,
+);
 const dataset = await fetchAllStatesHistorical({
   startDate: DEFAULT_HISTORICAL_PRESET.startDate,
   endDate: DEFAULT_HISTORICAL_PRESET.endDate,
@@ -17,12 +19,8 @@ const stateCount = Object.keys(dataset.states).length;
 if (stateCount !== 50) {
   throw new Error(`Refusing to write incomplete seed: expected 50 states, got ${stateCount}`);
 }
-if (
-  dataset.warnings?.some((w) => w === 'partial-data' || w === 'aq-unavailable')
-) {
-  throw new Error(
-    `Refusing to write degraded seed with warnings: ${dataset.warnings.join(', ')}`,
-  );
+if (dataset.warnings?.some((w) => w === 'partial-data' || w === 'aq-unavailable')) {
+  throw new Error(`Refusing to write degraded seed with warnings: ${dataset.warnings.join(', ')}`);
 }
 
 dataset.source = 'seed-archive';

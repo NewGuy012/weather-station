@@ -12,9 +12,7 @@ export function round1(val: number): number {
 
 export function parseIsoMs(iso: string | undefined): number | null {
   if (!iso) return null;
-  const normalized = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}Z$/.test(iso)
-    ? `${iso.slice(0, -1)}:00Z`
-    : iso;
+  const normalized = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}Z$/.test(iso) ? `${iso.slice(0, -1)}:00Z` : iso;
   const ms = Date.parse(normalized);
   return Number.isFinite(ms) ? ms : null;
 }
@@ -126,8 +124,22 @@ export function formatPrecipProb(prob: number | null | undefined): string | null
 }
 
 const COMPASS_DIRS = [
-  'N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE',
-  'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW',
+  'N',
+  'NNE',
+  'NE',
+  'ENE',
+  'E',
+  'ESE',
+  'SE',
+  'SSE',
+  'S',
+  'SSW',
+  'SW',
+  'WSW',
+  'W',
+  'WNW',
+  'NW',
+  'NNW',
 ] as const;
 
 export function degToCompass(deg: number): string {

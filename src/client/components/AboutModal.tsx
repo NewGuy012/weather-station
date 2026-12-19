@@ -98,15 +98,7 @@ const PRIMARY_CITY_COLUMNS = [
   SORTED_STATES.slice(PRIMARY_CITY_MID),
 ] as const;
 
-function LicenseBadge({
-  label,
-  tone,
-  href,
-}: {
-  label: string;
-  tone: LicenseTone;
-  href?: string;
-}) {
+function LicenseBadge({ label, tone, href }: { label: string; tone: LicenseTone; href?: string }) {
   const cls = `inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold whitespace-nowrap ${LICENSE_BADGE_CLASSES[tone]}`;
   if (href) {
     return (
@@ -190,155 +182,154 @@ function AboutModalContent({
       }
     >
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
-          <section aria-labelledby="about-sampling-heading" className="space-y-2">
-            <h3
-              id="about-sampling-heading"
-              className="text-[11px] font-semibold tracking-wider text-slate-400 uppercase"
-            >
-              State Sampling
-            </h3>
-            <div className="divide-y divide-slate-100 overflow-hidden rounded-xl border border-slate-200/90 bg-slate-50/40 dark:divide-slate-800 dark:border-slate-800 dark:bg-slate-950/35">
-              <p className="p-3 text-[11.5px] leading-relaxed text-slate-600 dark:text-slate-300">
-                Each state uses one fixed primary city—usually its largest city or capital—rather
-                than a statewide average. Readings pull Open-Meteo model grid data (2 m air
-                temperature) at those coordinates, with live snapshots cached for 15 minutes.
-              </p>
+        <section aria-labelledby="about-sampling-heading" className="space-y-2">
+          <h3
+            id="about-sampling-heading"
+            className="text-[11px] font-semibold tracking-wider text-slate-400 uppercase"
+          >
+            State Sampling
+          </h3>
+          <div className="divide-y divide-slate-100 overflow-hidden rounded-xl border border-slate-200/90 bg-slate-50/40 dark:divide-slate-800 dark:border-slate-800 dark:bg-slate-950/35">
+            <p className="p-3 text-[11.5px] leading-relaxed text-slate-600 dark:text-slate-300">
+              Each state uses one fixed primary city—usually its largest city or capital—rather than
+              a statewide average. Readings pull Open-Meteo model grid data (2 m air temperature) at
+              those coordinates, with live snapshots cached for 15 minutes.
+            </p>
 
-              <div>
-                <button
-                  type="button"
-                  onClick={() => setPrimaryCitiesOpen((v) => !v)}
-                  aria-expanded={primaryCitiesOpen}
-                  className="flex w-full cursor-pointer items-center justify-between gap-2 px-3 py-2.5 text-left transition hover:bg-slate-100/70 dark:hover:bg-slate-800/50"
-                >
-                  <span className="inline-flex items-center gap-2 text-xs font-semibold text-slate-900 dark:text-white">
-                    <MapPinned size={14} className="shrink-0 text-sky-600 dark:text-sky-400" />
-                    <span>Primary Cities (50 States)</span>
-                  </span>
-                  <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-400">
-                    <span>{primaryCitiesOpen ? 'Hide' : 'View list'}</span>
-                    <ChevronDown
-                      size={13}
-                      className={`transition-transform ${primaryCitiesOpen ? 'rotate-180' : ''}`}
-                    />
-                  </span>
-                </button>
+            <div>
+              <button
+                type="button"
+                onClick={() => setPrimaryCitiesOpen((v) => !v)}
+                aria-expanded={primaryCitiesOpen}
+                className="flex w-full cursor-pointer items-center justify-between gap-2 px-3 py-2.5 text-left transition hover:bg-slate-100/70 dark:hover:bg-slate-800/50"
+              >
+                <span className="inline-flex items-center gap-2 text-xs font-semibold text-slate-900 dark:text-white">
+                  <MapPinned size={14} className="shrink-0 text-sky-600 dark:text-sky-400" />
+                  <span>Primary Cities (50 States)</span>
+                </span>
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-400">
+                  <span>{primaryCitiesOpen ? 'Hide' : 'View list'}</span>
+                  <ChevronDown
+                    size={13}
+                    className={`transition-transform ${primaryCitiesOpen ? 'rotate-180' : ''}`}
+                  />
+                </span>
+              </button>
 
-                {primaryCitiesOpen && (
-                  <div className="grid max-h-56 grid-cols-1 gap-1 overflow-y-auto border-t border-slate-200/80 p-2 sm:grid-cols-2 dark:border-slate-800">
-                    {PRIMARY_CITY_COLUMNS.map((column, colIdx) => (
-                      <div key={colIdx} className="flex flex-col gap-1">
-                        {column.map((st) => (
-                          <button
-                            key={st.code}
-                            type="button"
-                            disabled={!onSelectState}
-                            onClick={() => {
-                              onSelectState?.(st.code);
-                              onClose();
-                            }}
-                            className="flex cursor-pointer items-center justify-between gap-2 rounded-lg px-2 py-1 text-left text-[11.5px] transition hover:bg-sky-50/80 disabled:cursor-default disabled:hover:bg-transparent dark:hover:bg-sky-500/10"
-                          >
-                            <span className="flex min-w-0 items-center gap-1.5">
-                              <span className="w-6 shrink-0 rounded bg-slate-200/70 py-0.5 text-center text-[10px] font-bold text-slate-700 dark:bg-slate-800 dark:text-slate-300">
-                                {st.code}
-                              </span>
-                              <span className="truncate font-medium text-slate-800 dark:text-slate-200">
-                                {st.name}
-                              </span>
+              {primaryCitiesOpen && (
+                <div className="grid max-h-56 grid-cols-1 gap-1 overflow-y-auto border-t border-slate-200/80 p-2 sm:grid-cols-2 dark:border-slate-800">
+                  {PRIMARY_CITY_COLUMNS.map((column, colIdx) => (
+                    <div key={colIdx} className="flex flex-col gap-1">
+                      {column.map((st) => (
+                        <button
+                          key={st.code}
+                          type="button"
+                          disabled={!onSelectState}
+                          onClick={() => {
+                            onSelectState?.(st.code);
+                            onClose();
+                          }}
+                          className="flex cursor-pointer items-center justify-between gap-2 rounded-lg px-2 py-1 text-left text-[11.5px] transition hover:bg-sky-50/80 disabled:cursor-default disabled:hover:bg-transparent dark:hover:bg-sky-500/10"
+                        >
+                          <span className="flex min-w-0 items-center gap-1.5">
+                            <span className="w-6 shrink-0 rounded bg-slate-200/70 py-0.5 text-center text-[10px] font-bold text-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                              {st.code}
                             </span>
-                            <span className="shrink-0 text-slate-500 dark:text-slate-400">
-                              {st.primaryCity}
+                            <span className="truncate font-medium text-slate-800 dark:text-slate-200">
+                              {st.name}
                             </span>
-                          </button>
-                        ))}
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </div>
-          </section>
-
-          <section aria-labelledby="about-datasources-heading" className="space-y-2">
-            <h3
-              id="about-datasources-heading"
-              className="text-[11px] font-semibold tracking-wider text-slate-400 uppercase"
-            >
-              Data Sources
-            </h3>
-            <div className="divide-y divide-slate-100 rounded-xl border border-slate-200/90 bg-slate-50/40 dark:divide-slate-800 dark:border-slate-800 dark:bg-slate-950/35">
-              {DATA_SOURCES.map((src) => {
-                const Icon = src.Icon;
-                return (
-                  <div key={src.id} className="p-3">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <a
-                        href={src.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-2 text-xs font-semibold text-slate-900 transition hover:text-sky-600 dark:text-white dark:hover:text-sky-400"
-                      >
-                        <Icon size={14} className={src.iconClass} />
-                        <span>{src.name}</span>
-                        <ArrowUpRight size={12} className="text-slate-400" />
-                      </a>
-                      <LicenseBadge
-                        label={src.licenseLabel}
-                        tone={src.licenseTone}
-                        href={src.licenseUrl}
-                      />
+                          </span>
+                          <span className="shrink-0 text-slate-500 dark:text-slate-400">
+                            {st.primaryCity}
+                          </span>
+                        </button>
+                      ))}
                     </div>
-                    <p className="mt-1 pl-[22px] text-[11.5px] leading-relaxed text-slate-600 dark:text-slate-300">
-                      {src.summary}
-                    </p>
-                  </div>
-                );
-              })}
+                  ))}
+                </div>
+              )}
             </div>
-          </section>
+          </div>
+        </section>
 
-          <section aria-labelledby="about-copyrights-heading" className="space-y-1.5">
-            <h3
-              id="about-copyrights-heading"
-              className="text-[11px] font-semibold tracking-wider text-slate-400 uppercase"
-            >
-              Map &amp; Software Copyrights
-            </h3>
-            <div className="space-y-1.5 rounded-xl border border-slate-200/80 bg-slate-50/60 p-3 text-[11.5px] leading-relaxed text-slate-600 dark:border-slate-800 dark:bg-slate-950/35 dark:text-slate-300">
-              <p>
-                <strong className="font-semibold text-slate-800 dark:text-slate-100">
-                  Boundaries &amp; Cities:
-                </strong>{' '}
-                U.S. Census Bureau shapefiles &amp; city populations (Public Domain) via{' '}
-                <a
-                  href="https://github.com/topojson/us-atlas"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="font-medium text-sky-600 hover:underline dark:text-sky-400"
-                >
-                  us-atlas
-                </a>{' '}
-                (ISC License, © Mike Bostock).
-              </p>
-              <p>
-                <strong className="font-semibold text-slate-800 dark:text-slate-100">
-                  Libraries:
-                </strong>{' '}
-                <a
-                  href="https://d3js.org/d3-geo"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="font-medium text-sky-600 hover:underline dark:text-sky-400"
-                >
-                  d3-geo
-                </a>{' '}
-                (ISC, © 2010–2026 Mike Bostock; GeographicLib MIT, © 2008–2012 Charles Karney),
-                React &amp; React DOM (MIT, © Meta Platforms), and Tailwind CSS (MIT, © Tailwind
-                Labs).
-              </p>
-            </div>
-          </section>
+        <section aria-labelledby="about-datasources-heading" className="space-y-2">
+          <h3
+            id="about-datasources-heading"
+            className="text-[11px] font-semibold tracking-wider text-slate-400 uppercase"
+          >
+            Data Sources
+          </h3>
+          <div className="divide-y divide-slate-100 rounded-xl border border-slate-200/90 bg-slate-50/40 dark:divide-slate-800 dark:border-slate-800 dark:bg-slate-950/35">
+            {DATA_SOURCES.map((src) => {
+              const Icon = src.Icon;
+              return (
+                <div key={src.id} className="p-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <a
+                      href={src.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-2 text-xs font-semibold text-slate-900 transition hover:text-sky-600 dark:text-white dark:hover:text-sky-400"
+                    >
+                      <Icon size={14} className={src.iconClass} />
+                      <span>{src.name}</span>
+                      <ArrowUpRight size={12} className="text-slate-400" />
+                    </a>
+                    <LicenseBadge
+                      label={src.licenseLabel}
+                      tone={src.licenseTone}
+                      href={src.licenseUrl}
+                    />
+                  </div>
+                  <p className="mt-1 pl-[22px] text-[11.5px] leading-relaxed text-slate-600 dark:text-slate-300">
+                    {src.summary}
+                  </p>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+
+        <section aria-labelledby="about-copyrights-heading" className="space-y-1.5">
+          <h3
+            id="about-copyrights-heading"
+            className="text-[11px] font-semibold tracking-wider text-slate-400 uppercase"
+          >
+            Map &amp; Software Copyrights
+          </h3>
+          <div className="space-y-1.5 rounded-xl border border-slate-200/80 bg-slate-50/60 p-3 text-[11.5px] leading-relaxed text-slate-600 dark:border-slate-800 dark:bg-slate-950/35 dark:text-slate-300">
+            <p>
+              <strong className="font-semibold text-slate-800 dark:text-slate-100">
+                Boundaries &amp; Cities:
+              </strong>{' '}
+              U.S. Census Bureau shapefiles &amp; city populations (Public Domain) via{' '}
+              <a
+                href="https://github.com/topojson/us-atlas"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-medium text-sky-600 hover:underline dark:text-sky-400"
+              >
+                us-atlas
+              </a>{' '}
+              (ISC License, © Mike Bostock).
+            </p>
+            <p>
+              <strong className="font-semibold text-slate-800 dark:text-slate-100">
+                Libraries:
+              </strong>{' '}
+              <a
+                href="https://d3js.org/d3-geo"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-medium text-sky-600 hover:underline dark:text-sky-400"
+              >
+                d3-geo
+              </a>{' '}
+              (ISC, © 2010–2026 Mike Bostock; GeographicLib MIT, © 2008–2012 Charles Karney), React
+              &amp; React DOM (MIT, © Meta Platforms), and Tailwind CSS (MIT, © Tailwind Labs).
+            </p>
+          </div>
+        </section>
       </div>
     </ModalShell>
   );

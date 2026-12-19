@@ -260,15 +260,19 @@ describe('Viewport, Geometry, URL State & Client Helpers', () => {
     expect(isViewModified(INITIAL_MAP_VIEW)).toBe(false);
     expect(isViewModified(panByOffset(INITIAL_MAP_VIEW, 140, -60, STAGE))).toBe(true);
     expect(getWheelZoomFactor(-100, 0, false)).toBeGreaterThan(1.1);
-    expect(zoomViewState(INITIAL_MAP_VIEW, 2, STAGE, { focalOffset: { x: 150, y: -100 } })).toEqual({
-      zoom: 2,
-      pan: { x: -150, y: 100 },
-    });
+    expect(zoomViewState(INITIAL_MAP_VIEW, 2, STAGE, { focalOffset: { x: 150, y: -100 } })).toEqual(
+      {
+        zoom: 2,
+        pan: { x: -150, y: 100 },
+      },
+    );
 
     const pannedAt1x = { zoom: 1, pan: { x: -200, y: 50 } };
     const zoomedIn = zoomViewState(pannedAt1x, 2, STAGE, { preservePanAtMinZoom: true });
     expect(zoomViewState(zoomedIn, 1, STAGE, { preservePanAtMinZoom: true })).toEqual(pannedAt1x);
-    expect(zoomViewState(zoomedIn, 1, STAGE, { preservePanAtMinZoom: false })).toEqual(INITIAL_MAP_VIEW);
+    expect(zoomViewState(zoomedIn, 1, STAGE, { preservePanAtMinZoom: false })).toEqual(
+      INITIAL_MAP_VIEW,
+    );
 
     const geometries = getUsStateGeometries();
     expect(geometries).toHaveLength(50);
@@ -285,7 +289,9 @@ describe('Viewport, Geometry, URL State & Client Helpers', () => {
     });
     expect(caFocus.zoom).toBeGreaterThanOrEqual(1.6);
     const caCx = ((caGeo.bounds[0][0] + caGeo.bounds[1][0]) / 2 / MAP_WIDTH - 0.5) * STAGE.width;
-    expect(Math.abs(1280 / 2 + caFocus.pan.x + caFocus.zoom * caCx - (1280 - 436) / 2)).toBeLessThan(1);
+    expect(
+      Math.abs(1280 / 2 + caFocus.pan.x + caFocus.zoom * caCx - (1280 - 436) / 2),
+    ).toBeLessThan(1);
 
     const riGeo = geometries.find((g) => g.meta.code === 'RI')!;
     expect(
@@ -304,7 +310,10 @@ describe('Viewport, Geometry, URL State & Client Helpers', () => {
     expect(isEditableTarget({ tagName: 'INPUT' } as unknown as EventTarget)).toBe(true);
     expect(isInteractiveTarget({ tagName: 'BUTTON' } as unknown as EventTarget)).toBe(true);
     expect(isSpaceKey({ key: ' ', code: 'Space' })).toBe(true);
-    expect(getArrowPanDelta({ key: 'ArrowUp', shiftKey: true })).toEqual({ x: 0, y: KEYBOARD_PAN_FAST_STEP_PX });
+    expect(getArrowPanDelta({ key: 'ArrowUp', shiftKey: true })).toEqual({
+      x: 0,
+      y: KEYBOARD_PAN_FAST_STEP_PX,
+    });
     expect(getZoomShortcutAction({ key: '0' })).toBe('reset');
     expect(getZoomShortcutAction({ key: '=', metaKey: true })).toBeNull();
 
@@ -320,10 +329,18 @@ describe('Viewport, Geometry, URL State & Client Helpers', () => {
     ]);
     expect(offsets['Los Angeles']).not.toEqual(offsets['Long Beach']);
 
-    const baseRect = getBaseRectFromRendered({ left: 648, top: 140, width: 420, height: 600 }, { x: -200, y: 60 });
+    const baseRect = getBaseRectFromRendered(
+      { left: 648, top: 140, width: 420, height: 600 },
+      { x: -200, y: 60 },
+    );
     expect(baseRect).toEqual({ left: 848, top: 80, width: 420, height: 600 });
-    expect(clampDrawerOffset({ x: -1200, y: -300 }, baseRect, { width: 1280, height: 800 })).toEqual({ x: -840, y: -72 });
-    expect(clampDrawerOffset({ x: 300, y: 400 }, baseRect, { width: 1280, height: 800 })).toEqual({ x: 4, y: 112 });
+    expect(
+      clampDrawerOffset({ x: -1200, y: -300 }, baseRect, { width: 1280, height: 800 }),
+    ).toEqual({ x: -840, y: -72 });
+    expect(clampDrawerOffset({ x: 300, y: 400 }, baseRect, { width: 1280, height: 800 })).toEqual({
+      x: 4,
+      y: 112,
+    });
 
     const laPoint = projectStateCity('CA', 'Los Angeles')!;
     expect(projectStateCity('CA', '')).toEqual(laPoint);
@@ -332,12 +349,34 @@ describe('Viewport, Geometry, URL State & Client Helpers', () => {
 
     const ccwPath = projectAlertFeaturePath({
       type: 'Feature',
-      geometry: { type: 'Polygon', coordinates: [[[-119, 34], [-118, 34], [-118, 35], [-119, 35], [-119, 34]]] },
+      geometry: {
+        type: 'Polygon',
+        coordinates: [
+          [
+            [-119, 34],
+            [-118, 34],
+            [-118, 35],
+            [-119, 35],
+            [-119, 34],
+          ],
+        ],
+      },
       properties: { id: 'ccw' },
     });
     const cwPath = projectAlertFeaturePath({
       type: 'Feature',
-      geometry: { type: 'Polygon', coordinates: [[[-119, 34], [-119, 35], [-118, 35], [-118, 34], [-119, 34]]] },
+      geometry: {
+        type: 'Polygon',
+        coordinates: [
+          [
+            [-119, 34],
+            [-119, 35],
+            [-118, 35],
+            [-118, 34],
+            [-119, 34],
+          ],
+        ],
+      },
       properties: { id: 'cw' },
     });
     expect(ccwPath).toBeTruthy();
@@ -349,21 +388,50 @@ describe('Viewport, Geometry, URL State & Client Helpers', () => {
       geometry: {
         type: 'Polygon',
         coordinates: [
-          [[-119, 34], [-117, 34], [-117, 36], [-119, 36], [-119, 34]],
-          [[-118.5, 34.5], [-118.5, 35.5], [-117.5, 35.5], [-117.5, 34.5], [-118.5, 34.5]],
+          [
+            [-119, 34],
+            [-117, 34],
+            [-117, 36],
+            [-119, 36],
+            [-119, 34],
+          ],
+          [
+            [-118.5, 34.5],
+            [-118.5, 35.5],
+            [-117.5, 35.5],
+            [-117.5, 34.5],
+            [-118.5, 34.5],
+          ],
         ],
       },
       properties: { id: 'hole' },
     });
     expect(rfcHolePath?.match(/Z/g)).toHaveLength(2);
-    expect(projectAlertFeaturePath({ type: 'Feature', geometry: { type: 'Point', coordinates: [-119, 34] }, properties: {} })).toBeNull();
+    expect(
+      projectAlertFeaturePath({
+        type: 'Feature',
+        geometry: { type: 'Point', coordinates: [-119, 34] },
+        properties: {},
+      }),
+    ).toBeNull();
 
     let deeplyNested: { type: string; coordinates?: unknown; geometries?: unknown } = {
       type: 'Polygon',
-      coordinates: [[[-119, 34], [-118, 34], [-118, 35], [-119, 35], [-119, 34]]],
+      coordinates: [
+        [
+          [-119, 34],
+          [-118, 34],
+          [-118, 35],
+          [-119, 35],
+          [-119, 34],
+        ],
+      ],
     };
-    for (let i = 0; i < 6; i++) deeplyNested = { type: 'GeometryCollection', geometries: [deeplyNested] };
-    expect(projectAlertFeaturePath({ type: 'Feature', geometry: deeplyNested, properties: {} })).toBeNull();
+    for (let i = 0; i < 6; i++)
+      deeplyNested = { type: 'GeometryCollection', geometries: [deeplyNested] };
+    expect(
+      projectAlertFeaturePath({ type: 'Feature', geometry: deeplyNested, properties: {} }),
+    ).toBeNull();
   });
 
   test('round-trips shareable URL state and rejects invalid or prototype-polluting query params', () => {
@@ -397,8 +465,12 @@ describe('Viewport, Geometry, URL State & Client Helpers', () => {
       timelineIndex: 18,
     });
 
-    expect(serializeUrlState({ ...BASE_URL_STATE, metric: 'temperatureAnomaly' })).toBe('?metric=temperatureAnomaly');
-    expect(serializeUrlState({ ...BASE_URL_STATE, selectedCode: 'CA', selectedCity: 'Los Angeles' })).toBe('?state=CA');
+    expect(serializeUrlState({ ...BASE_URL_STATE, metric: 'temperatureAnomaly' })).toBe(
+      '?metric=temperatureAnomaly',
+    );
+    expect(
+      serializeUrlState({ ...BASE_URL_STATE, selectedCode: 'CA', selectedCity: 'Los Angeles' }),
+    ).toBe('?state=CA');
 
     const presetQuery = serializeUrlState({
       ...BASE_URL_STATE,
@@ -437,10 +509,19 @@ describe('Viewport, Geometry, URL State & Client Helpers', () => {
 
     expect(parseUrlState('?state=__proto__&city=Hack&detail=1')).toEqual({});
     expect(parseUrlState('?state=toString&metric=constructor')).toEqual({});
-    expect(parseUrlState('?state=ca&city=san+diego')).toEqual({ selectedCode: 'CA', selectedCity: 'San Diego' });
-    expect(parseUrlState('?mode=historical&start=1930-01-01&end=1930-01-02')).toEqual({ mode: 'historical' });
-    expect(parseUrlState('?mode=historical&start=2022-05-10&end=2022-05-01')).toEqual({ mode: 'historical' });
-    expect(parseUrlState('?mode=historical&start=2022-05-01&end=2022-05-20')).toEqual({ mode: 'historical' });
+    expect(parseUrlState('?state=ca&city=san+diego')).toEqual({
+      selectedCode: 'CA',
+      selectedCity: 'San Diego',
+    });
+    expect(parseUrlState('?mode=historical&start=1930-01-01&end=1930-01-02')).toEqual({
+      mode: 'historical',
+    });
+    expect(parseUrlState('?mode=historical&start=2022-05-10&end=2022-05-01')).toEqual({
+      mode: 'historical',
+    });
+    expect(parseUrlState('?mode=historical&start=2022-05-01&end=2022-05-20')).toEqual({
+      mode: 'historical',
+    });
     expect(parseUrlState('?mode=historical&start=2022-05-01')).toEqual({
       mode: 'historical',
       startDate: '2022-05-01',
@@ -457,10 +538,18 @@ describe('Viewport, Geometry, URL State & Client Helpers', () => {
   test('resolves scales, colormaps, forecast/timezone helpers, alerts sorting, and client fetch cache TTLs', async () => {
     expect(resolveMetricStops('temperature', 'viridis', false)[0]?.rgb).toEqual([68, 1, 84]);
     expect(resolveMetricStops('temperature', 'viridis', true)[0]?.rgb).toEqual([253, 231, 37]);
-    expect(interpolateColor(0, resolveMetricStops('precipitation', 'default', true), true, true)).toBe('rgb(24, 34, 52)');
-    expect(resolveMetricStops('precipitation', 'default', false, 'F', 'rate')[4]?.label).toBe('0.39+');
-    expect(resolveMetricStops('precipitation', 'default', false, 'F', 'total')[4]?.label).toBe('2+');
-    expect(resolveMetricStops('precipitation', 'default', false, 'F', 'chance')[2]?.label).toBe('50%');
+    expect(
+      interpolateColor(0, resolveMetricStops('precipitation', 'default', true), true, true),
+    ).toBe('rgb(24, 34, 52)');
+    expect(resolveMetricStops('precipitation', 'default', false, 'F', 'rate')[4]?.label).toBe(
+      '0.39+',
+    );
+    expect(resolveMetricStops('precipitation', 'default', false, 'F', 'total')[4]?.label).toBe(
+      '2+',
+    );
+    expect(resolveMetricStops('precipitation', 'default', false, 'F', 'chance')[2]?.label).toBe(
+      '50%',
+    );
     expect(resolveMetricStops('temperatureAnomaly', 'default', false, 'F')[0]?.label).toBe('-30°');
     expect(resolveMetricStops('temperatureAnomaly', 'default', false, 'C')[6]?.label).toBe('+17°+');
     expect(getMetricUnitLabel('temperatureAnomaly', 'C')).toBe('Δ°C');
@@ -470,17 +559,28 @@ describe('Viewport, Geometry, URL State & Client Helpers', () => {
     expect(getNextColormapId(COLORMAPS[COLORMAPS.length - 1]!.id)).toBe('default');
 
     expect(formatTimestampLabel('2026-11-30T20:06:25.123Z', 'utc')).toBe('Nov 30, 20:06 UTC');
-    expect(formatTimestampLabel('2026-11-30T20:06:25.123Z', 'local', 'America/Los_Angeles')).toBe('Nov 30, 12:06 PM PST');
-    expect(formatTimestampLabel('2026-11-30T20:06:25.123Z', 'local', 'Invalid/Zone')).toContain('Nov 30');
+    expect(formatTimestampLabel('2026-11-30T20:06:25.123Z', 'local', 'America/Los_Angeles')).toBe(
+      'Nov 30, 12:06 PM PST',
+    );
+    expect(formatTimestampLabel('2026-11-30T20:06:25.123Z', 'local', 'Invalid/Zone')).toContain(
+      'Nov 30',
+    );
     expect(formatTimeOnlyLabel('2026-11-30T20:05:00Z', 'utc')).toBe('20:05 UTC');
     expect(formatHourShort('2026-11-30T00:00Z')).toBe('12a');
     expect(formatHourShort('2026-11-30T15:00Z')).toBe('3p');
     expect(formatHourShort('')).toBe('');
     expect(formatHourShort('2026-11-15')).toBe('');
     expect(formatHourShort('2026-11-15T99:00')).toBe('99:00');
-    expect(formatRelativeAge('2026-11-30T20:00:00Z', Date.parse('2026-11-30T20:08:00Z'))).toBe('8m ago');
+    expect(formatRelativeAge('2026-11-30T20:00:00Z', Date.parse('2026-11-30T20:08:00Z'))).toBe(
+      '8m ago',
+    );
 
-    const timeline = ['2026-12-02T18:00Z', '2026-12-02T20:00Z', '2026-12-02T22:00Z', '2026-12-03T06:00Z'];
+    const timeline = [
+      '2026-12-02T18:00Z',
+      '2026-12-02T20:00Z',
+      '2026-12-02T22:00Z',
+      '2026-12-03T06:00Z',
+    ];
     expect(findNearestTimelineIndex(timeline, '2026-12-02T20:40:00Z')).toBe(1);
     expect(findNearestTimelineIndex(timeline, '2026-12-02T21:15:00Z')).toBe(2);
     expect(formatRelativeHoursOffset('2026-12-02T20:00Z', '2026-12-02T20:20:00Z')).toBe('Now');
@@ -493,7 +593,9 @@ describe('Viewport, Geometry, URL State & Client Helpers', () => {
     expect(findMatchingHourlyIndex(dayHourly, '2026-12-03T06:00Z', 'America/Los_Angeles')).toBe(22);
     expect(findMatchingHourlyIndex(dayHourly, '2026-12-03T02:00Z', 'America/New_York')).toBe(21);
     expect(findMatchingHourlyIndex(dayHourly, '2026-12-03T04:00Z', 'Pacific/Honolulu')).toBe(18);
-    expect(findMatchingHourlyIndex(dayHourly, '2026-12-02T04:00Z', 'America/Los_Angeles')).toBeNull();
+    expect(
+      findMatchingHourlyIndex(dayHourly, '2026-12-02T04:00Z', 'America/Los_Angeles'),
+    ).toBeNull();
 
     const uniqueAlerts = getUniqueSortedAlerts({
       ND: [SAMPLE_ALERTS[0]!],
@@ -517,16 +619,30 @@ describe('Viewport, Geometry, URL State & Client Helpers', () => {
     expect(resolveClientTtl(180_000, { stale: true }, 'no-store')).toBe(0);
     expect(resolveClientTtl(null, { mode: 'historical' }, 'public, max-age=86400')).toBeNull();
     expect(resolveClientTtl(null, { mode: 'historical' }, 'public, max-age=180')).toBe(180_000);
-    expect(resolveClientTtl(null, { warnings: ['partial-data'] }, 'public, max-age=180')).toBe(60_000);
-    expect(resolveClientTtl(120_000, { fallback: true, warnings: ['radar-fallback'] }, 'public, max-age=120')).toBe(30_000);
-    expect(resolveClientTtl(180_000, { warnings: ['aq-unavailable'] }, 'public, max-age=180')).toBe(60_000);
+    expect(resolveClientTtl(null, { warnings: ['partial-data'] }, 'public, max-age=180')).toBe(
+      60_000,
+    );
+    expect(
+      resolveClientTtl(
+        120_000,
+        { fallback: true, warnings: ['radar-fallback'] },
+        'public, max-age=120',
+      ),
+    ).toBe(30_000);
+    expect(resolveClientTtl(180_000, { warnings: ['aq-unavailable'] }, 'public, max-age=180')).toBe(
+      60_000,
+    );
     expect(resolveClientTtl(180_000, { ok: true }, 'public, max-age=45')).toBe(45_000);
     expect(getStaleRetryDelayMs(-1)).toBe(STALE_RETRY_DELAYS_MS[0]);
     expect(getStaleRetryDelayMs(1)).toBe(60_000);
     expect(getStaleRetryDelayMs(MAX_STALE_AUTO_RETRIES)).toBe(120_000);
     expect(interpolateColor(50, [], false)).toBe('rgb(226, 232, 240)');
-    expect(clampPan({ x: Number.NaN, y: -0.01 }, Number.NaN, { width: 1000, height: 625 })).toEqual({ x: 0, y: 0 });
-    expect(Object.is(clampPan({ x: -0.01, y: 0 }, 1, { width: 1000, height: 625 }).x, -0)).toBe(false);
+    expect(clampPan({ x: Number.NaN, y: -0.01 }, Number.NaN, { width: 1000, height: 625 })).toEqual(
+      { x: 0, y: 0 },
+    );
+    expect(Object.is(clampPan({ x: -0.01, y: 0 }, 1, { width: 1000, height: 625 }).x, -0)).toBe(
+      false,
+    );
     expect(
       serializeUrlState({
         mode: 'live',
@@ -558,9 +674,21 @@ describe('Viewport, Geometry, URL State & Client Helpers', () => {
     expect(getColdLoadRetryDelayMs(new ApiRequestError('timeout', 504))).toBe(1_500);
     expect(getColdLoadRetryDelayMs(new ApiRequestError('bad', 400))).toBeNull();
 
-    const freshSnap = { ...dataset, fetchedAt: '2026-12-01T18:00:00Z', stale: undefined, warnings: undefined };
-    const staleSameTime: WeatherDatasetResponse = { ...freshSnap, stale: true, warnings: ['stale-cache'] };
-    const staleNewerTime: WeatherDatasetResponse = { ...staleSameTime, fetchedAt: '2026-12-01T18:15:00Z' };
+    const freshSnap = {
+      ...dataset,
+      fetchedAt: '2026-12-01T18:00:00Z',
+      stale: undefined,
+      warnings: undefined,
+    };
+    const staleSameTime: WeatherDatasetResponse = {
+      ...freshSnap,
+      stale: true,
+      warnings: ['stale-cache'],
+    };
+    const staleNewerTime: WeatherDatasetResponse = {
+      ...staleSameTime,
+      fetchedAt: '2026-12-01T18:15:00Z',
+    };
     expect(shouldApplySilentRefresh(freshSnap, staleSameTime)).toBe(true);
     expect(shouldApplySilentRefresh(staleSameTime, staleSameTime)).toBe(false);
     expect(shouldApplySilentRefresh(staleSameTime, staleNewerTime)).toBe(true);
@@ -571,19 +699,29 @@ describe('Viewport, Geometry, URL State & Client Helpers', () => {
     let replyMode: 'fresh' | 'stale' | 'bad-json' | 'rate-limit' = 'fresh';
     globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
       calls.push({ url: requestUrl(input), cache: init?.cache });
-      if (replyMode === 'bad-json') return Promise.resolve(new Response('<html>502</html>', { status: 200 }));
+      if (replyMode === 'bad-json')
+        return Promise.resolve(new Response('<html>502</html>', { status: 200 }));
       if (replyMode === 'rate-limit') {
         return Promise.resolve(
-          Response.json({ error: 'rate limited' }, { status: 503, headers: { 'Retry-After': '12' } }),
+          Response.json(
+            { error: 'rate limited' },
+            { status: 503, headers: { 'Retry-After': '12' } },
+          ),
         );
       }
       if (replyMode === 'stale') {
         return Promise.resolve(
-          Response.json({ ok: true, stale: true, warnings: ['stale-cache'] }, { headers: { 'Cache-Control': 'no-store' } }),
+          Response.json(
+            { ok: true, stale: true, warnings: ['stale-cache'] },
+            { headers: { 'Cache-Control': 'no-store' } },
+          ),
         );
       }
       return Promise.resolve(
-        Response.json({ ok: true, seq: calls.length }, { headers: { 'Cache-Control': 'public, max-age=120' } }),
+        Response.json(
+          { ok: true, seq: calls.length },
+          { headers: { 'Cache-Control': 'public, max-age=120' } },
+        ),
       );
     }) as unknown as typeof fetch;
 
@@ -594,17 +732,28 @@ describe('Viewport, Geometry, URL State & Client Helpers', () => {
       expect(calls).toHaveLength(1);
 
       replyMode = 'stale';
-      expect((await fetchCachedApiJson<{ stale?: boolean }>(testUrl, { ttlMs: 180_000, forceRefresh: true })).stale).toBe(true);
+      expect(
+        (
+          await fetchCachedApiJson<{ stale?: boolean }>(testUrl, {
+            ttlMs: 180_000,
+            forceRefresh: true,
+          })
+        ).stale,
+      ).toBe(true);
       expect(calls[1]).toEqual({ url: `${testUrl}?refresh=1`, cache: 'no-store' });
 
       replyMode = 'fresh';
       expect((await fetchCachedApiJson<{ seq: number }>(testUrl, { ttlMs: 180_000 })).seq).toBe(3);
 
       replyMode = 'bad-json';
-      expect(String(await expectRejection(fetchCachedApiJson('/api/test-bad-json', { ttlMs: 60_000 })))).toMatch(/Invalid JSON/);
+      expect(
+        String(await expectRejection(fetchCachedApiJson('/api/test-bad-json', { ttlMs: 60_000 }))),
+      ).toMatch(/Invalid JSON/);
 
       replyMode = 'rate-limit';
-      expect(await expectRejection(fetchCachedApiJson('/api/test-rate-limit', { ttlMs: 60_000 }))).toMatchObject({
+      expect(
+        await expectRejection(fetchCachedApiJson('/api/test-rate-limit', { ttlMs: 60_000 })),
+      ).toMatchObject({
         name: 'ApiRequestError',
         status: 503,
         retryAfterMs: 12_000,
@@ -622,7 +771,10 @@ describe('Viewport, Geometry, URL State & Client Helpers', () => {
         });
       }) as unknown as typeof fetch;
 
-      const p1 = fetchCachedApiJson<{ ok: boolean }>('/api/test-coalesce', { ttlMs: 60_000, signal: ac.signal });
+      const p1 = fetchCachedApiJson<{ ok: boolean }>('/api/test-coalesce', {
+        ttlMs: 60_000,
+        signal: ac.signal,
+      });
       const p2 = fetchCachedApiJson<{ ok: boolean }>('/api/test-coalesce', { ttlMs: 60_000 });
       expect(calls.length - callsBeforeCoalesce).toBe(1);
       ac.abort();
@@ -633,24 +785,41 @@ describe('Viewport, Geometry, URL State & Client Helpers', () => {
       const preAborted = new AbortController();
       preAborted.abort();
       const abortCallsBefore = calls.length;
-      expect(await expectRejection(fetchCachedApiJson<{ ok: boolean }>('/api/test-preabort', { signal: preAborted.signal }))).toMatchObject({ name: 'AbortError' });
+      expect(
+        await expectRejection(
+          fetchCachedApiJson<{ ok: boolean }>('/api/test-preabort', { signal: preAborted.signal }),
+        ),
+      ).toMatchObject({ name: 'AbortError' });
       expect(calls.length).toBe(abortCallsBefore);
 
       // Slower non-refresh fetch resolving after forceRefresh must not overwrite newer cached data
       let resolveSlow!: (res: Response) => void;
       globalThis.fetch = ((input: RequestInfo | URL) => {
         if (requestUrl(input).includes('refresh=1')) {
-          return Promise.resolve(Response.json({ v: 'fresh' }, { headers: { 'Cache-Control': 'public, max-age=120' } }));
+          return Promise.resolve(
+            Response.json({ v: 'fresh' }, { headers: { 'Cache-Control': 'public, max-age=120' } }),
+          );
         }
         return new Promise<Response>((r) => {
           resolveSlow = r;
         });
       }) as unknown as typeof fetch;
       const slowOld = fetchCachedApiJson<{ v: string }>('/api/test-race', { ttlMs: 60_000 });
-      expect((await fetchCachedApiJson<{ v: string }>('/api/test-race', { ttlMs: 60_000, forceRefresh: true })).v).toBe('fresh');
-      resolveSlow(Response.json({ v: 'stale-old' }, { headers: { 'Cache-Control': 'public, max-age=120' } }));
+      expect(
+        (
+          await fetchCachedApiJson<{ v: string }>('/api/test-race', {
+            ttlMs: 60_000,
+            forceRefresh: true,
+          })
+        ).v,
+      ).toBe('fresh');
+      resolveSlow(
+        Response.json({ v: 'stale-old' }, { headers: { 'Cache-Control': 'public, max-age=120' } }),
+      );
       await slowOld;
-      expect((await fetchCachedApiJson<{ v: string }>('/api/test-race', { ttlMs: 60_000 })).v).toBe('fresh');
+      expect((await fetchCachedApiJson<{ v: string }>('/api/test-race', { ttlMs: 60_000 })).v).toBe(
+        'fresh',
+      );
     } finally {
       globalThis.fetch = origFetch;
     }
@@ -659,13 +828,27 @@ describe('Viewport, Geometry, URL State & Client Helpers', () => {
 
 describe('Weather Phenomena & FX', () => {
   test('classifies WMO codes, ERA5 upgrades, prioritized alerts, showcase sets, and FX renderers', () => {
-    const classify = (overrides: Partial<PhenomenonTelemetry>, alerts?: WeatherAlert[], metric?: MetricLayer) =>
+    const classify = (
+      overrides: Partial<PhenomenonTelemetry>,
+      alerts?: WeatherAlert[],
+      metric?: MetricLayer,
+    ) =>
       classifyWeatherPhenomenon(
-        { weatherCode: 0, precipitationMm: 0, temperatureF: 62, windSpeedMph: 6, windDirectionDeg: 225, ...overrides },
+        {
+          weatherCode: 0,
+          precipitationMm: 0,
+          temperatureF: 62,
+          windSpeedMph: 6,
+          windDirectionDeg: 225,
+          ...overrides,
+        },
         alerts,
         metric,
       );
-    const makeAlert = (event: string, severity: WeatherAlert['severity'] = 'Severe'): WeatherAlert => ({
+    const makeAlert = (
+      event: string,
+      severity: WeatherAlert['severity'] = 'Severe',
+    ): WeatherAlert => ({
       ...SAMPLE_ALERTS[1]!,
       id: `alert-${event}`,
       event,
@@ -680,16 +863,51 @@ describe('Weather Phenomena & FX', () => {
       ['fog', classify({ weatherCode: 45 })],
       ['thunderstorm', classify({ weatherCode: 95, precipitationMm: 4, temperatureF: 74 })],
       ['hail', classify({ weatherCode: 99, precipitationMm: 8, temperatureF: 70 })],
-      ['blizzard', classify({ weatherCode: 73, precipitationMm: 1.5, temperatureF: 18, windSpeedMph: 28 })],
-      ['snow', classify({ weatherCode: 3, precipitationMm: 1.0, temperatureF: 20, windSpeedMph: 8 })],
-      ['blizzard', classify({ weatherCode: 3, precipitationMm: 1.0, temperatureF: 20, windSpeedMph: 26 })],
-      ['freezing-rain', classify({ weatherCode: 3, precipitationMm: 0.4, temperatureF: 31, windSpeedMph: 10 })],
-      ['snow', classify({ weatherCode: 73, precipitationMm: 1.5, temperatureF: 24, windSpeedMph: 9 })],
-      ['freezing-rain', classify({ weatherCode: 61, precipitationMm: 1.2, temperatureF: 29, windSpeedMph: 14 })],
-      ['thunderstorm', classify({ weatherCode: 65, precipitationMm: 7.2, temperatureF: 76, windSpeedMph: 18 })],
-      ['cyclone', classify({ weatherCode: 65, precipitationMm: 9, temperatureF: 55, windSpeedMph: 45 })],
-      ['cyclone', classify({ weatherCode: 3 }, [makeAlert('Dense Fog Advisory', 'Minor'), makeAlert('Tornado Warning', 'Extreme')])],
-      ['hail', classify({ weatherCode: 63, precipitationMm: 3 }, [makeAlert('Severe Thunderstorm Warning (Large Hail)')])],
+      [
+        'blizzard',
+        classify({ weatherCode: 73, precipitationMm: 1.5, temperatureF: 18, windSpeedMph: 28 }),
+      ],
+      [
+        'snow',
+        classify({ weatherCode: 3, precipitationMm: 1.0, temperatureF: 20, windSpeedMph: 8 }),
+      ],
+      [
+        'blizzard',
+        classify({ weatherCode: 3, precipitationMm: 1.0, temperatureF: 20, windSpeedMph: 26 }),
+      ],
+      [
+        'freezing-rain',
+        classify({ weatherCode: 3, precipitationMm: 0.4, temperatureF: 31, windSpeedMph: 10 }),
+      ],
+      [
+        'snow',
+        classify({ weatherCode: 73, precipitationMm: 1.5, temperatureF: 24, windSpeedMph: 9 }),
+      ],
+      [
+        'freezing-rain',
+        classify({ weatherCode: 61, precipitationMm: 1.2, temperatureF: 29, windSpeedMph: 14 }),
+      ],
+      [
+        'thunderstorm',
+        classify({ weatherCode: 65, precipitationMm: 7.2, temperatureF: 76, windSpeedMph: 18 }),
+      ],
+      [
+        'cyclone',
+        classify({ weatherCode: 65, precipitationMm: 9, temperatureF: 55, windSpeedMph: 45 }),
+      ],
+      [
+        'cyclone',
+        classify({ weatherCode: 3 }, [
+          makeAlert('Dense Fog Advisory', 'Minor'),
+          makeAlert('Tornado Warning', 'Extreme'),
+        ]),
+      ],
+      [
+        'hail',
+        classify({ weatherCode: 63, precipitationMm: 3 }, [
+          makeAlert('Severe Thunderstorm Warning (Large Hail)'),
+        ]),
+      ],
       ['heat', classify({ temperatureF: 103 }, undefined, 'temperature')],
       ['frost', classify({ temperatureF: -4 }, undefined, 'temperature')],
       ['aqi', classify({ usAqi: 165 }, undefined, 'aqi')],
@@ -706,16 +924,35 @@ describe('Weather Phenomena & FX', () => {
     const showcase = buildShowcasePhenomena(dataset.states);
     expect(Object.keys(showcase)).toHaveLength(50);
     const activeTypes = new Set(Object.values(showcase).map((s) => s.phenomenon));
-    for (const p of ['rain', 'fog', 'blizzard', 'hail', 'thunderstorm', 'cyclone', 'heat', 'frost', 'uv', 'aqi'] as const) {
+    for (const p of [
+      'rain',
+      'fog',
+      'blizzard',
+      'hail',
+      'thunderstorm',
+      'cyclone',
+      'heat',
+      'frost',
+      'uv',
+      'aqi',
+    ] as const) {
       expect(activeTypes.has(p)).toBe(true);
     }
-    expect(Object.keys(buildCityShowcasePhenomena([{ rank: 1, name: 'Los Angeles' }, { rank: 2, name: 'San Diego' }]))).toEqual([
-      'Los Angeles',
-      'San Diego',
-    ]);
+    expect(
+      Object.keys(
+        buildCityShowcasePhenomena([
+          { rank: 1, name: 'Los Angeles' },
+          { rank: 2, name: 'San Diego' },
+        ]),
+      ),
+    ).toEqual(['Los Angeles', 'San Diego']);
 
-    expect(renderToStaticMarkup(createElement(WeatherIcon, { code: 63, animated: true }))).toContain('ws-anim-rain');
-    expect(renderToStaticMarkup(createElement(WeatherIcon, { code: 99 }))).not.toContain('ws-anim-');
+    expect(
+      renderToStaticMarkup(createElement(WeatherIcon, { code: 63, animated: true })),
+    ).toContain('ws-anim-rain');
+    expect(renderToStaticMarkup(createElement(WeatherIcon, { code: 99 }))).not.toContain(
+      'ws-anim-',
+    );
     let alpha = 0.4;
     const alphaWrites: number[] = [];
     const mockCtx = {
@@ -733,11 +970,18 @@ describe('Weather Phenomena & FX', () => {
       lineTo() {},
       stroke() {},
     } as unknown as CanvasRenderingContext2D;
-    drawLightningBolt(mockCtx, [{ x1: 0, y1: 0, x2: 1, y2: 2, isBranch: false }], 1, 1, DARK_FX_PALETTE, true);
-    expect(alphaWrites.every((a) => a <= 0.4 + 1e-9)).toBe(true);
-    expect(renderToStaticMarkup(createElement(DrawerWeatherBackdrop, { phenomenon: 'thunderstorm' }))).toContain(
-      'ws-anim-sheet-flash',
+    drawLightningBolt(
+      mockCtx,
+      [{ x1: 0, y1: 0, x2: 1, y2: 2, isBranch: false }],
+      1,
+      1,
+      DARK_FX_PALETTE,
+      true,
     );
+    expect(alphaWrites.every((a) => a <= 0.4 + 1e-9)).toBe(true);
+    expect(
+      renderToStaticMarkup(createElement(DrawerWeatherBackdrop, { phenomenon: 'thunderstorm' })),
+    ).toContain('ws-anim-sheet-flash');
     expect(
       renderToStaticMarkup(
         createElement(WeatherEffectsOverlay, {
@@ -791,7 +1035,9 @@ describe('Client UI Smoke Tests', () => {
     expect(initialAppHtml).toContain('role="progressbar"');
     expect(initialAppHtml).toContain('aria-label="Loading live 50-state weather..."');
     expect(initialAppHtml).toContain('Loading 50-state weather map...');
-    expect(initialAppHtml).toMatch(/aria-pressed="true"[^>]*title="Toggle animated Weather FX on map \(A\)"/);
+    expect(initialAppHtml).toMatch(
+      /aria-pressed="true"[^>]*title="Toggle animated Weather FX on map \(A\)"/,
+    );
     expect(initialAppHtml).toContain('aria-label="Live mode"');
     expect(initialAppHtml).toContain('aria-label="Settings"');
     expect(initialAppHtml).toContain('aria-label="About"');
@@ -820,7 +1066,9 @@ describe('Client UI Smoke Tests', () => {
     expect(topBarHtml).not.toContain('aria-label="Reset map view"');
     expect(topBarHtml).toContain('aria-label="About" aria-expanded="true" aria-haspopup="dialog"');
 
-    expect(renderToStaticMarkup(createElement(AboutModal, { open: false, onClose: () => {} }))).toBe('');
+    expect(
+      renderToStaticMarkup(createElement(AboutModal, { open: false, onClose: () => {} })),
+    ).toBe('');
     const aboutModalHtml = renderToStaticMarkup(
       createElement(AboutModal, { open: true, onClose: () => {} }),
     );
@@ -842,7 +1090,9 @@ describe('Client UI Smoke Tests', () => {
     );
     expect(aboutExpandedHtml).toContain('Los Angeles');
     expect(aboutExpandedHtml).toContain('Cheyenne');
-    expect(aboutExpandedHtml.indexOf('Missouri')).toBeLessThan(aboutExpandedHtml.indexOf('Montana'));
+    expect(aboutExpandedHtml.indexOf('Missouri')).toBeLessThan(
+      aboutExpandedHtml.indexOf('Montana'),
+    );
 
     const healthyTopBarHtml = renderToStaticMarkup(
       createElement(TopBar, {
@@ -919,7 +1169,11 @@ describe('Client UI Smoke Tests', () => {
     expect(anomalyExtremes).toContain('Below');
     expect(anomalyExtremes).toContain('Wet');
 
-    const byState = { ND: [SAMPLE_ALERTS[0]!], TX: [SAMPLE_ALERTS[1]!, SAMPLE_ALERTS[2]!], OK: [SAMPLE_ALERTS[1]!] };
+    const byState = {
+      ND: [SAMPLE_ALERTS[0]!],
+      TX: [SAMPLE_ALERTS[1]!, SAMPLE_ALERTS[2]!],
+      OK: [SAMPLE_ALERTS[1]!],
+    };
     const toolbarHtml = renderToStaticMarkup(
       createElement(MetricToolbar, {
         metric: 'precipitation',
@@ -945,7 +1199,9 @@ describe('Client UI Smoke Tests', () => {
         onOpenPrimaryCities: () => {},
       }),
     );
-    expect(toolbarHtml).toContain(stopsToCssGradient(resolveMetricStops('precipitation', 'viridis', false, 'F', 'rate')));
+    expect(toolbarHtml).toContain(
+      stopsToCssGradient(resolveMetricStops('precipitation', 'viridis', false, 'F', 'rate')),
+    );
     expect(toolbarHtml).toContain('Chance');
     expect(toolbarHtml).toContain('aria-label="Browse 3 active alerts"');
     expect(toolbarHtml).toContain('Uses each state&#x27;s primary city');
@@ -984,7 +1240,16 @@ describe('Client UI Smoke Tests', () => {
         liveReferenceTime: '2026-12-02T18:00:00Z',
         onResetToLiveNow: () => {},
         showRadar: true,
-        radarFrames: [{ id: 'r1', timestamp: '2026-11-30T20:05:00Z', label: '20:05 UTC', source: 'noaa-mrms', hasAlaska: true, hasHawaii: true }],
+        radarFrames: [
+          {
+            id: 'r1',
+            timestamp: '2026-11-30T20:05:00Z',
+            label: '20:05 UTC',
+            source: 'noaa-mrms',
+            hasAlaska: true,
+            hasHawaii: true,
+          },
+        ],
         expanded: true,
       }),
     );
@@ -1021,7 +1286,13 @@ describe('Client UI Smoke Tests', () => {
     expect(liveNowDock).toContain('Live Now');
 
     expect(
-      renderToStaticMarkup(createElement(BroadcastDock, { ...BASE_DOCK_PROPS, timelineHours: [], showWeatherFx: false })),
+      renderToStaticMarkup(
+        createElement(BroadcastDock, {
+          ...BASE_DOCK_PROPS,
+          timelineHours: [],
+          showWeatherFx: false,
+        }),
+      ),
     ).toBe('');
   });
 
@@ -1056,8 +1327,20 @@ describe('Client UI Smoke Tests', () => {
           weatherCode: 63,
         },
         hourly: [
-          makeHourly({ time: '2026-12-02T10:00', temperatureF: 61, precipitationMm: 2.8, precipitationProb: 75, weatherCode: 63 }),
-          makeHourly({ time: '2026-12-02T22:00', temperatureF: 55, precipitationMm: 1.4, precipitationProb: 60, weatherCode: 61 }),
+          makeHourly({
+            time: '2026-12-02T10:00',
+            temperatureF: 61,
+            precipitationMm: 2.8,
+            precipitationProb: 75,
+            weatherCode: 63,
+          }),
+          makeHourly({
+            time: '2026-12-02T22:00',
+            temperatureF: 55,
+            precipitationMm: 1.4,
+            precipitationProb: 60,
+            weatherCode: 61,
+          }),
         ],
         daily: Array.from({ length: 5 }, (_, idx) => ({
           date: `2026-11-${19 + idx}`,
@@ -1087,7 +1370,9 @@ describe('Client UI Smoke Tests', () => {
       focusedAlertId: 'alert-extreme',
     };
 
-    const drawerHtml = renderToStaticMarkup(createElement(StateDrawer, { ...baseDrawerProps, isStale: true }));
+    const drawerHtml = renderToStaticMarkup(
+      createElement(StateDrawer, { ...baseDrawerProps, isStale: true }),
+    );
     expect(drawerHtml).toContain('Today 0.45 in · Peak 60%');
     expect(drawerHtml).toContain('3-Day Forecast');
     expect(drawerHtml).toContain('55°F');
@@ -1133,8 +1418,26 @@ describe('Client UI Smoke Tests', () => {
           timezone: 'America/Los_Angeles',
           hourly: [makeHourly({ time: '2023-07-16T14:00', temperatureF: 98 })],
           daily: [
-            { date: '2023-07-16', tempMaxF: 60, tempMinF: 20, precipitationSumMm: 0, precipitationProbMax: null, windSpeedMaxMph: 10, uvIndexMax: 9, weatherCode: 0 },
-            { date: '2023-07-17', tempMaxF: 60, tempMinF: 58, precipitationSumMm: 0, precipitationProbMax: null, windSpeedMaxMph: 8, uvIndexMax: 9, weatherCode: 0 },
+            {
+              date: '2023-07-16',
+              tempMaxF: 60,
+              tempMinF: 20,
+              precipitationSumMm: 0,
+              precipitationProbMax: null,
+              windSpeedMaxMph: 10,
+              uvIndexMax: 9,
+              weatherCode: 0,
+            },
+            {
+              date: '2023-07-17',
+              tempMaxF: 60,
+              tempMinF: 58,
+              precipitationSumMm: 0,
+              precipitationProbMax: null,
+              windSpeedMaxMph: 8,
+              uvIndexMax: 9,
+              weatherCode: 0,
+            },
           ],
         }),
       }),
@@ -1156,7 +1459,9 @@ describe('Client UI Smoke Tests', () => {
     expect(detailErrDrawer).toContain('Upstream Open-Meteo timeout');
     expect(detailErrDrawer).toContain('title="State details unavailable"');
     expect(
-      renderToStaticMarkup(createElement(StateDrawer, { ...baseDrawerProps, detailedStateMode: true })),
+      renderToStaticMarkup(
+        createElement(StateDrawer, { ...baseDrawerProps, detailedStateMode: true }),
+      ),
     ).toContain('Fresno');
 
     const wetHourly = Array.from({ length: 36 }, (_, idx) =>
@@ -1167,13 +1472,18 @@ describe('Client UI Smoke Tests', () => {
         weatherCode: idx === 26 ? 63 : 3,
       }),
     );
-    const wetChartHtml = renderToStaticMarkup(createElement(HourlyChart, { hourly: wetHourly, unit: 'F' }));
+    const wetChartHtml = renderToStaticMarkup(
+      createElement(HourlyChart, { hourly: wetHourly, unit: 'F' }),
+    );
     expect(wetChartHtml).toContain('61°–67°F');
     expect(wetChartHtml).toContain('aria-label="Hourly precipitation chart"');
 
     const dryChartHtml = renderToStaticMarkup(
       createElement(HourlyChart, {
-        hourly: [makeHourly({ precipitationProb: 45 }), makeHourly({ time: '2026-11-19T13:00', precipitationProb: 20 })],
+        hourly: [
+          makeHourly({ precipitationProb: 45 }),
+          makeHourly({ time: '2026-11-19T13:00', precipitationProb: 20 }),
+        ],
         unit: 'F',
       }),
     );
@@ -1183,7 +1493,11 @@ describe('Client UI Smoke Tests', () => {
     const tooltipHtml = renderToStaticMarkup(
       createElement(HoverTooltip, {
         snapshot: dataset.states.CA!,
-        slice: { ...resolveStateSlice(dataset.states.CA!, 38, true), precipitationProb: 75, tempAnomalyF: -14.2 },
+        slice: {
+          ...resolveStateSlice(dataset.states.CA!, 38, true),
+          precipitationProb: 75,
+          tempAnomalyF: -14.2,
+        },
         unit: 'F',
         metric: 'temperatureAnomaly',
         x: 200,
@@ -1199,8 +1513,24 @@ describe('Client UI Smoke Tests', () => {
     const sfPoint = projectStateCity('CA', 'San Francisco')!;
     const alertPoly = {
       type: 'Feature' as const,
-      geometry: { type: 'Polygon', coordinates: [[[-119, 34], [-118, 34], [-118, 35], [-119, 35], [-119, 34]]] },
-      properties: { id: 'alert-extreme', event: 'Tornado Warning', severity: 'Extreme', states: 'CA' },
+      geometry: {
+        type: 'Polygon',
+        coordinates: [
+          [
+            [-119, 34],
+            [-118, 34],
+            [-118, 35],
+            [-119, 35],
+            [-119, 34],
+          ],
+        ],
+      },
+      properties: {
+        id: 'alert-extreme',
+        event: 'Tornado Warning',
+        severity: 'Extreme',
+        states: 'CA',
+      },
     };
     const mapHtml = renderToStaticMarkup(
       createElement(MapCanvas, {
@@ -1241,7 +1571,9 @@ describe('Client UI Smoke Tests', () => {
     expect(primaryPinMapHtml).toContain('>Los Angeles · Primary</text>');
 
     const insetRects = Array.from(
-      mapHtml.matchAll(/<rect x="(-?\d+(?:\.\d+)?)" y="(\d+(?:\.\d+)?)" width="(\d+(?:\.\d+)?)" height="(\d+(?:\.\d+)?)" rx="10"/g),
+      mapHtml.matchAll(
+        /<rect x="(-?\d+(?:\.\d+)?)" y="(\d+(?:\.\d+)?)" width="(\d+(?:\.\d+)?)" height="(\d+(?:\.\d+)?)" rx="10"/g,
+      ),
       ([, x, y, w, h]) => ({ x0: +x!, y0: +y!, x1: +x! + +w!, y1: +y! + +h! }),
     );
     expect(insetRects).toHaveLength(2);

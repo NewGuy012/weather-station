@@ -8,8 +8,7 @@ interface WeatherIconProps {
   animated?: boolean;
 }
 
-const CLOUD_PATH =
-  'M7.5 15.5h9.2a3.3 3.3 0 0 0 .4-6.57A4.6 4.6 0 0 0 8.2 7.5a3.7 3.7 0 0 0-.7 8Z';
+const CLOUD_PATH = 'M7.5 15.5h9.2a3.3 3.3 0 0 0 .4-6.57A4.6 4.6 0 0 0 8.2 7.5a3.7 3.7 0 0 0-.7 8Z';
 
 function CloudShape({
   fill,
@@ -28,7 +27,13 @@ function CloudShape({
 }) {
   return (
     <g transform={transform} opacity={opacity} className={className}>
-      <path d={CLOUD_PATH} fill={fill} stroke={stroke} strokeWidth={strokeWidth} strokeLinejoin="round" />
+      <path
+        d={CLOUD_PATH}
+        fill={fill}
+        stroke={stroke}
+        strokeWidth={strokeWidth}
+        strokeLinejoin="round"
+      />
     </g>
   );
 }
@@ -85,15 +90,32 @@ export function WeatherGlyph({ phenomenon, animated = true }: WeatherGlyphProps)
             ))}
           </g>
           <circle cx="16.5" cy="7.5" r="2.7" fill="#fbbf24" />
-          <CloudShape fill="#cbd5e1" stroke="#64748b" strokeWidth={1.35} transform="translate(-0.8 2)" className={anim('ws-anim-cloud')} />
+          <CloudShape
+            fill="#cbd5e1"
+            stroke="#64748b"
+            strokeWidth={1.35}
+            transform="translate(-0.8 2)"
+            className={anim('ws-anim-cloud')}
+          />
         </g>
       );
 
     case 'cloudy':
       return (
         <g>
-          <CloudShape fill="#94a3b8" stroke="#64748b" strokeWidth={1.3} transform="translate(2 -1.2) scale(0.84)" opacity={0.72} />
-          <CloudShape fill="#cbd5e1" stroke="#64748b" transform="translate(-0.6 1.5)" className={anim('ws-anim-cloud')} />
+          <CloudShape
+            fill="#94a3b8"
+            stroke="#64748b"
+            strokeWidth={1.3}
+            transform="translate(2 -1.2) scale(0.84)"
+            opacity={0.72}
+          />
+          <CloudShape
+            fill="#cbd5e1"
+            stroke="#64748b"
+            transform="translate(-0.6 1.5)"
+            className={anim('ws-anim-cloud')}
+          />
         </g>
       );
 
@@ -104,7 +126,12 @@ export function WeatherGlyph({ phenomenon, animated = true }: WeatherGlyphProps)
         phenomenon === 'aqi' ? '#d97706' : phenomenon === 'humidity' ? '#0ea5e9' : '#94a3b8';
       return (
         <g>
-          <CloudShape fill="#cbd5e1" stroke={barColor} strokeWidth={1.3} transform="translate(0 -2.2)" />
+          <CloudShape
+            fill="#cbd5e1"
+            stroke={barColor}
+            strokeWidth={1.3}
+            transform="translate(0 -2.2)"
+          />
           <line
             x1="5.5"
             y1="17"
@@ -133,7 +160,13 @@ export function WeatherGlyph({ phenomenon, animated = true }: WeatherGlyphProps)
     case 'drizzle':
       return (
         <g>
-          <CloudShape fill="#cbd5e1" stroke="#64748b" strokeWidth={1.35} transform="translate(0 -1.5)" className={anim('ws-anim-cloud')} />
+          <CloudShape
+            fill="#cbd5e1"
+            stroke="#64748b"
+            strokeWidth={1.35}
+            transform="translate(0 -1.5)"
+            className={anim('ws-anim-cloud')}
+          />
           {[8, 12, 16].map((x, idx) => (
             <line
               key={x}
@@ -154,7 +187,12 @@ export function WeatherGlyph({ phenomenon, animated = true }: WeatherGlyphProps)
     case 'rain':
       return (
         <g>
-          <CloudShape fill="#94a3b8" stroke="#475569" transform="translate(0 -1.8)" className={anim('ws-anim-cloud')} />
+          <CloudShape
+            fill="#94a3b8"
+            stroke="#475569"
+            transform="translate(0 -1.8)"
+            className={anim('ws-anim-cloud')}
+          />
           {[7.8, 12, 16.2].map((x, idx) => (
             <line
               key={x}
@@ -175,7 +213,12 @@ export function WeatherGlyph({ phenomenon, animated = true }: WeatherGlyphProps)
     case 'thunderstorm':
       return (
         <g>
-          <CloudShape fill="#475569" stroke="#312e81" transform="translate(0 -2)" className={anim('ws-anim-cloud')} />
+          <CloudShape
+            fill="#475569"
+            stroke="#312e81"
+            transform="translate(0 -2)"
+            className={anim('ws-anim-cloud')}
+          />
           <polygon
             points="12.8,13.5 9.8,17.8 12.1,17.8 10.9,21.8 15.2,16.5 12.8,16.5"
             fill="#facc15"
@@ -200,7 +243,12 @@ export function WeatherGlyph({ phenomenon, animated = true }: WeatherGlyphProps)
     case 'hail':
       return (
         <g>
-          <CloudShape fill="#0f766e" stroke="#134e4a" transform="translate(0 -2)" className={anim('ws-anim-cloud')} />
+          <CloudShape
+            fill="#0f766e"
+            stroke="#134e4a"
+            transform="translate(0 -2)"
+            className={anim('ws-anim-cloud')}
+          />
           <polygon
             points="13.2,13.4 10.8,16.8 12.6,16.8 11.6,19.8 14.8,15.8 12.9,15.8"
             fill="#fde047"
@@ -225,7 +273,13 @@ export function WeatherGlyph({ phenomenon, animated = true }: WeatherGlyphProps)
     case 'snow':
       return (
         <g>
-          <CloudShape fill="#e2e8f0" stroke="#64748b" strokeWidth={1.35} transform="translate(0 -1.8)" className={anim('ws-anim-cloud')} />
+          <CloudShape
+            fill="#e2e8f0"
+            stroke="#64748b"
+            strokeWidth={1.35}
+            transform="translate(0 -1.8)"
+            className={anim('ws-anim-cloud')}
+          />
           {[8, 12, 16].map((x, idx) => (
             <g
               key={x}
@@ -233,8 +287,24 @@ export function WeatherGlyph({ phenomenon, animated = true }: WeatherGlyphProps)
               className={anim('ws-anim-snow')}
               style={animated ? { animationDelay: `${idx * 0.55}s` } : undefined}
             >
-              <line x1="-1.5" y1="0" x2="1.5" y2="0" stroke="#38bdf8" strokeWidth="1.2" strokeLinecap="round" />
-              <line x1="0" y1="-1.5" x2="0" y2="1.5" stroke="#38bdf8" strokeWidth="1.2" strokeLinecap="round" />
+              <line
+                x1="-1.5"
+                y1="0"
+                x2="1.5"
+                y2="0"
+                stroke="#38bdf8"
+                strokeWidth="1.2"
+                strokeLinecap="round"
+              />
+              <line
+                x1="0"
+                y1="-1.5"
+                x2="0"
+                y2="1.5"
+                stroke="#38bdf8"
+                strokeWidth="1.2"
+                strokeLinecap="round"
+              />
             </g>
           ))}
         </g>
@@ -243,7 +313,12 @@ export function WeatherGlyph({ phenomenon, animated = true }: WeatherGlyphProps)
     case 'blizzard':
       return (
         <g>
-          <CloudShape fill="#cbd5e1" stroke="#475569" transform="translate(-0.6 -2)" className={anim('ws-anim-cloud')} />
+          <CloudShape
+            fill="#cbd5e1"
+            stroke="#475569"
+            transform="translate(-0.6 -2)"
+            className={anim('ws-anim-cloud')}
+          />
           {[15.5, 18.2, 20.4].map((y, idx) => (
             <line
               key={y}
@@ -264,7 +339,13 @@ export function WeatherGlyph({ phenomenon, animated = true }: WeatherGlyphProps)
     case 'freezing-rain':
       return (
         <g>
-          <CloudShape fill="#bae6fd" stroke="#0284c7" strokeWidth={1.35} transform="translate(0 -1.8)" className={anim('ws-anim-cloud')} />
+          <CloudShape
+            fill="#bae6fd"
+            stroke="#0284c7"
+            strokeWidth={1.35}
+            transform="translate(0 -1.8)"
+            className={anim('ws-anim-cloud')}
+          />
           <line
             x1="8.4"
             y1="15.8"
@@ -344,12 +425,7 @@ export function WeatherGlyph({ phenomenon, animated = true }: WeatherGlyphProps)
   }
 }
 
-export function WeatherIcon({
-  code,
-  phenomenon,
-  size = 16,
-  animated = false,
-}: WeatherIconProps) {
+export function WeatherIcon({ code, phenomenon, size = 16, animated = false }: WeatherIconProps) {
   const resolved = phenomenon ?? (code === 96 || code === 99 ? 'hail' : getWmoInfo(code).category);
   return (
     <svg

@@ -1,4 +1,4 @@
-@import "tailwindcss";
+@import 'tailwindcss';
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
@@ -19,7 +19,7 @@ body,
   background-color: var(--bg-canvas);
   color: var(--text-primary);
   font-family:
-    -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
 }
 
 @keyframes ws-alert-pulse {
@@ -292,7 +292,7 @@ body,
 
 @media (prefers-reduced-motion: reduce) {
   .ws-alert-pulse,
-  [class*="ws-anim-"] {
+  [class*='ws-anim-'] {
     animation: none !important;
   }
 }

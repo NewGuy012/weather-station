@@ -34,11 +34,7 @@ import type {
 } from '../../shared/types';
 import { isEditableTarget } from '../utils/mapViewport';
 import { COLORMAPS, resolveMetricStops, stopsToCssGradient } from '../utils/scales';
-import {
-  formatRelativeAge,
-  formatTimestampLabel,
-  getLocalTimeZoneAbbr,
-} from '../utils/time';
+import { formatRelativeAge, formatTimestampLabel, getLocalTimeZoneAbbr } from '../utils/time';
 import { useDismiss } from '../utils/useDismiss';
 
 interface TopBarProps {
@@ -99,7 +95,9 @@ function SegmentedSetting({
       <div className="mb-1.5 text-[10px] font-semibold tracking-wider text-slate-400 uppercase">
         {label}
       </div>
-      <div className={`grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-0.5 text-xs ${fontClass} dark:bg-slate-800`}>
+      <div
+        className={`grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-0.5 text-xs ${fontClass} dark:bg-slate-800`}
+      >
         {options.map((opt) => (
           <button
             key={opt.key}
@@ -108,7 +106,8 @@ function SegmentedSetting({
             aria-pressed={opt.active}
             className={`flex items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 transition ${
               opt.active
-                ? opt.activeClass ?? 'bg-white text-slate-900 shadow-xs dark:bg-slate-700 dark:text-white'
+                ? (opt.activeClass ??
+                  'bg-white text-slate-900 shadow-xs dark:bg-slate-700 dark:text-white')
                 : 'text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200'
             }`}
           >
@@ -198,7 +197,10 @@ export function TopBar({
 
   const searchResults = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    if (!q) return statesMeta.slice(0, 8).map((state) => ({ state, matchedCity: undefined as string | undefined }));
+    if (!q)
+      return statesMeta
+        .slice(0, 8)
+        .map((state) => ({ state, matchedCity: undefined as string | undefined }));
     const results: Array<{ state: StateMeta; matchedCity?: string }> = [];
     for (const s of statesMeta) {
       const nameMatch = s.name.toLowerCase().includes(q) || s.code.toLowerCase() === q;
@@ -228,7 +230,9 @@ export function TopBar({
       : sourceLabel;
   const isDegraded = isStale || isPartialData || alertsUnavailable;
   const canRetryInline = mode === 'live' && isDegraded;
-  const displaySourceLabel = alertsUnavailable ? `${datedSourceLabel} • Alerts N/A` : datedSourceLabel;
+  const displaySourceLabel = alertsUnavailable
+    ? `${datedSourceLabel} • Alerts N/A`
+    : datedSourceLabel;
   const sourceTooltip = [
     datedSourceLabel,
     'Weather & Air Quality: Open-Meteo',
@@ -346,7 +350,10 @@ export function TopBar({
                   : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
               }`}
             >
-              <Radio size={13} className={mode === 'live' ? 'motion-safe:animate-pulse text-emerald-500' : ''} />
+              <Radio
+                size={13}
+                className={mode === 'live' ? 'motion-safe:animate-pulse text-emerald-500' : ''}
+              />
               <span className="hidden min-[860px]:inline">Live</span>
             </button>
             <button
@@ -476,7 +483,10 @@ export function TopBar({
         </div>
 
         <div className="contents md:order-3 md:flex md:flex-1 md:basis-0 md:items-center md:justify-end md:gap-1.5 lg:gap-2">
-          <div ref={searchRef} className="relative order-5 mt-1.5 min-w-14 flex-1 md:order-none md:mt-0 md:min-w-0 md:flex-initial md:shrink">
+          <div
+            ref={searchRef}
+            className="relative order-5 mt-1.5 min-w-14 flex-1 md:order-none md:mt-0 md:min-w-0 md:flex-initial md:shrink"
+          >
             <div className="flex min-w-0 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2 py-1.5 text-xs lg:px-2.5 dark:border-slate-700 dark:bg-slate-800/80">
               <Search size={13} className="shrink-0 text-slate-400" />
               <input
@@ -505,38 +515,41 @@ export function TopBar({
               </kbd>
             </div>
 
-            {openMenu === 'search' && (searchResults.length > 0 || searchQuery.trim().length > 0) && (
-              <div className="absolute top-10 right-0 z-50 w-64 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl dark:border-slate-700 dark:bg-slate-900">
-                {searchResults.length === 0 ? (
-                  <div className="px-2.5 py-2 text-center text-xs text-slate-400">
-                    No matching state or city
-                  </div>
-                ) : (
-                  searchResults.map(({ state: s, matchedCity }) => (
-                    <button
-                      key={s.code}
-                      type="button"
-                      onClick={() => {
-                        onSelectState(s.code, matchedCity);
-                        setSearchQuery('');
-                        setOpenMenu(null);
-                      }}
-                      className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs hover:bg-slate-100 dark:hover:bg-slate-800"
-                    >
-                      <div>
-                        <span className="font-medium text-slate-900 dark:text-slate-100">{s.name}</span>
-                        <span className="ml-1.5 text-[11px] text-slate-400">
-                          {matchedCity ?? s.primaryCity}
+            {openMenu === 'search' &&
+              (searchResults.length > 0 || searchQuery.trim().length > 0) && (
+                <div className="absolute top-10 right-0 z-50 w-64 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl dark:border-slate-700 dark:bg-slate-900">
+                  {searchResults.length === 0 ? (
+                    <div className="px-2.5 py-2 text-center text-xs text-slate-400">
+                      No matching state or city
+                    </div>
+                  ) : (
+                    searchResults.map(({ state: s, matchedCity }) => (
+                      <button
+                        key={s.code}
+                        type="button"
+                        onClick={() => {
+                          onSelectState(s.code, matchedCity);
+                          setSearchQuery('');
+                          setOpenMenu(null);
+                        }}
+                        className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs hover:bg-slate-100 dark:hover:bg-slate-800"
+                      >
+                        <div>
+                          <span className="font-medium text-slate-900 dark:text-slate-100">
+                            {s.name}
+                          </span>
+                          <span className="ml-1.5 text-[11px] text-slate-400">
+                            {matchedCity ?? s.primaryCity}
+                          </span>
+                        </div>
+                        <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-500 dark:bg-slate-800 dark:text-slate-400">
+                          {s.code}
                         </span>
-                      </div>
-                      <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-500 dark:bg-slate-800 dark:text-slate-400">
-                        {s.code}
-                      </span>
-                    </button>
-                  ))
-                )}
-              </div>
-            )}
+                      </button>
+                    ))
+                  )}
+                </div>
+              )}
           </div>
 
           <div className="order-2 flex shrink-0 items-center gap-1 sm:gap-1.5 md:order-none lg:gap-2">
@@ -692,8 +705,18 @@ export function SettingsMenu({
           label="Units"
           fontClass="font-semibold"
           options={[
-            { key: 'F', active: unit === 'F', onClick: () => onUnitChange('F'), content: '°F • Imperial' },
-            { key: 'C', active: unit === 'C', onClick: () => onUnitChange('C'), content: '°C • Metric' },
+            {
+              key: 'F',
+              active: unit === 'F',
+              onClick: () => onUnitChange('F'),
+              content: '°F • Imperial',
+            },
+            {
+              key: 'C',
+              active: unit === 'C',
+              onClick: () => onUnitChange('C'),
+              content: '°C • Metric',
+            },
           ]}
         />
 

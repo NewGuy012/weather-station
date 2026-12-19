@@ -1,11 +1,7 @@
 import { AlertTriangle, X } from './Icons';
 import { useMemo, useState } from 'react';
 import type { WeatherAlert } from '../../shared/types';
-import {
-  ALERT_SEVERITY_STYLES,
-  countAlertsBySeverity,
-  isHighSeverityAlert,
-} from '../utils/alerts';
+import { ALERT_SEVERITY_STYLES, countAlertsBySeverity, isHighSeverityAlert } from '../utils/alerts';
 
 interface AlertsFeedPopoverProps {
   alerts: readonly WeatherAlert[];
@@ -13,11 +9,7 @@ interface AlertsFeedPopoverProps {
   onClose: () => void;
 }
 
-export function AlertsFeedPopover({
-  alerts,
-  onSelectAlert,
-  onClose,
-}: AlertsFeedPopoverProps) {
+export function AlertsFeedPopover({ alerts, onSelectAlert, onClose }: AlertsFeedPopoverProps) {
   const [filterMode, setFilterMode] = useState<'all' | 'severe'>('all');
   const counts = useMemo(() => countAlertsBySeverity(alerts), [alerts]);
   const showFilter = counts.severeOrExtreme > 0 && counts.severeOrExtreme < counts.total;

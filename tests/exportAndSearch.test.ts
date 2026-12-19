@@ -90,7 +90,14 @@ function makeStateForecast(
   };
 }
 
-const SAMPLE_DATES = ['2026-12-04', '2026-12-05', '2026-12-06', '2026-12-07', '2026-12-08', '2026-12-09'];
+const SAMPLE_DATES = [
+  '2026-12-04',
+  '2026-12-05',
+  '2026-12-06',
+  '2026-12-07',
+  '2026-12-08',
+  '2026-12-09',
+];
 
 const SAMPLE_FORECAST: StatesForecastResponse = {
   source: 'open-meteo-forecast',
@@ -240,7 +247,11 @@ describe('Export Filtering, Serialization & Print', () => {
         mode: 'temperature',
         selectedCodes: [],
         tempCombinator: 'and',
-        tempConditions: [createTempCondition('gt', '68'), createTempCondition('eq', ''), createTempCondition('lt', 'bad')],
+        tempConditions: [
+          createTempCondition('gt', '68'),
+          createTempCondition('eq', ''),
+          createTempCondition('lt', 'bad'),
+        ],
       },
       'F',
       'C',
@@ -251,7 +262,14 @@ describe('Export Filtering, Serialization & Print', () => {
     const rangeF = getStatesTempRange(dataset.states, 'F', 30, true)!;
     expect(rangeF.min).toBeLessThan(rangeF.max);
 
-    const national = resolveExportSelection(dataset, 'national', DEFAULT_EXPORT_FILTER, 'F', 30, true);
+    const national = resolveExportSelection(
+      dataset,
+      'national',
+      DEFAULT_EXPORT_FILTER,
+      'F',
+      30,
+      true,
+    );
     expect(national.states).toHaveLength(50);
     expect(national.isFiltered).toBe(false);
     expect(national.filenameBase).toBe('us-50-states-weather');
@@ -289,23 +307,62 @@ describe('Export Filtering, Serialization & Print', () => {
     const ltSel = selectTemp([['lt', String(pivotF)]]);
     expect(gtSel.states.length + eqSel.states.length + ltSel.states.length).toBe(50);
 
-    const orSel = selectTemp([['gt', String(pivotF)], ['lt', String(pivotF)]], 'or');
+    const orSel = selectTemp(
+      [
+        ['gt', String(pivotF)],
+        ['lt', String(pivotF)],
+      ],
+      'or',
+    );
     expect(orSel.states).toHaveLength(gtSel.states.length + ltSel.states.length);
     expect(orSel.filterSummary).toBe(`Temp > ${pivotF}°F OR < ${pivotF}°F`);
     expect(orSel.filenameBase).toBe(`us-states-temp-gt-${pivotF}-or-lt-${pivotF}f`);
 
-    expect(selectTemp([['gte', String(rangeF.min)], ['lte', String(rangeF.max)]], 'and').states).toHaveLength(50);
-    const impossibleSel = selectTemp([['gt', '80'], ['lt', '40']], 'and');
+    expect(
+      selectTemp(
+        [
+          ['gte', String(rangeF.min)],
+          ['lte', String(rangeF.max)],
+        ],
+        'and',
+      ).states,
+    ).toHaveLength(50);
+    const impossibleSel = selectTemp(
+      [
+        ['gt', '80'],
+        ['lt', '40'],
+      ],
+      'and',
+    );
     expect(impossibleSel.states).toHaveLength(0);
     expect(impossibleSel.emptyReason).toContain('greater than 80°F and less than 40°F');
 
-    expect(selectTemp([['lt', '-99']], 'or', 'F', 0, false).filenameBase).toBe('us-states-temp-lt-neg99f');
-    expect(selectTemp([['lt', '1e25']]).filenameBase).not.toContain('+');
-    expect(selectTemp([['gt', '10'], ['gt', '20'], ['gt', '30'], ['gt', '40']], 'and').filenameBase).toBe(
-      'us-states-temp-4-conds-and-f',
+    expect(selectTemp([['lt', '-99']], 'or', 'F', 0, false).filenameBase).toBe(
+      'us-states-temp-lt-neg99f',
     );
+    expect(selectTemp([['lt', '1e25']]).filenameBase).not.toContain('+');
+    expect(
+      selectTemp(
+        [
+          ['gt', '10'],
+          ['gt', '20'],
+          ['gt', '30'],
+          ['gt', '40'],
+        ],
+        'and',
+      ).filenameBase,
+    ).toBe('us-states-temp-4-conds-and-f');
 
-    const fallbackCtx = resolveExportContext(dataset, 'state', DEFAULT_EXPORT_FILTER, null, [], 'F', 30, true);
+    const fallbackCtx = resolveExportContext(
+      dataset,
+      'state',
+      DEFAULT_EXPORT_FILTER,
+      null,
+      [],
+      'F',
+      30,
+      true,
+    );
     expect(fallbackCtx.activeScope).toBe('national');
     expect(fallbackCtx.filenames.png).toBe('us-weather-station.png');
   });
@@ -383,7 +440,9 @@ describe('Export Filtering, Serialization & Print', () => {
       tempConditions: [createTempCondition('gt', '50'), createTempCondition('lt', '75')],
     };
     const tempSel = resolveExportSelection(dataset, 'custom', filter, 'F', 30, true);
-    expect(buildStatesCsv(dataset, 'F', 30, true, tempSel.states).split('\n')).toHaveLength(tempSel.states.length + 1);
+    expect(buildStatesCsv(dataset, 'F', 30, true, tempSel.states).split('\n')).toHaveLength(
+      tempSel.states.length + 1,
+    );
 
     const tempPayload = buildFilteredDatasetPayload(dataset, tempSel, filter, 'F');
     expect(Object.keys(tempPayload.states)).toHaveLength(tempSel.states.length);
@@ -392,7 +451,12 @@ describe('Export Filtering, Serialization & Print', () => {
       { operator: 'lt', value: 75, unit: 'F' },
     ]);
     expect(
-      buildFilteredDatasetPayload(dataset, resolveExportSelection(dataset, 'national', filter, 'F', 30, true), filter, 'F'),
+      buildFilteredDatasetPayload(
+        dataset,
+        resolveExportSelection(dataset, 'national', filter, 'F', 30, true),
+        filter,
+        'F',
+      ),
     ).toBe(dataset);
   });
 
@@ -403,7 +467,9 @@ describe('Export Filtering, Serialization & Print', () => {
       ['json', 'us-50-states-weather.json'],
       ['png', 'us-weather-station.png'],
     ] as const) {
-      const html = renderToStaticMarkup(createElement(ExportModal, baseExportModalProps({ format })));
+      const html = renderToStaticMarkup(
+        createElement(ExportModal, baseExportModalProps({ format })),
+      );
       expect(html).toContain('role="dialog"');
       expect(html).toMatch(/>Export<\/span><\/button>/);
       expect(html).toContain(expected);
@@ -433,7 +499,10 @@ describe('Export Filtering, Serialization & Print', () => {
             mode: 'temperature',
             selectedCodes: [],
             tempCombinator: 'or',
-            tempConditions: [createTempCondition('eq', String(pivotF)), createTempCondition('gt', '999')],
+            tempConditions: [
+              createTempCondition('eq', String(pivotF)),
+              createTempCondition('gt', '999'),
+            ],
           },
         }),
       ),
@@ -478,44 +547,66 @@ describe('Forecast Search & Filtered Map View', () => {
     ]);
     expect(dec5Slots[3]?.label).toContain('+3 Days');
 
-    expect(resolveForecastDaySlots(SAMPLE_FORECAST, new Date(2026, 11, 6, 1, 0, 0)).map((s) => s.date)).toEqual([
-      '2026-12-06',
-      '2026-12-07',
-      '2026-12-08',
-      '2026-12-09',
-    ]);
-    expect(resolveForecastDaySlots(SAMPLE_FORECAST, new Date(2027, 4, 1)).map((s) => s.date)).toEqual([
-      '2026-12-05',
-      '2026-12-06',
-      '2026-12-07',
-      '2026-12-08',
-    ]);
     expect(
-      resolveForecastDaySlots({ dates: ['2026-12-05', '2026-12-06'], fetchedAt: '2026-12-05T12:00:00Z' }, new Date(2027, 0, 1)).map(
-        (s) => s.date,
-      ),
+      resolveForecastDaySlots(SAMPLE_FORECAST, new Date(2026, 11, 6, 1, 0, 0)).map((s) => s.date),
+    ).toEqual(['2026-12-06', '2026-12-07', '2026-12-08', '2026-12-09']);
+    expect(
+      resolveForecastDaySlots(SAMPLE_FORECAST, new Date(2027, 4, 1)).map((s) => s.date),
+    ).toEqual(['2026-12-05', '2026-12-06', '2026-12-07', '2026-12-08']);
+    expect(
+      resolveForecastDaySlots(
+        { dates: ['2026-12-05', '2026-12-06'], fetchedAt: '2026-12-05T12:00:00Z' },
+        new Date(2027, 0, 1),
+      ).map((s) => s.date),
     ).toEqual(['2026-12-05', '2026-12-06']);
 
-    expect(getForecastTempRange(SAMPLE_FORECAST, '2026-12-08', 'max', 'F')).toEqual({ min: 36, max: 91 });
-    expect(getForecastTempRange(SAMPLE_FORECAST, '2026-12-08', 'min', 'C')).toEqual({ min: -7, max: 21 });
+    expect(getForecastTempRange(SAMPLE_FORECAST, '2026-12-08', 'max', 'F')).toEqual({
+      min: 36,
+      max: 91,
+    });
+    expect(getForecastTempRange(SAMPLE_FORECAST, '2026-12-08', 'min', 'C')).toEqual({
+      min: -7,
+      max: 21,
+    });
 
     const evalCfg = (cfg: ForecastSearchConfig, u: TempUnit = 'F') =>
       evaluateForecastSearch(SAMPLE_FORECAST, cfg, u, LOCAL_DEC_5);
 
-    const gt85 = evalCfg({ combinator: 'and', conditions: [createForecastCondition({ dayOffset: 3, tempMetric: 'max', operator: 'gt', value: '85' })] });
+    const gt85 = evalCfg({
+      combinator: 'and',
+      conditions: [
+        createForecastCondition({ dayOffset: 3, tempMetric: 'max', operator: 'gt', value: '85' }),
+      ],
+    });
     expect(gt85.matches.map((m) => m.state.code)).toEqual(['AZ', 'TX']);
     expect(gt85.filterSummary).toBe('+3d High > 85°F');
     expect(gt85.referencedOffsets).toEqual([3]);
 
     expect(
-      evalCfg({ combinator: 'and', conditions: [createForecastCondition({ dayOffset: 3, tempMetric: 'max', operator: 'gte', value: '85' })] }).matches.map(
-        (m) => m.state.code,
-      ),
+      evalCfg({
+        combinator: 'and',
+        conditions: [
+          createForecastCondition({
+            dayOffset: 3,
+            tempMetric: 'max',
+            operator: 'gte',
+            value: '85',
+          }),
+        ],
+      }).matches.map((m) => m.state.code),
     ).toEqual(['AZ', 'FL', 'TX']);
     expect(
-      evalCfg({ combinator: 'and', conditions: [createForecastCondition({ dayOffset: 3, tempMetric: 'mean', operator: 'eq', value: '76' })] }).matches.map(
-        (m) => m.state.code,
-      ),
+      evalCfg({
+        combinator: 'and',
+        conditions: [
+          createForecastCondition({
+            dayOffset: 3,
+            tempMetric: 'mean',
+            operator: 'eq',
+            value: '76',
+          }),
+        ],
+      }).matches.map((m) => m.state.code),
     ).toEqual(['AZ']);
 
     const warming = evalCfg({
@@ -543,24 +634,53 @@ describe('Forecast Search & Filtered Map View', () => {
     ]);
 
     expect(
-      evalCfg({ combinator: 'and', conditions: [createForecastCondition({ dayOffset: 3, tempMetric: 'max', operator: 'gt', value: '30' })] }, 'C').matches.map(
-        (m) => m.state.code,
-      ),
+      evalCfg(
+        {
+          combinator: 'and',
+          conditions: [
+            createForecastCondition({
+              dayOffset: 3,
+              tempMetric: 'max',
+              operator: 'gt',
+              value: '30',
+            }),
+          ],
+        },
+        'C',
+      ).matches.map((m) => m.state.code),
     ).toEqual(['AZ', 'TX']);
 
-    const blank = evalCfg({ combinator: 'or', conditions: [createForecastCondition({ value: '' })] });
+    const blank = evalCfg({
+      combinator: 'or',
+      conditions: [createForecastCondition({ value: '' })],
+    });
     expect(blank.activeConditionCount).toBe(0);
     expect(blank.emptyReason).toContain('°F');
 
-    const impossible = evalCfg({ combinator: 'and', conditions: [createForecastCondition({ dayOffset: 3, tempMetric: 'max', operator: 'gt', value: '120' })] });
+    const impossible = evalCfg({
+      combinator: 'and',
+      conditions: [
+        createForecastCondition({ dayOffset: 3, tempMetric: 'max', operator: 'gt', value: '120' }),
+      ],
+    });
     expect(impossible.matches).toHaveLength(0);
     expect(impossible.emptyReason).toContain('greater than 120°F');
     expect(impossible.activeConditions).toHaveLength(1);
-    expect(impossible.activeConditions[0]).toMatchObject({ dayOffset: 3, tempMetric: 'max', operator: 'gt', threshold: 120 });
+    expect(impossible.activeConditions[0]).toMatchObject({
+      dayOffset: 3,
+      tempMetric: 'max',
+      operator: 'gt',
+      threshold: 120,
+    });
 
     const snapEval = evaluateSnapshotTempConditions(
       dataset,
-      { ...DEFAULT_EXPORT_FILTER, mode: 'temperature', tempCombinator: 'and', tempConditions: [createTempCondition('gt', '50')] },
+      {
+        ...DEFAULT_EXPORT_FILTER,
+        mode: 'temperature',
+        tempCombinator: 'and',
+        tempConditions: [createTempCondition('gt', '50')],
+      },
       'F',
       30,
       true,
@@ -570,10 +690,17 @@ describe('Forecast Search & Filtered Map View', () => {
   });
 
   test('renders unified TempConditionsModal states (Snapshot & Forecast), forecast exports, and PrintSheet layouts', () => {
-    expect(renderToStaticMarkup(createElement(TempConditionsModal, baseTempConditionsModalProps({ open: false })))).toBe('');
+    expect(
+      renderToStaticMarkup(
+        createElement(TempConditionsModal, baseTempConditionsModalProps({ open: false })),
+      ),
+    ).toBe('');
 
     const loadingHtml = renderToStaticMarkup(
-      createElement(TempConditionsModal, baseTempConditionsModalProps({ forecast: null, forecastLoading: true })),
+      createElement(
+        TempConditionsModal,
+        baseTempConditionsModalProps({ forecast: null, forecastLoading: true }),
+      ),
     );
     expect(loadingHtml).toContain('role="dialog"');
     expect(loadingHtml).toContain('Temperature Conditions');
@@ -581,12 +708,17 @@ describe('Forecast Search & Filtered Map View', () => {
     expect(loadingHtml).toContain('Loading 50-state future forecast...');
 
     const errorHtml = renderToStaticMarkup(
-      createElement(TempConditionsModal, baseTempConditionsModalProps({ forecast: null, forecastError: 'Upstream timeout' })),
+      createElement(
+        TempConditionsModal,
+        baseTempConditionsModalProps({ forecast: null, forecastError: 'Upstream timeout' }),
+      ),
     );
     expect(errorHtml).toContain('Upstream timeout');
     expect(errorHtml).toContain('Retry Forecast Load');
 
-    const emptyForecastHtml = renderToStaticMarkup(createElement(TempConditionsModal, baseTempConditionsModalProps()));
+    const emptyForecastHtml = renderToStaticMarkup(
+      createElement(TempConditionsModal, baseTempConditionsModalProps()),
+    );
     expect(emptyForecastHtml).toContain('Hot in 3 days (&gt; 85°F)');
     expect(emptyForecastHtml).toContain('36°F – 91°F');
     expect(emptyForecastHtml).toContain('aria-label="Quick forecast day selector"');
@@ -625,7 +757,9 @@ describe('Forecast Search & Filtered Map View', () => {
     expect(matchedSnapshotHtml).toContain('California');
     expect(matchedSnapshotHtml).toContain('Clear Map Filter');
     expect(matchedSnapshotHtml).not.toMatch(/disabled=""[^>]*>.*<span>View in Map<\/span>/);
-    expect(matchedSnapshotHtml).not.toMatch(/<td[^>]*>\s*<div[^>]*>[^<]*<\/div>\s*<div[^>]*>[^<]*<\/div>\s*<\/td>/);
+    expect(matchedSnapshotHtml).not.toMatch(
+      /<td[^>]*>\s*<div[^>]*>[^<]*<\/div>\s*<div[^>]*>[^<]*<\/div>\s*<\/td>/,
+    );
 
     const zeroHtml = renderToStaticMarkup(
       createElement(
@@ -636,7 +770,9 @@ describe('Forecast Search & Filtered Map View', () => {
             tempSource: 'forecast',
             selectedCodes: [],
             tempCombinator: 'and',
-            tempConditions: [{ ...createTempCondition('gt', '120'), dayOffset: 3, tempMetric: 'max' }],
+            tempConditions: [
+              { ...createTempCondition('gt', '120'), dayOffset: 3, tempMetric: 'max' },
+            ],
           },
           onViewOnMap: () => {},
         }),
@@ -655,7 +791,9 @@ describe('Forecast Search & Filtered Map View', () => {
             tempSource: 'forecast',
             selectedCodes: [],
             tempCombinator: 'and',
-            tempConditions: [{ ...createTempCondition('gt', '85'), dayOffset: 3, tempMetric: 'max' }],
+            tempConditions: [
+              { ...createTempCondition('gt', '85'), dayOffset: 3, tempMetric: 'max' },
+            ],
           },
           onViewOnMap: () => {},
         }),
@@ -669,7 +807,9 @@ describe('Forecast Search & Filtered Map View', () => {
     expect(singleHtml).not.toMatch(/disabled=""[^>]*>.*<span>View in Map<\/span>/);
     expect(singleHtml).toContain('<span>Export</span></button>');
     expect(singleHtml).not.toMatch(/disabled=""[^>]*>.*<span>Export<\/span><\/button>/);
-    expect(singleHtml.indexOf('<span>Export</span>')).toBeLessThan(singleHtml.indexOf('<span>View in Map</span>'));
+    expect(singleHtml.indexOf('<span>Export</span>')).toBeLessThan(
+      singleHtml.indexOf('<span>View in Map</span>'),
+    );
 
     const crossHtml = renderToStaticMarkup(
       createElement(
@@ -703,12 +843,23 @@ describe('Forecast Search & Filtered Map View', () => {
       [3, 'max', '21'],
     ]);
 
-    const details = resolveForecastExportDetails(CROSS_DAY_FILTER, SAMPLE_FORECAST, 'F', 'utc', LOCAL_DEC_5)!;
+    const details = resolveForecastExportDetails(
+      CROSS_DAY_FILTER,
+      SAMPLE_FORECAST,
+      'F',
+      'utc',
+      LOCAL_DEC_5,
+    )!;
     expect(details.rows.map((r) => r.state.code)).toEqual(['TX']);
     expect(details.previewSlot?.date).toBe('2026-12-08');
     expect(
-      resolveForecastExportDetails({ ...CROSS_DAY_FILTER, forecastPreviewOffset: 2 }, SAMPLE_FORECAST, 'F', 'utc', LOCAL_DEC_5)
-        ?.previewSlot?.date,
+      resolveForecastExportDetails(
+        { ...CROSS_DAY_FILTER, forecastPreviewOffset: 2 },
+        SAMPLE_FORECAST,
+        'F',
+        'utc',
+        LOCAL_DEC_5,
+      )?.previewSlot?.date,
     ).toBe('2026-12-08');
 
     const ctx = resolveExportContext(
@@ -742,7 +893,11 @@ describe('Forecast Search & Filtered Map View', () => {
       SAMPLE_FORECAST,
       'utc',
       LOCAL_DEC_5,
-    ) as unknown as { forecastDate?: string | null; states: Record<string, StateForecastSnapshot>; exportFilter?: Record<string, unknown> };
+    ) as unknown as {
+      forecastDate?: string | null;
+      states: Record<string, StateForecastSnapshot>;
+      exportFilter?: Record<string, unknown>;
+    };
     expect(jsonPayload.forecastDate).toBe('2026-12-08');
     expect(Object.keys(jsonPayload.states)).toEqual(['TX']);
     expect(jsonPayload.exportFilter).toMatchObject({
@@ -752,8 +907,22 @@ describe('Forecast Search & Filtered Map View', () => {
       temperatureFilter: {
         combinator: 'and',
         conditions: [
-          { dayOffset: 1, date: '2026-12-06', tempMetric: 'max', operator: 'lt', value: 60, unit: 'F' },
-          { dayOffset: 3, date: '2026-12-08', tempMetric: 'max', operator: 'gt', value: 70, unit: 'F' },
+          {
+            dayOffset: 1,
+            date: '2026-12-06',
+            tempMetric: 'max',
+            operator: 'lt',
+            value: 60,
+            unit: 'F',
+          },
+          {
+            dayOffset: 3,
+            date: '2026-12-08',
+            tempMetric: 'max',
+            operator: 'gt',
+            value: 70,
+            unit: 'F',
+          },
         ],
       },
     });
@@ -777,7 +946,10 @@ describe('Forecast Search & Filtered Map View', () => {
     expect(exportHtml).toContain('88°F');
 
     const printHtml = renderToStaticMarkup(
-      createElement(PrintSheet, basePrintProps({ scope: 'custom', filter: CROSS_DAY_FILTER, forecast: SAMPLE_FORECAST })),
+      createElement(
+        PrintSheet,
+        basePrintProps({ scope: 'custom', filter: CROSS_DAY_FILTER, forecast: SAMPLE_FORECAST }),
+      ),
     );
     expect(printHtml).toContain('United States Custom Forecast Report');
     expect(printHtml).toContain('50-State Forecast');
@@ -788,7 +960,16 @@ describe('Forecast Search & Filtered Map View', () => {
   });
 
   test('resolves filtered US map views, MapTempConditionsBar, and MetricToolbar filter toggle', () => {
-    const mapViewDay3 = resolveFilteredMapView(dataset, CROSS_DAY_FILTER, 'F', 30, true, SAMPLE_FORECAST, 'utc', LOCAL_DEC_5);
+    const mapViewDay3 = resolveFilteredMapView(
+      dataset,
+      CROSS_DAY_FILTER,
+      'F',
+      30,
+      true,
+      SAMPLE_FORECAST,
+      'utc',
+      LOCAL_DEC_5,
+    );
     expect(Object.keys(mapViewDay3.states)).toEqual(['TX']);
     expect(mapViewDay3.states.TX?.current.temperatureF).toBe(88);
     expect(mapViewDay3.matchedCount).toBe(1);
@@ -828,7 +1009,13 @@ describe('Forecast Search & Filtered Map View', () => {
 
     const snapshotView = resolveFilteredMapView(
       dataset,
-      { mode: 'temperature', tempSource: 'snapshot', selectedCodes: [], tempCombinator: 'and', tempConditions: [createTempCondition('gt', '75')] },
+      {
+        mode: 'temperature',
+        tempSource: 'snapshot',
+        selectedCodes: [],
+        tempCombinator: 'and',
+        tempConditions: [createTempCondition('gt', '75')],
+      },
       'F',
       30,
       true,
@@ -837,7 +1024,9 @@ describe('Forecast Search & Filtered Map View', () => {
       LOCAL_DEC_5,
     );
     expect(snapshotView.matchedCount).toBeGreaterThan(0);
-    expect(Object.values(snapshotView.states).every((s) => s.timeline[30]!.temperatureF > 75)).toBe(true);
+    expect(Object.values(snapshotView.states).every((s) => s.timeline[30]!.temperatureF > 75)).toBe(
+      true,
+    );
 
     const missingForecastPayload = buildFilteredDatasetPayload(
       dataset,
@@ -857,10 +1046,31 @@ describe('Forecast Search & Filtered Map View', () => {
     expect(missingForecastPayload.exportFilter?.tempSource).toBe('forecast');
     expect(missingForecastPayload.states).toEqual({});
 
-    const missingForecastView = resolveFilteredMapView(dataset, CROSS_DAY_FILTER, 'F', 30, true, null, 'utc', LOCAL_DEC_5);
+    const missingForecastView = resolveFilteredMapView(
+      dataset,
+      CROSS_DAY_FILTER,
+      'F',
+      30,
+      true,
+      null,
+      'utc',
+      LOCAL_DEC_5,
+    );
     expect(missingForecastView.matchedCount).toBe(0);
     expect(missingForecastView.emptyReason).toContain('unavailable');
-    expect(resolveExportSelection(dataset, 'custom', CROSS_DAY_FILTER, 'F', 30, true, null, 'utc', LOCAL_DEC_5).states).toEqual([]);
+    expect(
+      resolveExportSelection(
+        dataset,
+        'custom',
+        CROSS_DAY_FILTER,
+        'F',
+        30,
+        true,
+        null,
+        'utc',
+        LOCAL_DEC_5,
+      ).states,
+    ).toEqual([]);
 
     const filteredMapHtml = renderToStaticMarkup(
       createElement(MapCanvas, {
@@ -893,7 +1103,9 @@ describe('Forecast Search & Filtered Map View', () => {
       forecastDetails: mapViewDay3.forecastDetails,
     };
 
-    const collapsedBarHtml = renderToStaticMarkup(createElement(MapTempConditionsBar, baseBarProps));
+    const collapsedBarHtml = renderToStaticMarkup(
+      createElement(MapTempConditionsBar, baseBarProps),
+    );
     expect(collapsedBarHtml).toContain('Temperature Conditions');
     expect(collapsedBarHtml).toContain('aria-label="Clear temperature conditions filter"');
     expect(collapsedBarHtml).toContain('aria-label="Map forecast preview day"');

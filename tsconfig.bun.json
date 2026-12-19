@@ -20,9 +20,5 @@
     "forceConsistentCasingInFileNames": true,
     "types": ["bun"]
   },
-  "include": [
-    "src/server/dev.ts",
-    "src/server/scripts",
-    "tests"
-  ]
+  "include": ["src/server/dev.ts", "src/server/scripts", "tests"]
 }

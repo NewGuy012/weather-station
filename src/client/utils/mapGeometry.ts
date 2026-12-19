@@ -120,7 +120,7 @@ function buildGeometries(): void {
     const centroid: [number, number] =
       Number.isFinite(rawCentroid[0]) && Number.isFinite(rawCentroid[1])
         ? [rawCentroid[0], rawCentroid[1]]
-        : cityProj ?? [MAP_WIDTH / 2, MAP_HEIGHT / 2];
+        : (cityProj ?? [MAP_WIDTH / 2, MAP_HEIGHT / 2]);
 
     const cityPoint: [number, number] = cityProj ?? centroid;
     const [nx, ny] = CENTROID_NUDGES[meta.code] ?? [0, 0];
@@ -164,10 +164,7 @@ export function getUsStateGeometries(): StateGeometryItem[] {
   return cachedGeometries!;
 }
 
-export function projectStateCity(
-  code: string,
-  cityName?: string | null,
-): [number, number] | null {
+export function projectStateCity(code: string, cityName?: string | null): [number, number] | null {
   const city = findStateCity(code, cityName) ?? findStateCity(code);
   if (!city) return null;
   const proj = usProjection([city.lon, city.lat]);

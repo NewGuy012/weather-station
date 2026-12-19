@@ -165,10 +165,7 @@ export const RefreshCw = icon([
   'M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16',
   'M8 16H3v5',
 ]);
-export const RotateCcw = icon([
-  'M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8',
-  'M3 3v5h5',
-]);
+export const RotateCcw = icon(['M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8', 'M3 3v5h5']);
 export const Search = icon(['m21 21-4.34-4.34'], [[11, 11, 8]]);
 export const Settings = icon(
   [
@@ -232,9 +229,7 @@ export const Sunset = icon([
   'm16 6-4 4-4-4',
   'M16 18a4 4 0 0 0-8 0',
 ]);
-export const Thermometer = icon([
-  'M14 4v10.54a4 4 0 1 1-4 0V4a2 2 0 0 1 4 0Z',
-]);
+export const Thermometer = icon(['M14 4v10.54a4 4 0 1 1-4 0V4a2 2 0 0 1 4 0Z']);
 export const Wind = icon([
   'M12.8 19.6A2 2 0 1 0 14 16H2',
   'M17.5 8a2.5 2.5 0 1 1 2 4H2',

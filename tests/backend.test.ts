@@ -107,7 +107,9 @@ describe('Registries & 1991–2020 Climate Normals', () => {
         expect(city.rank).toBe(i + 1);
         expect(city.population).toBeGreaterThan(0);
         if (i > 0) expect(city.population).toBeLessThanOrEqual(cities[i - 1]!.population);
-        expect(geoContains(feat as unknown as GeoPermissibleObjects, [city.lon, city.lat])).toBe(true);
+        expect(geoContains(feat as unknown as GeoPermissibleObjects, [city.lon, city.lat])).toBe(
+          true,
+        );
       }
 
       const pairs = normalsMap[st.code];
@@ -166,9 +168,19 @@ describe('Providers & Shared Utilities', () => {
           ],
         },
       ],
-      { mode: 'historical', source: 'open-meteo-archive', startDate: '2026-11-15', endDate: '2026-11-15', defaultFrameIndex: 1 },
+      {
+        mode: 'historical',
+        source: 'open-meteo-archive',
+        startDate: '2026-11-15',
+        endDate: '2026-11-15',
+        defaultFrameIndex: 1,
+      },
     );
-    expect(hist.timelineHours).toEqual(['2026-11-15T00:00Z', '2026-11-15T01:00Z', '2026-11-15T02:00Z']);
+    expect(hist.timelineHours).toEqual([
+      '2026-11-15T00:00Z',
+      '2026-11-15T01:00Z',
+      '2026-11-15T02:00Z',
+    ]);
     expect(hist.states.AL?.current.temperatureF).toBe(62);
     expect(hist.states.AL?.current.precipitationTotalMm).toBe(4.6);
     expect(hist.states.AL?.current.precipitationProbMax).toBeNull();
@@ -203,17 +215,30 @@ describe('Providers & Shared Utilities', () => {
     expect(live.cities[0]?.timeline[2]?.precipitationProb).toBe(90);
 
     const alFallback = makeLocationPayload(33.52, -86.81, [58, 63, 66], {
-      current: { time: '2026-11-15T01:15', temperature_2m: null, relative_humidity_2m: null, wind_speed_10m: 8 },
+      current: {
+        time: '2026-11-15T01:15',
+        temperature_2m: null,
+        relative_humidity_2m: null,
+        wind_speed_10m: 8,
+      },
     });
-    const invalidAk = makeLocationPayload(
-      61.22,
-      -149.9,
-      [null, null, null],
-      { current: { time: '2026-11-15T01:15', temperature_2m: null } },
-    );
+    const invalidAk = makeLocationPayload(61.22, -149.9, [null, null, null], {
+      current: { time: '2026-11-15T01:15', temperature_2m: null },
+    });
     const partial = assembleStatesDataset(
-      [{ items: US_STATES.slice(0, 2), locations: [alFallback, invalidAk], aqLocations: [null, null] }],
-      { mode: 'live', source: 'open-meteo-forecast', startDate: '2026-11-15', endDate: '2026-11-17' },
+      [
+        {
+          items: US_STATES.slice(0, 2),
+          locations: [alFallback, invalidAk],
+          aqLocations: [null, null],
+        },
+      ],
+      {
+        mode: 'live',
+        source: 'open-meteo-forecast',
+        startDate: '2026-11-15',
+        endDate: '2026-11-17',
+      },
     );
     expect(partial.states.AL?.current.temperatureF).toBe(63);
     expect(partial.states.AL?.current.humidity).toBe(68);
@@ -257,7 +282,10 @@ describe('Providers & Shared Utilities', () => {
     let detailRateErr: unknown;
     try {
       buildStateDetailFromPayloads(
-        { error: true, reason: 'Hourly API request limit exceeded' } as unknown as OpenMeteoLocationPayload,
+        {
+          error: true,
+          reason: 'Hourly API request limit exceeded',
+        } as unknown as OpenMeteoLocationPayload,
         null,
         {
           meta: caMeta,
@@ -287,7 +315,12 @@ describe('Providers & Shared Utilities', () => {
           aqLocations: US_STATES.map(() => null),
         },
       ],
-      { mode: 'live', source: 'open-meteo-forecast', startDate: '2026-11-15', endDate: '2026-11-17' },
+      {
+        mode: 'live',
+        source: 'open-meteo-forecast',
+        startDate: '2026-11-15',
+        endDate: '2026-11-17',
+      },
     );
 
     await withMutedConsole(async () => {
@@ -345,7 +378,9 @@ describe('Providers & Shared Utilities', () => {
           }
           return Promise.resolve(
             Response.json(
-              lats.map((latStr, idx) => makeLocationPayload(Number(latStr), -90 - idx, [71, 72, 73])),
+              lats.map((latStr, idx) =>
+                makeLocationPayload(Number(latStr), -90 - idx, [71, 72, 73]),
+              ),
             ),
           );
         }) as unknown as typeof fetch;
@@ -362,9 +397,7 @@ describe('Providers & Shared Utilities', () => {
           }
           detailCurrentParam = urlObj.searchParams.get('current') ?? '';
           detailDailyParam = urlObj.searchParams.get('daily') ?? '';
-          return Promise.resolve(
-            Response.json(makeLocationPayload(34.05, -118.24, [70, 71, 72])),
-          );
+          return Promise.resolve(Response.json(makeLocationPayload(34.05, -118.24, [70, 71, 72])));
         }) as unknown as typeof fetch;
         await fetchStateDetail({ code: 'CA', mode: 'live' });
         expect(detailCurrentParam).toContain('dew_point_2m');
@@ -433,7 +466,12 @@ describe('Providers & Shared Utilities', () => {
           ],
           { hasRejectedChunk: true },
         );
-        expect(forecastUnit.dates).toEqual(['2026-12-05', '2026-12-06', '2026-12-07', '2026-12-08']);
+        expect(forecastUnit.dates).toEqual([
+          '2026-12-05',
+          '2026-12-06',
+          '2026-12-07',
+          '2026-12-08',
+        ]);
         expect(forecastUnit.states.AL?.timezone).toBe('America/Chicago');
         expect(forecastUnit.states.AL?.days[1]?.tempMeanF).toBe(59);
         expect(forecastUnit.states.AL?.days[1]?.apparentTempMaxF).toBe(70);
@@ -457,7 +495,14 @@ describe('Providers & Shared Utilities', () => {
                 longitude: -95,
                 timezone: 'America/Chicago',
                 daily: {
-                  time: ['2026-12-04', '2026-12-05', '2026-12-06', '2026-12-07', '2026-12-08', '2026-12-09'],
+                  time: [
+                    '2026-12-04',
+                    '2026-12-05',
+                    '2026-12-06',
+                    '2026-12-07',
+                    '2026-12-08',
+                    '2026-12-09',
+                  ],
                   temperature_2m_max: [62, 68, 72, 78, 86, 84],
                   temperature_2m_min: [42, 46, 50, 54, 60, 58],
                   temperature_2m_mean: [52, 57, 61, 66, 73, 71],
@@ -527,7 +572,14 @@ describe('Providers & Shared Utilities', () => {
           type: 'Feature',
           geometry: {
             type: 'Polygon',
-            coordinates: [[[0, 0], [1, 0], [1, 1], [0, 0]]],
+            coordinates: [
+              [
+                [0, 0],
+                [1, 0],
+                [1, 1],
+                [0, 0],
+              ],
+            ],
             extraProp: 'strip-me',
           } as unknown as { type: string; coordinates: unknown },
           properties: {
@@ -544,31 +596,72 @@ describe('Providers & Shared Utilities', () => {
             type: 'GeometryCollection',
             geometries: [
               { type: 'Point', coordinates: [-97, 35] },
-              { type: 'Polygon', coordinates: [[[0, 0], [2, 0], [2, 2], [0, 0]]], evil: 1 },
+              {
+                type: 'Polygon',
+                coordinates: [
+                  [
+                    [0, 0],
+                    [2, 0],
+                    [2, 2],
+                    [0, 0],
+                  ],
+                ],
+                evil: 1,
+              },
             ],
           },
-          properties: { id: 'a3', event: 'Flood Warning', severity: 'Severe', geocode: { UGC: ['TXC001'] } },
+          properties: {
+            id: 'a3',
+            event: 'Flood Warning',
+            severity: 'Severe',
+            geocode: { UGC: ['TXC001'] },
+          },
         },
         {
           id: 'a4',
           type: 'Feature',
           geometry: {
             type: 'GeometryCollection',
-            geometries: [{
-              type: 'GeometryCollection',
-              geometries: [{
+            geometries: [
+              {
                 type: 'GeometryCollection',
-                geometries: [{
-                  type: 'GeometryCollection',
-                  geometries: [{
+                geometries: [
+                  {
                     type: 'GeometryCollection',
-                    geometries: [{ type: 'Polygon', coordinates: [[[0, 0], [1, 0], [1, 1], [0, 0]]] }],
-                  }],
-                }],
-              }],
-            }],
+                    geometries: [
+                      {
+                        type: 'GeometryCollection',
+                        geometries: [
+                          {
+                            type: 'GeometryCollection',
+                            geometries: [
+                              {
+                                type: 'Polygon',
+                                coordinates: [
+                                  [
+                                    [0, 0],
+                                    [1, 0],
+                                    [1, 1],
+                                    [0, 0],
+                                  ],
+                                ],
+                              },
+                            ],
+                          },
+                        ],
+                      },
+                    ],
+                  },
+                ],
+              },
+            ],
           },
-          properties: { id: 'a4', event: 'Deep Alert', severity: 'Minor', geocode: { UGC: ['TXC001'] } },
+          properties: {
+            id: 'a4',
+            event: 'Deep Alert',
+            severity: 'Minor',
+            geocode: { UGC: ['TXC001'] },
+          },
         },
       ],
     });
@@ -579,21 +672,30 @@ describe('Providers & Shared Utilities', () => {
     expect(parsed.byState.OK).toHaveLength(1);
     expect(parsed.featuresGeoJson.features).toHaveLength(2);
     expect('extraProp' in parsed.featuresGeoJson.features[0]!.geometry).toBe(false);
-    const gcGeom = parsed.featuresGeoJson.features[1]!.geometry as { geometries?: Array<Record<string, unknown>> };
+    const gcGeom = parsed.featuresGeoJson.features[1]!.geometry as {
+      geometries?: Array<Record<string, unknown>>;
+    };
     expect(gcGeom.geometries).toHaveLength(1);
     expect(gcGeom.geometries?.[0]?.type).toBe('Polygon');
     expect('evil' in (gcGeom.geometries?.[0] ?? {})).toBe(false);
 
     const xml =
       '<Dimension name="time">2026-11-25T01:00:09.000Z,2026-11-25T01:00:20.000Z,not-a-ts,2026-11-25T01:14:55.000Z</Dimension>';
-    expect(parseNoaaCapabilitiesTimes(xml, 2)).toEqual(['2026-11-25T01:00:00Z', '2026-11-25T01:15:00Z']);
+    expect(parseNoaaCapabilitiesTimes(xml, 2)).toEqual([
+      '2026-11-25T01:00:00Z',
+      '2026-11-25T01:15:00Z',
+    ]);
     expect(parseNoaaCapabilitiesTimes(xml, 1)).toEqual(['2026-11-25T01:15:00Z']);
     const hist = buildHistoricalRadarFrames('2024-01-14T18:00:00Z', 6);
     expect(hist.frames).toHaveLength(6);
     expect(hist.frames[5]?.timestamp).toBe('2024-01-14T18:00:00Z');
 
-    expect(isValidPngBytes(new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))).toBe(true);
-    expect(isValidPngBytes(new Uint8Array([0x3c, 0x68, 0x74, 0x6d, 0x6c, 0x3e, 0x00, 0x00]))).toBe(false);
+    expect(isValidPngBytes(new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))).toBe(
+      true,
+    );
+    expect(isValidPngBytes(new Uint8Array([0x3c, 0x68, 0x74, 0x6d, 0x6c, 0x3e, 0x00, 0x00]))).toBe(
+      false,
+    );
 
     expect(Math.round(fToC(32))).toBe(0);
     expect(formatTemp(77, 'C', true)).toBe('25°C');
@@ -612,10 +714,12 @@ describe('Providers & Shared Utilities', () => {
     expect(formatUv(7.4)).toBe('7.4');
     expect(degToCompass(225)).toBe('SW');
     expect(getWmoInfo(95).category).toBe('thunderstorm');
-    expect(compareWeatherAlerts(
-      { severity: 'Severe', effective: '2026-12-02T13:00:00-05:00', event: 'EST Alert' },
-      { severity: 'Severe', effective: '2026-12-02T11:00:00-08:00', event: 'PST Alert' },
-    )).toBeGreaterThan(0);
+    expect(
+      compareWeatherAlerts(
+        { severity: 'Severe', effective: '2026-12-02T13:00:00-05:00', event: 'EST Alert' },
+        { severity: 'Severe', effective: '2026-12-02T11:00:00-08:00', event: 'PST Alert' },
+      ),
+    ).toBeGreaterThan(0);
     expect(formatRadarFrameLabel('2026-12-02T00:05:00Z')).toBe('00:05 UTC');
     const offsetHist = buildHistoricalRadarFrames('2024-01-15T12:00:00-05:00', 2);
     expect(offsetHist.frames[1]?.timestamp).toBe('2024-01-15T17:00:00Z');
@@ -631,7 +735,10 @@ describe('Providers & Shared Utilities', () => {
         let calls = 0;
         globalThis.fetch = (() => {
           calls += 1;
-          if (calls === 1) return Promise.resolve(new Response('rate', { status: 429, headers: { 'Retry-After': '0' } }));
+          if (calls === 1)
+            return Promise.resolve(
+              new Response('rate', { status: 429, headers: { 'Retry-After': '0' } }),
+            );
           if (calls === 2) return Promise.resolve(new Response('down', { status: 503 }));
           return Promise.resolve(Response.json({ ok: true }));
         }) as unknown as typeof fetch;
@@ -673,11 +780,22 @@ describe('Providers & Shared Utilities', () => {
         let redirCalls = 0;
         globalThis.fetch = (() => {
           redirCalls += 1;
-          return Promise.resolve(new Response(null, { status: 302, headers: { Location: 'https://evil.test/' } }));
+          return Promise.resolve(
+            new Response(null, { status: 302, headers: { Location: 'https://evil.test/' } }),
+          );
         }) as unknown as typeof fetch;
-        expect(String(await expectRejection(
-          fetchNoRedirect('https://example.test/redir', { timeoutMs: 2000, label: 'Test', retries: 2, retryBaseDelayMs: 5 }),
-        ))).toMatch(/redirect/i);
+        expect(
+          String(
+            await expectRejection(
+              fetchNoRedirect('https://example.test/redir', {
+                timeoutMs: 2000,
+                label: 'Test',
+                retries: 2,
+                retryBaseDelayMs: 5,
+              }),
+            ),
+          ),
+        ).toMatch(/redirect/i);
         expect(redirCalls).toBe(1);
 
         let badCalls = 0;
@@ -685,9 +803,19 @@ describe('Providers & Shared Utilities', () => {
           badCalls += 1;
           return Promise.resolve(new Response('<html>oops</html>', { status: 200 }));
         }) as unknown as typeof fetch;
-        expect(String(await expectRejection(
-          fetchBoundedJson('https://example.test/html', { timeoutMs: 2000, maxBytes: 1024, label: 'Test', retries: 2, retryBaseDelayMs: 5 }),
-        ))).toMatch(/invalid JSON/);
+        expect(
+          String(
+            await expectRejection(
+              fetchBoundedJson('https://example.test/html', {
+                timeoutMs: 2000,
+                maxBytes: 1024,
+                label: 'Test',
+                retries: 2,
+                retryBaseDelayMs: 5,
+              }),
+            ),
+          ),
+        ).toMatch(/invalid JSON/);
         expect(badCalls).toBe(1);
 
         let canceled = false;
@@ -697,10 +825,21 @@ describe('Providers & Shared Utilities', () => {
           },
         });
         globalThis.fetch = (() =>
-          Promise.resolve(new Response(stream, { status: 200, headers: { 'Content-Length': '999999' } }))) as unknown as typeof fetch;
-        expect(String(await expectRejection(
-          fetchBoundedJson('https://example.test/big', { timeoutMs: 2000, maxBytes: 1024, label: 'Test', retries: 1 }),
-        ))).toMatch(/exceeds/);
+          Promise.resolve(
+            new Response(stream, { status: 200, headers: { 'Content-Length': '999999' } }),
+          )) as unknown as typeof fetch;
+        expect(
+          String(
+            await expectRejection(
+              fetchBoundedJson('https://example.test/big', {
+                timeoutMs: 2000,
+                maxBytes: 1024,
+                label: 'Test',
+                retries: 1,
+              }),
+            ),
+          ),
+        ).toMatch(/exceeds/);
         expect(canceled).toBe(true);
 
         // Streamed overflow without Content-Length cancels reader
@@ -714,10 +853,20 @@ describe('Providers & Shared Utilities', () => {
             streamCanceled = true;
           },
         });
-        globalThis.fetch = (() => Promise.resolve(new Response(chunkStream, { status: 200 }))) as unknown as typeof fetch;
-        expect(String(await expectRejection(
-          fetchBoundedJson('https://example.test/stream-big', { timeoutMs: 2000, maxBytes: 1024, label: 'Test', retries: 0 }),
-        ))).toMatch(/exceeds/);
+        globalThis.fetch = (() =>
+          Promise.resolve(new Response(chunkStream, { status: 200 }))) as unknown as typeof fetch;
+        expect(
+          String(
+            await expectRejection(
+              fetchBoundedJson('https://example.test/stream-big', {
+                timeoutMs: 2000,
+                maxBytes: 1024,
+                label: 'Test',
+                retries: 0,
+              }),
+            ),
+          ),
+        ).toMatch(/exceeds/);
         expect(streamCanceled).toBe(true);
       } finally {
         globalThis.fetch = origFetch;

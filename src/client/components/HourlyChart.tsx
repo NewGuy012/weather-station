@@ -83,8 +83,7 @@ function computeNiceTempScale(values: number[]): TempScale {
       for (let i = 0; i <= intervals; i++) {
         gridTicks.push(low + i * step);
       }
-      const labelTicks =
-        intervals === 4 ? [low, low + step * 2, high] : gridTicks;
+      const labelTicks = intervals === 4 ? [low, low + step * 2, high] : gridTicks;
       return { min: low, max: high, gridTicks, labelTicks };
     }
   }
@@ -112,7 +111,8 @@ function computeNicePrecipScale(maxMm: number, unit: TempUnit): PrecipScale {
   const tops = unit === 'C' ? PRECIP_MM_TOPS : PRECIP_IN_TOPS;
   const fallbackStep = unit === 'C' ? 20 : 2;
   const maxUnit = maxMm / factor;
-  const topUnit = tops.find((c) => c >= maxUnit) ?? Math.ceil(maxUnit / fallbackStep) * fallbackStep;
+  const topUnit =
+    tops.find((c) => c >= maxUnit) ?? Math.ceil(maxUnit / fallbackStep) * fallbackStep;
   const midUnit = topUnit / 2;
   return {
     maxMm: topUnit * factor,
@@ -161,7 +161,10 @@ function computeTimeTickIndices(points: HourlyPoint[]): number[] {
     picked.push(0);
   }
   const last = n - 1;
-  if (picked[picked.length - 1] !== last && xFor(last) - xFor(picked[picked.length - 1]!) >= minGapPx) {
+  if (
+    picked[picked.length - 1] !== last &&
+    xFor(last) - xFor(picked[picked.length - 1]!) >= minGapPx
+  ) {
     picked.push(last);
   }
 
@@ -408,8 +411,8 @@ export function HourlyChart({
     1,
   )} L ${coords[0]!.x.toFixed(1)} ${tempPlotBottom.toFixed(1)} Z`;
 
-  const active = hoverIdx !== null ? coords[hoverIdx] ?? null : null;
-  const timelineCoord = localActiveIdx !== null ? coords[localActiveIdx] ?? null : null;
+  const active = hoverIdx !== null ? (coords[hoverIdx] ?? null) : null;
+  const timelineCoord = localActiveIdx !== null ? (coords[localActiveIdx] ?? null) : null;
   const activeProbLabel = active ? formatPrecipProb(active.point.precipitationProb) : null;
 
   const roundedMinT = Math.round(minT);
@@ -536,9 +539,7 @@ export function HourlyChart({
               </span>
             )
           ) : (
-            <span className="shrink-0 tabular-nums text-slate-400">
-              {formatPrecip(0, unit)}
-            </span>
+            <span className="shrink-0 tabular-nums text-slate-400">{formatPrecip(0, unit)}</span>
           )}
         </div>
 

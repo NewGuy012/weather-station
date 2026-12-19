@@ -59,33 +59,28 @@ export const PrintSheet = memo(function PrintSheet({
   if (!dataset) return null;
 
   const resolvedNow = referenceNow ?? new Date();
-  const {
-    showState,
-    activeTimestamp,
-    selection,
-    forecastDetails,
-    stateAlerts,
-    reportTitle,
-  } = resolveExportContext(
-    dataset,
-    scope,
-    filter,
-    detail,
-    alerts,
-    unit,
-    timelineIndex,
-    useTimeline,
-    forecast,
-    timeZoneMode,
-    resolvedNow,
-  );
+  const { showState, activeTimestamp, selection, forecastDetails, stateAlerts, reportTitle } =
+    resolveExportContext(
+      dataset,
+      scope,
+      filter,
+      detail,
+      alerts,
+      unit,
+      timelineIndex,
+      useTimeline,
+      forecast,
+      timeZoneMode,
+      resolvedNow,
+    );
   const forecastPreviewDate = forecastDetails?.previewSlot?.date;
   const formattedTime = formatTimestampLabel(activeTimestamp, timeZoneMode);
   const totalStatesCount = forecastDetails
     ? Object.keys(forecastDetails.forecast.states).length
     : Object.keys(dataset.states).length;
   const isLive = dataset.mode === 'live';
-  const detailTotalPrecipMm = showState && detail ? Math.max(0, detail.current.precipitationTotalMm ?? 0) : 0;
+  const detailTotalPrecipMm =
+    showState && detail ? Math.max(0, detail.current.precipitationTotalMm ?? 0) : 0;
 
   return (
     <div className="hidden print:block bg-white text-slate-900">
@@ -182,8 +177,8 @@ export const PrintSheet = memo(function PrintSheet({
                 {Math.round(detail.current.humidity)}% RH
               </div>
               <div className="text-xs text-slate-600">
-                US AQI: {detail.current.usAqi !== null ? Math.round(detail.current.usAqi) : 'N/A'} • UV:{' '}
-                {detail.current.uvIndex !== null ? formatUv(detail.current.uvIndex) : 'N/A'}
+                US AQI: {detail.current.usAqi !== null ? Math.round(detail.current.usAqi) : 'N/A'} •
+                UV: {detail.current.uvIndex !== null ? formatUv(detail.current.uvIndex) : 'N/A'}
               </div>
             </div>
           </div>
@@ -266,13 +261,17 @@ export const PrintSheet = memo(function PrintSheet({
                   >
                     Precip
                   </th>
-                  {isLive && <th className="py-1 pr-0 pl-1.5 text-right whitespace-nowrap">Chance</th>}
+                  {isLive && (
+                    <th className="py-1 pr-0 pl-1.5 text-right whitespace-nowrap">Chance</th>
+                  )}
                 </tr>
               </thead>
               <tbody>
                 {detail.hourly.slice(0, 24).map((h) => (
                   <tr key={h.time} className="border-b border-slate-200">
-                    <td className="py-0.5 pr-2 pl-0 whitespace-nowrap">{h.time.replace('T', ' ')}</td>
+                    <td className="py-0.5 pr-2 pl-0 whitespace-nowrap">
+                      {h.time.replace('T', ' ')}
+                    </td>
                     <td className="px-1.5 py-0.5 text-right font-semibold whitespace-nowrap">
                       {formatTemp(h.temperatureF, unit, true)}
                     </td>
@@ -338,7 +337,9 @@ export const PrintSheet = memo(function PrintSheet({
                         </span>
                       )}
                     </td>
-                    <td className="px-1.5 py-1 text-slate-600 whitespace-nowrap">{row.state.city}</td>
+                    <td className="px-1.5 py-1 text-slate-600 whitespace-nowrap">
+                      {row.state.city}
+                    </td>
                     <td className="px-1.5 py-1 text-right font-bold whitespace-nowrap">
                       {day
                         ? `${formatTemp(day.tempMaxF, unit, true)} / ${formatTemp(day.tempMinF, unit)}`

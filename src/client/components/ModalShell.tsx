@@ -38,7 +38,8 @@ export function ModalShell({
   useDismiss(true, onClose);
 
   useEffect(() => {
-    const prevFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const prevFocused =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const dialog = dialogRef.current;
     dialog?.focus({ preventScroll: true });
 

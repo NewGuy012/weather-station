@@ -121,7 +121,8 @@ export function TempFilterPanel({
   const isForecast = filter.tempSource === 'forecast' && (Boolean(forecast) || !showSourceToggle);
   const defaultDayOffset: ForecastDayOffset = filter.forecastPreviewOffset ?? 3;
   const forecastSlots = useMemo(
-    () => (forecast ? resolveForecastDaySlots(forecast, referenceNow ?? new Date(), timeZoneMode) : []),
+    () =>
+      forecast ? resolveForecastDaySlots(forecast, referenceNow ?? new Date(), timeZoneMode) : [],
     [forecast, referenceNow, timeZoneMode],
   );
   const referencedSlots = forecastDetails?.referencedSlots ?? [];
@@ -205,7 +206,9 @@ export function TempFilterPanel({
         <div className="flex flex-wrap items-center gap-2.5">
           {renderSourceToggle && (
             <div className="flex items-center gap-1.5">
-              <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">Source</span>
+              <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                Source
+              </span>
               <div
                 role="group"
                 aria-label="Temperature condition data source"
@@ -237,7 +240,9 @@ export function TempFilterPanel({
           )}
 
           <div className="flex items-center gap-2">
-            <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">Match</span>
+            <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+              Match
+            </span>
             <div
               role="group"
               aria-label="Temperature condition combinator"
@@ -272,7 +277,9 @@ export function TempFilterPanel({
 
           {isForecast && onQuickDayChange && (
             <div className="flex items-center gap-1.5">
-              <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">Day</span>
+              <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                Day
+              </span>
               <div
                 role="group"
                 aria-label="Quick forecast day selector"
@@ -309,8 +316,8 @@ export function TempFilterPanel({
             />
           )}
           <span className="font-medium text-slate-500 tabular-nums dark:text-slate-400">
-            <span className="font-semibold text-slate-800 dark:text-slate-200">{matchedCount}</span> of{' '}
-            {totalCount} matched
+            <span className="font-semibold text-slate-800 dark:text-slate-200">{matchedCount}</span>{' '}
+            of {totalCount} matched
           </span>
           <button
             type="button"

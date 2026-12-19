@@ -380,7 +380,9 @@ function resolveTemperatureSeed(
 ): { currentTemp: number | null; seedTemp: number } | null {
   const currentTemp = !isHistorical ? optNum(loc.current?.temperature_2m) : null;
   const firstHourlyTemp =
-    loc.hourly?.temperature_2m?.find((v): v is number => typeof v === 'number' && Number.isFinite(v)) ?? null;
+    loc.hourly?.temperature_2m?.find(
+      (v): v is number => typeof v === 'number' && Number.isFinite(v),
+    ) ?? null;
   if (currentTemp === null && firstHourlyTemp === null) return null;
   return { currentTemp, seedTemp: currentTemp ?? firstHourlyTemp! };
 }
@@ -401,7 +403,11 @@ function assembleLocationCurrent(params: {
 }): StateCurrentMetrics {
   const temperatureF = params.currentTemp ?? params.repHour?.temperatureF ?? params.seedTemp;
   const aqHourIdx = resolveAqHourIdx(params.aqTimesMap, params.repTimeStr);
-  const dailySummary = summarizeDailyWindow(params.loc.daily, params.mode === 'historical', temperatureF);
+  const dailySummary = summarizeDailyWindow(
+    params.loc.daily,
+    params.mode === 'historical',
+    temperatureF,
+  );
   return buildCurrentMetrics({
     mode: params.mode,
     temperatureF,
@@ -653,7 +659,9 @@ export function shouldUseArchiveEndpoint(endDate: string): boolean {
 }
 
 function isOpenMeteoError(raw: unknown): boolean {
-  return Boolean(raw && typeof raw === 'object' && 'error' in raw && (raw as { error?: unknown }).error);
+  return Boolean(
+    raw && typeof raw === 'object' && 'error' in raw && (raw as { error?: unknown }).error,
+  );
 }
 
 async function fetchJson<T>(url: string, timeoutMs = 18_000, retries?: number): Promise<T> {
@@ -695,12 +703,8 @@ async function fetchOpenMeteoPair<W, A>(opts: {
   startDate: string;
   endDate: string;
 }> {
-  const startDate = opts.isHistorical
-    ? opts.startDate ?? isoDateDaysAgo(5)
-    : isoDateDaysAgo(0);
-  const endDate = opts.isHistorical
-    ? opts.endDate ?? isoDateDaysAgo(1)
-    : isoDateDaysAgo(-2);
+  const startDate = opts.isHistorical ? (opts.startDate ?? isoDateDaysAgo(5)) : isoDateDaysAgo(0);
+  const endDate = opts.isHistorical ? (opts.endDate ?? isoDateDaysAgo(1)) : isoDateDaysAgo(-2);
   const useArchive = opts.isHistorical && shouldUseArchiveEndpoint(endDate);
   const baseUrl = useArchive ? ARCHIVE_BASE : FORECAST_BASE;
   const hourlyFields =
@@ -744,15 +748,13 @@ async function fetchOpenMeteoPair<W, A>(opts: {
   const [weather, aq] = await Promise.all([
     fetchJson<W>(`${baseUrl}?${params.toString()}`, opts.weatherTimeoutMs, opts.weatherRetries),
     canQueryAq
-      ? fetchJson<A>(
-          `${AIR_QUALITY_BASE}?${aqParams.toString()}`,
-          opts.aqTimeoutMs,
-          0,
-        ).catch((err) => {
-          aqRequestFailed = true;
-          logUpstreamWarning('Open-Meteo-AQ', err instanceof Error ? err.message : String(err));
-          return null;
-        })
+      ? fetchJson<A>(`${AIR_QUALITY_BASE}?${aqParams.toString()}`, opts.aqTimeoutMs, 0).catch(
+          (err) => {
+            aqRequestFailed = true;
+            logUpstreamWarning('Open-Meteo-AQ', err instanceof Error ? err.message : String(err));
+            return null;
+          },
+        )
       : Promise.resolve(null),
   ]);
 
@@ -781,7 +783,9 @@ function assertOpenMeteoOk(raw: unknown): void {
       throw new RateLimitError(`Open-Meteo rate limit: ${reason}`);
     }
     throw new Error(
-      reason ? `Open-Meteo returned an error payload: ${reason}` : 'Open-Meteo returned an error payload',
+      reason
+        ? `Open-Meteo returned an error payload: ${reason}`
+        : 'Open-Meteo returned an error payload',
     );
   }
 }
@@ -907,7 +911,8 @@ async function executeChunkedStateWaves<T>(
         anyRateLimited = true;
         const delayMs = getUpstreamRetryDelayMs(result.reason);
         if (delayMs !== undefined) {
-          maxRetryDelayMs = maxRetryDelayMs === undefined ? delayMs : Math.max(maxRetryDelayMs, delayMs);
+          maxRetryDelayMs =
+            maxRetryDelayMs === undefined ? delayMs : Math.max(maxRetryDelayMs, delayMs);
         }
       }
       logUpstreamWarning(
@@ -1287,10 +1292,11 @@ export async function fetchStateDetail(opts: {
 
   const isHistorical = opts.mode === 'historical' && Boolean(opts.startDate && opts.endDate);
 
-  const { weather: weatherData, aq: aqData, aqUnavailable } = await fetchOpenMeteoPair<
-    OpenMeteoLocationPayload,
-    OpenMeteoAirQualityPayload
-  >({
+  const {
+    weather: weatherData,
+    aq: aqData,
+    aqUnavailable,
+  } = await fetchOpenMeteoPair<OpenMeteoLocationPayload, OpenMeteoAirQualityPayload>({
     latitude: cityObj.lat.toFixed(4),
     longitude: cityObj.lon.toFixed(4),
     timezone: 'auto',

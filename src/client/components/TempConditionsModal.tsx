@@ -52,7 +52,11 @@ import { createTempCondition, getSnapshotSearchExamples } from '../utils/tempCon
 import { formatTimestampLabel } from '../utils/time';
 import { CircularProgress } from './CircularProgress';
 import { ModalShell } from './ModalShell';
-import { ForecastPreviewDayPills, TempFilterPanel, filterPillClass as pillClass } from './TempFilterPanel';
+import {
+  ForecastPreviewDayPills,
+  TempFilterPanel,
+  filterPillClass as pillClass,
+} from './TempFilterPanel';
 import { WeatherIcon } from './WeatherIcon';
 
 type SortColumn = 'name' | 'temp' | 'precip' | 'wind' | 'humidity' | 'uv';
@@ -108,7 +112,8 @@ function resolvePreferredTempMetric(
   previewOffset: ForecastDayOffset | undefined,
 ): ForecastTempMetric {
   const matchingConds = config.conditions.filter(
-    (c) => c.value.trim().length > 0 && (previewOffset === undefined || c.dayOffset === previewOffset),
+    (c) =>
+      c.value.trim().length > 0 && (previewOffset === undefined || c.dayOffset === previewOffset),
   );
   const firstMetric = matchingConds[0]?.tempMetric;
   if (firstMetric && matchingConds.every((c) => c.tempMetric === firstMetric)) {
@@ -146,18 +151,20 @@ function DataStatusBadge({
   historical?: boolean;
 }) {
   const [label, cls] = historical
-    ? [
-        'Historical',
-        'bg-indigo-100 text-indigo-700 dark:bg-indigo-500/20 dark:text-indigo-300',
-      ]
+    ? ['Historical', 'bg-indigo-100 text-indigo-700 dark:bg-indigo-500/20 dark:text-indigo-300']
     : stale
       ? ['Stale Cache', 'bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300']
       : partial
         ? ['Partial', 'bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300']
         : cached
           ? ['Cached', 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300']
-          : ['Fresh', 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300'];
-  return <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${cls}`}>{label}</span>;
+          : [
+              'Fresh',
+              'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300',
+            ];
+  return (
+    <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${cls}`}>{label}</span>
+  );
 }
 
 function SortableHeaderButton({
@@ -227,9 +234,7 @@ function WeatherDetailCells({ row, unit }: { row: WeatherRowData; unit: TempUnit
         ) : (
           <div
             className={`text-xs font-medium ${
-              hasPrecip
-                ? 'text-blue-600 dark:text-sky-400'
-                : 'text-slate-500 dark:text-slate-400'
+              hasPrecip ? 'text-blue-600 dark:text-sky-400' : 'text-slate-500 dark:text-slate-400'
             }`}
           >
             {precipText}
@@ -369,7 +374,9 @@ function TempConditionsModalContent({
           name: match.state.name,
           city: match.state.city,
           sortTempF: day ? getForecastMetricTempF(day, preferredTempMetric) : -Infinity,
-          sortPrecip: day ? (day.precipitationProbMax ?? -1) * 1000 + day.precipitationSumMm : -Infinity,
+          sortPrecip: day
+            ? (day.precipitationProbMax ?? -1) * 1000 + day.precipitationSumMm
+            : -Infinity,
           sortWindMph: day ? day.windSpeedMaxMph : -Infinity,
           sortHumidity: day?.humidityMean ?? -1,
           sortUv: day?.uvIndexMax ?? -1,
@@ -412,7 +419,15 @@ function TempConditionsModalContent({
           : { highF: snap.current.tempHighF, lowF: snap.current.tempLowF },
       };
     });
-  }, [isForecast, forecastEval, snapshotEval, activePreviewSlot, preferredTempMetric, timelineIndex, useTimeline]);
+  }, [
+    isForecast,
+    forecastEval,
+    snapshotEval,
+    activePreviewSlot,
+    preferredTempMetric,
+    timelineIndex,
+    useTimeline,
+  ]);
 
   const sortedRows = useMemo(() => {
     if (sortBy === 'name' && sortDir === 'asc') return tableRows;
@@ -513,7 +528,9 @@ function TempConditionsModalContent({
         ? 'Live 72h Timeline Preview'
         : 'Live Current Observations';
 
-  const dataReady = isForecast ? Boolean(forecast && forecastEval) : Boolean(dataset && snapshotEval);
+  const dataReady = isForecast
+    ? Boolean(forecast && forecastEval)
+    : Boolean(dataset && snapshotEval);
   const hasMatches = dataReady && sortedRows.length > 0;
   const previewOffsetArg = isForecast ? (activePreviewSlot?.offset ?? 3) : undefined;
 
@@ -650,344 +667,355 @@ function TempConditionsModalContent({
         </>
       }
     >
+      <div className="shrink-0 border-b border-slate-100 bg-slate-50/70 px-5 py-3.5 dark:border-slate-800 dark:bg-slate-900/60">
+        <TempFilterPanel
+          filter={panelFilter}
+          matchedCount={sortedRows.length}
+          totalCount={totalStates}
+          unit={unit}
+          tempRange={snapshotTempRange}
+          forecast={forecast}
+          forecastLoading={forecastLoading}
+          timeZoneMode={timeZoneMode}
+          referenceNow={resolvedNow}
+          showSourceToggle={false}
+          onQuickDayChange={isForecast ? applyQuickDay : undefined}
+          summaryBadge={filterSummary}
+          onUpdateFilter={(next) =>
+            onFilterChange({
+              ...filter,
+              ...next,
+              tempSource: activeSource,
+            })
+          }
+        />
+      </div>
 
-        <div className="shrink-0 border-b border-slate-100 bg-slate-50/70 px-5 py-3.5 dark:border-slate-800 dark:bg-slate-900/60">
-          <TempFilterPanel
-            filter={panelFilter}
-            matchedCount={sortedRows.length}
-            totalCount={totalStates}
-            unit={unit}
-            tempRange={snapshotTempRange}
-            forecast={forecast}
-            forecastLoading={forecastLoading}
-            timeZoneMode={timeZoneMode}
-            referenceNow={resolvedNow}
-            showSourceToggle={false}
-            onQuickDayChange={isForecast ? applyQuickDay : undefined}
-            summaryBadge={filterSummary}
-            onUpdateFilter={(next) =>
-              onFilterChange({
-                ...filter,
-                ...next,
-                tempSource: activeSource,
-              })
-            }
-          />
-        </div>
-
-        <div className="min-h-0 flex-1 overflow-y-auto bg-white dark:bg-slate-900">
-          {isForecast && !forecast && forecastLoading ? (
-            <div role="status" className="flex flex-col items-center justify-center gap-3 py-16 text-center">
-              <CircularProgress size={40} label="Loading 50-state forecast" />
-              <div className="space-y-0.5">
-                <p className="text-sm font-medium text-slate-700 dark:text-slate-200">
-                  Loading 50-state future forecast...
-                </p>
-                <p className="text-xs text-slate-400">
-                  Fetching daily High, Low, Average, precipitation, wind, humidity, and UV
-                </p>
-              </div>
-            </div>
-          ) : isForecast && !forecast && forecastError ? (
-            <div className="flex flex-col items-center justify-center gap-3 px-6 py-16 text-center">
-              <p className="text-sm font-medium text-rose-600 dark:text-rose-400">{forecastError}</p>
-              <button
-                type="button"
-                onClick={onRefreshForecast}
-                className="cursor-pointer rounded-xl bg-slate-900 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-slate-800 dark:bg-sky-500 dark:text-slate-950"
-              >
-                Retry Forecast Load
-              </button>
-            </div>
-          ) : !isForecast && !dataset && datasetLoading ? (
-            <div role="status" className="flex flex-col items-center justify-center gap-3 py-16 text-center">
-              <CircularProgress size={40} label="Loading 50-state snapshot" />
+      <div className="min-h-0 flex-1 overflow-y-auto bg-white dark:bg-slate-900">
+        {isForecast && !forecast && forecastLoading ? (
+          <div
+            role="status"
+            className="flex flex-col items-center justify-center gap-3 py-16 text-center"
+          >
+            <CircularProgress size={40} label="Loading 50-state forecast" />
+            <div className="space-y-0.5">
               <p className="text-sm font-medium text-slate-700 dark:text-slate-200">
-                Loading 50-state weather snapshot...
+                Loading 50-state future forecast...
+              </p>
+              <p className="text-xs text-slate-400">
+                Fetching daily High, Low, Average, precipitation, wind, humidity, and UV
               </p>
             </div>
-          ) : !isForecast && !dataset ? (
-            <div className="px-6 py-16 text-center text-sm text-slate-500 dark:text-slate-400">
-              Snapshot weather data is unavailable right now.
-            </div>
-          ) : dataReady ? (
-            <>
-              {isForecast && forecastError && (
-                <div className="flex items-center justify-between gap-2 border-b border-rose-200/70 bg-rose-50 px-5 py-2 text-xs text-rose-700 dark:border-rose-500/30 dark:bg-rose-950/50 dark:text-rose-200">
-                  <span>Forecast refresh failed ({forecastError}) — showing cached results.</span>
-                  <button
-                    type="button"
-                    onClick={onRefreshForecast}
-                    className="cursor-pointer font-semibold underline"
-                  >
-                    Retry
-                  </button>
-                </div>
-              )}
+          </div>
+        ) : isForecast && !forecast && forecastError ? (
+          <div className="flex flex-col items-center justify-center gap-3 px-6 py-16 text-center">
+            <p className="text-sm font-medium text-rose-600 dark:text-rose-400">{forecastError}</p>
+            <button
+              type="button"
+              onClick={onRefreshForecast}
+              className="cursor-pointer rounded-xl bg-slate-900 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-slate-800 dark:bg-sky-500 dark:text-slate-950"
+            >
+              Retry Forecast Load
+            </button>
+          </div>
+        ) : !isForecast && !dataset && datasetLoading ? (
+          <div
+            role="status"
+            className="flex flex-col items-center justify-center gap-3 py-16 text-center"
+          >
+            <CircularProgress size={40} label="Loading 50-state snapshot" />
+            <p className="text-sm font-medium text-slate-700 dark:text-slate-200">
+              Loading 50-state weather snapshot...
+            </p>
+          </div>
+        ) : !isForecast && !dataset ? (
+          <div className="px-6 py-16 text-center text-sm text-slate-500 dark:text-slate-400">
+            Snapshot weather data is unavailable right now.
+          </div>
+        ) : dataReady ? (
+          <>
+            {isForecast && forecastError && (
+              <div className="flex items-center justify-between gap-2 border-b border-rose-200/70 bg-rose-50 px-5 py-2 text-xs text-rose-700 dark:border-rose-500/30 dark:bg-rose-950/50 dark:text-rose-200">
+                <span>Forecast refresh failed ({forecastError}) — showing cached results.</span>
+                <button
+                  type="button"
+                  onClick={onRefreshForecast}
+                  className="cursor-pointer font-semibold underline"
+                >
+                  Retry
+                </button>
+              </div>
+            )}
 
-              {activeConditionCount === 0 ? (
-                <div className="px-5 py-10">
-                  <div className="mx-auto max-w-2xl text-center">
-                    <p className="text-sm font-medium text-slate-700 dark:text-slate-200">
-                      {emptyReason}
-                    </p>
-                    <p className="mt-1 text-xs text-slate-400">
-                      {isForecast
-                        ? 'Combine conditions with AND / OR across Today through +3 days, or try an example query:'
-                        : 'Combine thresholds with AND / OR on the active snapshot, or try an example query:'}
-                    </p>
-                  </div>
-                  <div className="mx-auto mt-5 grid max-w-3xl grid-cols-1 gap-2.5 sm:grid-cols-2">
-                    {examples.map((ex) => (
-                      <button
-                        key={ex.id}
-                        type="button"
-                        onClick={ex.apply}
-                        className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-left transition hover:border-sky-300 hover:bg-sky-50/60 dark:border-slate-800 dark:bg-slate-800/40 dark:hover:border-sky-500/40 dark:hover:bg-sky-500/10"
-                      >
-                        <div className="min-w-0">
-                          <div className="text-xs font-semibold text-slate-800 dark:text-slate-100">
-                            {ex.title}
-                          </div>
-                          <div className="mt-0.5 text-[11px] text-slate-500 tabular-nums dark:text-slate-400">
-                            {ex.subtitle}
-                          </div>
-                        </div>
-                        <ChevronRight size={14} className="shrink-0 text-slate-400" />
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              ) : sortedRows.length === 0 ? (
-                <div className="px-5 py-14 text-center">
+            {activeConditionCount === 0 ? (
+              <div className="px-5 py-10">
+                <div className="mx-auto max-w-2xl text-center">
                   <p className="text-sm font-medium text-slate-700 dark:text-slate-200">
                     {emptyReason}
                   </p>
                   <p className="mt-1 text-xs text-slate-400">
                     {isForecast
-                      ? 'Try adjusting the threshold, changing AND to OR, or switching the forecast day.'
-                      : 'Try adjusting the threshold or switching between AND and OR.'}
+                      ? 'Combine conditions with AND / OR across Today through +3 days, or try an example query:'
+                      : 'Combine thresholds with AND / OR on the active snapshot, or try an example query:'}
                   </p>
                 </div>
-              ) : (
-                <div>
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-slate-50/40 px-5 py-2 text-xs dark:border-slate-800 dark:bg-slate-900/40">
-                    <span className="font-medium text-slate-600 tabular-nums dark:text-slate-300">
-                      Showing <strong className="text-slate-900 dark:text-white">{sortedRows.length}</strong>{' '}
-                      matching {sortedRows.length === 1 ? 'state' : 'states'}
-                      {isForecast && activePreviewSlot
-                        ? ` • Weather for ${activePreviewSlot.label}`
-                        : !isForecast && snapshotTimestamp
-                          ? ` • ${snapshotContextLabel}`
-                          : ''}
-                    </span>
+                <div className="mx-auto mt-5 grid max-w-3xl grid-cols-1 gap-2.5 sm:grid-cols-2">
+                  {examples.map((ex) => (
+                    <button
+                      key={ex.id}
+                      type="button"
+                      onClick={ex.apply}
+                      className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-left transition hover:border-sky-300 hover:bg-sky-50/60 dark:border-slate-800 dark:bg-slate-800/40 dark:hover:border-sky-500/40 dark:hover:bg-sky-500/10"
+                    >
+                      <div className="min-w-0">
+                        <div className="text-xs font-semibold text-slate-800 dark:text-slate-100">
+                          {ex.title}
+                        </div>
+                        <div className="mt-0.5 text-[11px] text-slate-500 tabular-nums dark:text-slate-400">
+                          {ex.subtitle}
+                        </div>
+                      </div>
+                      <ChevronRight size={14} className="shrink-0 text-slate-400" />
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : sortedRows.length === 0 ? (
+              <div className="px-5 py-14 text-center">
+                <p className="text-sm font-medium text-slate-700 dark:text-slate-200">
+                  {emptyReason}
+                </p>
+                <p className="mt-1 text-xs text-slate-400">
+                  {isForecast
+                    ? 'Try adjusting the threshold, changing AND to OR, or switching the forecast day.'
+                    : 'Try adjusting the threshold or switching between AND and OR.'}
+                </p>
+              </div>
+            ) : (
+              <div>
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-slate-50/40 px-5 py-2 text-xs dark:border-slate-800 dark:bg-slate-900/40">
+                  <span className="font-medium text-slate-600 tabular-nums dark:text-slate-300">
+                    Showing{' '}
+                    <strong className="text-slate-900 dark:text-white">{sortedRows.length}</strong>{' '}
+                    matching {sortedRows.length === 1 ? 'state' : 'states'}
+                    {isForecast && activePreviewSlot
+                      ? ` • Weather for ${activePreviewSlot.label}`
+                      : !isForecast && snapshotTimestamp
+                        ? ` • ${snapshotContextLabel}`
+                        : ''}
+                  </span>
 
-                    {isForecast && (
-                      <ForecastPreviewDayPills
-                        slots={referencedSlots}
-                        activeOffset={activePreviewSlot?.offset}
-                        onSelect={(offset) =>
-                          onFilterChange({ ...filter, forecastPreviewOffset: offset })
-                        }
-                        label="Details day:"
-                        groupClassName="rounded-lg bg-slate-100 p-0.5 text-[11px] font-medium dark:bg-slate-800"
-                      />
-                    )}
-                  </div>
+                  {isForecast && (
+                    <ForecastPreviewDayPills
+                      slots={referencedSlots}
+                      activeOffset={activePreviewSlot?.offset}
+                      onSelect={(offset) =>
+                        onFilterChange({ ...filter, forecastPreviewOffset: offset })
+                      }
+                      label="Details day:"
+                      groupClassName="rounded-lg bg-slate-100 p-0.5 text-[11px] font-medium dark:bg-slate-800"
+                    />
+                  )}
+                </div>
 
-                  <div className="overflow-x-auto">
-                    <table className="w-full border-collapse text-left">
-                      <thead className="sticky top-0 z-10 border-b border-slate-200 bg-slate-50/95 backdrop-blur-xs dark:border-slate-800 dark:bg-slate-900/95">
-                        <tr>
-                          <th aria-sort={ariaSortFor('name')} className="px-5 py-2.5">
-                            <SortableHeaderButton
-                              label="State"
-                              column="name"
-                              activeColumn={sortBy}
-                              direction={sortDir}
-                              onToggle={toggleSort}
-                            />
-                          </th>
-                          <th aria-sort={ariaSortFor('temp')} className="px-3 py-2.5">
-                            <SortableHeaderButton
-                              label={isForecast ? 'Forecast Temp' : 'Temp'}
-                              column="temp"
-                              activeColumn={sortBy}
-                              direction={sortDir}
-                              onToggle={toggleSort}
-                            />
-                          </th>
-                          <th className="px-3 py-2.5 text-[10px] font-semibold tracking-wider text-slate-500 uppercase dark:text-slate-400">
-                            Condition
-                          </th>
-                          <th aria-sort={ariaSortFor('precip')} className="px-3 py-2.5">
-                            <SortableHeaderButton
-                              label="Precip"
-                              column="precip"
-                              activeColumn={sortBy}
-                              direction={sortDir}
-                              onToggle={toggleSort}
-                            />
-                          </th>
-                          <th aria-sort={ariaSortFor('wind')} className="px-3 py-2.5">
-                            <SortableHeaderButton
-                              label="Wind"
-                              column="wind"
-                              activeColumn={sortBy}
-                              direction={sortDir}
-                              onToggle={toggleSort}
-                            />
-                          </th>
-                          <th aria-sort={ariaSortFor('humidity')} className="px-3 py-2.5">
-                            <SortableHeaderButton
-                              label="Humidity"
-                              column="humidity"
-                              activeColumn={sortBy}
-                              direction={sortDir}
-                              onToggle={toggleSort}
-                            />
-                          </th>
-                          <th aria-sort={ariaSortFor('uv')} className="px-3 py-2.5">
-                            <SortableHeaderButton
-                              label="UV"
-                              column="uv"
-                              activeColumn={sortBy}
-                              direction={sortDir}
-                              onToggle={toggleSort}
-                            />
-                          </th>
-                          <th className="w-8 pr-4" aria-label="Open state" />
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
-                        {sortedRows.map((row) => {
-                          const checks = row.checks ?? [];
-                          const showCheckPills =
-                            isForecast &&
-                            (checks.length > 1 ||
-                              (checks[0] && activePreviewSlot && checks[0].dayOffset !== activePreviewSlot.offset));
+                <div className="overflow-x-auto">
+                  <table className="w-full border-collapse text-left">
+                    <thead className="sticky top-0 z-10 border-b border-slate-200 bg-slate-50/95 backdrop-blur-xs dark:border-slate-800 dark:bg-slate-900/95">
+                      <tr>
+                        <th aria-sort={ariaSortFor('name')} className="px-5 py-2.5">
+                          <SortableHeaderButton
+                            label="State"
+                            column="name"
+                            activeColumn={sortBy}
+                            direction={sortDir}
+                            onToggle={toggleSort}
+                          />
+                        </th>
+                        <th aria-sort={ariaSortFor('temp')} className="px-3 py-2.5">
+                          <SortableHeaderButton
+                            label={isForecast ? 'Forecast Temp' : 'Temp'}
+                            column="temp"
+                            activeColumn={sortBy}
+                            direction={sortDir}
+                            onToggle={toggleSort}
+                          />
+                        </th>
+                        <th className="px-3 py-2.5 text-[10px] font-semibold tracking-wider text-slate-500 uppercase dark:text-slate-400">
+                          Condition
+                        </th>
+                        <th aria-sort={ariaSortFor('precip')} className="px-3 py-2.5">
+                          <SortableHeaderButton
+                            label="Precip"
+                            column="precip"
+                            activeColumn={sortBy}
+                            direction={sortDir}
+                            onToggle={toggleSort}
+                          />
+                        </th>
+                        <th aria-sort={ariaSortFor('wind')} className="px-3 py-2.5">
+                          <SortableHeaderButton
+                            label="Wind"
+                            column="wind"
+                            activeColumn={sortBy}
+                            direction={sortDir}
+                            onToggle={toggleSort}
+                          />
+                        </th>
+                        <th aria-sort={ariaSortFor('humidity')} className="px-3 py-2.5">
+                          <SortableHeaderButton
+                            label="Humidity"
+                            column="humidity"
+                            activeColumn={sortBy}
+                            direction={sortDir}
+                            onToggle={toggleSort}
+                          />
+                        </th>
+                        <th aria-sort={ariaSortFor('uv')} className="px-3 py-2.5">
+                          <SortableHeaderButton
+                            label="UV"
+                            column="uv"
+                            activeColumn={sortBy}
+                            direction={sortDir}
+                            onToggle={toggleSort}
+                          />
+                        </th>
+                        <th className="w-8 pr-4" aria-label="Open state" />
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
+                      {sortedRows.map((row) => {
+                        const checks = row.checks ?? [];
+                        const showCheckPills =
+                          isForecast &&
+                          (checks.length > 1 ||
+                            (checks[0] &&
+                              activePreviewSlot &&
+                              checks[0].dayOffset !== activePreviewSlot.offset));
 
-                          return (
-                            <tr
-                              key={row.code}
-                              onClick={() => onSelectState(row.code, activeSource)}
-                              className="group cursor-pointer transition-colors hover:bg-sky-50/60 dark:hover:bg-sky-500/10"
-                            >
-                              <td className="px-5 py-2.5 whitespace-nowrap">
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    onSelectState(row.code, activeSource);
-                                  }}
-                                  className="flex cursor-pointer items-center gap-2 text-left focus:outline-none"
-                                >
-                                  <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-600 group-hover:bg-sky-100 group-hover:text-sky-700 dark:bg-slate-800 dark:text-slate-300 dark:group-hover:bg-sky-500/25 dark:group-hover:text-sky-300">
-                                    {row.code}
-                                  </span>
-                                  <div>
-                                    <div className="text-xs font-semibold text-slate-900 group-hover:text-sky-700 dark:text-slate-100 dark:group-hover:text-sky-300">
-                                      {row.name}
-                                    </div>
-                                    <div className="text-[11px] text-slate-400">{row.city}</div>
+                        return (
+                          <tr
+                            key={row.code}
+                            onClick={() => onSelectState(row.code, activeSource)}
+                            className="group cursor-pointer transition-colors hover:bg-sky-50/60 dark:hover:bg-sky-500/10"
+                          >
+                            <td className="px-5 py-2.5 whitespace-nowrap">
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  onSelectState(row.code, activeSource);
+                                }}
+                                className="flex cursor-pointer items-center gap-2 text-left focus:outline-none"
+                              >
+                                <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-600 group-hover:bg-sky-100 group-hover:text-sky-700 dark:bg-slate-800 dark:text-slate-300 dark:group-hover:bg-sky-500/25 dark:group-hover:text-sky-300">
+                                  {row.code}
+                                </span>
+                                <div>
+                                  <div className="text-xs font-semibold text-slate-900 group-hover:text-sky-700 dark:text-slate-100 dark:group-hover:text-sky-300">
+                                    {row.name}
                                   </div>
-                                </button>
-                              </td>
+                                  <div className="text-[11px] text-slate-400">{row.city}</div>
+                                </div>
+                              </button>
+                            </td>
 
-                              <td className="px-3 py-2.5 whitespace-nowrap tabular-nums">
-                                {isForecast ? (
-                                  row.forecastDay ? (
-                                    <div>
-                                      <div className="flex items-baseline gap-1.5 text-xs">
-                                        <span
-                                          className={
-                                            preferredTempMetric === 'max'
-                                              ? 'font-bold text-slate-900 dark:text-white'
-                                              : 'font-medium text-slate-700 dark:text-slate-200'
-                                          }
-                                        >
-                                          {formatTemp(row.forecastDay.tempMaxF, unit, true)}
-                                        </span>
-                                        <span className="text-slate-300 dark:text-slate-600">/</span>
-                                        <span
-                                          className={
-                                            preferredTempMetric === 'min'
-                                              ? 'font-bold text-slate-900 dark:text-white'
-                                              : 'text-slate-500 dark:text-slate-400'
-                                          }
-                                        >
-                                          {formatTemp(row.forecastDay.tempMinF, unit)}
-                                        </span>
-                                        <span
-                                          className={`ml-1 text-[10px] ${
-                                            preferredTempMetric === 'mean'
-                                              ? 'font-bold text-sky-700 dark:text-sky-300'
-                                              : 'text-slate-400'
-                                          }`}
-                                        >
-                                          Avg {convertTemp(row.forecastDay.tempMeanF, unit)}°
-                                        </span>
-                                      </div>
-                                      {showCheckPills && (
-                                        <div className="mt-1 flex flex-wrap gap-1">
-                                          {checks.map((chk) => (
-                                            <span
-                                              key={chk.conditionId}
-                                              className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${
-                                                chk.matched
-                                                  ? 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200/80 dark:bg-emerald-500/15 dark:text-emerald-300 dark:ring-emerald-500/30'
-                                                  : 'bg-slate-100 text-slate-400 dark:bg-slate-800 dark:text-slate-500'
-                                              }`}
-                                            >
-                                              {chk.dayShortLabel}{' '}
-                                              {FORECAST_METRIC_META[chk.tempMetric].compactLabel}{' '}
-                                              {chk.observedTemp !== null ? `${chk.observedTemp}°` : '—'}
-                                            </span>
-                                          ))}
-                                        </div>
-                                      )}
-                                    </div>
-                                  ) : (
-                                    <span className="text-xs text-slate-400">—</span>
-                                  )
-                                ) : row.snapshotSlice ? (
+                            <td className="px-3 py-2.5 whitespace-nowrap tabular-nums">
+                              {isForecast ? (
+                                row.forecastDay ? (
                                   <div>
                                     <div className="flex items-baseline gap-1.5 text-xs">
-                                      <span className="font-bold text-slate-900 dark:text-white">
-                                        {formatTemp(row.snapshotSlice.temperatureF, unit, true)}
+                                      <span
+                                        className={
+                                          preferredTempMetric === 'max'
+                                            ? 'font-bold text-slate-900 dark:text-white'
+                                            : 'font-medium text-slate-700 dark:text-slate-200'
+                                        }
+                                      >
+                                        {formatTemp(row.forecastDay.tempMaxF, unit, true)}
                                       </span>
-                                      <span className="text-[11px] text-slate-400">
-                                        Feels {formatTemp(row.snapshotSlice.apparentTemperatureF, unit)}
+                                      <span className="text-slate-300 dark:text-slate-600">/</span>
+                                      <span
+                                        className={
+                                          preferredTempMetric === 'min'
+                                            ? 'font-bold text-slate-900 dark:text-white'
+                                            : 'text-slate-500 dark:text-slate-400'
+                                        }
+                                      >
+                                        {formatTemp(row.forecastDay.tempMinF, unit)}
+                                      </span>
+                                      <span
+                                        className={`ml-1 text-[10px] ${
+                                          preferredTempMetric === 'mean'
+                                            ? 'font-bold text-sky-700 dark:text-sky-300'
+                                            : 'text-slate-400'
+                                        }`}
+                                      >
+                                        Avg {convertTemp(row.forecastDay.tempMeanF, unit)}°
                                       </span>
                                     </div>
-                                    {row.snapshotHighLow && (
-                                      <div className="text-[10px] text-slate-400">
-                                        H {formatTemp(row.snapshotHighLow.highF, unit)} / L{' '}
-                                        {formatTemp(row.snapshotHighLow.lowF, unit)}
+                                    {showCheckPills && (
+                                      <div className="mt-1 flex flex-wrap gap-1">
+                                        {checks.map((chk) => (
+                                          <span
+                                            key={chk.conditionId}
+                                            className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${
+                                              chk.matched
+                                                ? 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200/80 dark:bg-emerald-500/15 dark:text-emerald-300 dark:ring-emerald-500/30'
+                                                : 'bg-slate-100 text-slate-400 dark:bg-slate-800 dark:text-slate-500'
+                                            }`}
+                                          >
+                                            {chk.dayShortLabel}{' '}
+                                            {FORECAST_METRIC_META[chk.tempMetric].compactLabel}{' '}
+                                            {chk.observedTemp !== null
+                                              ? `${chk.observedTemp}°`
+                                              : '—'}
+                                          </span>
+                                        ))}
                                       </div>
                                     )}
                                   </div>
                                 ) : (
                                   <span className="text-xs text-slate-400">—</span>
-                                )}
-                              </td>
+                                )
+                              ) : row.snapshotSlice ? (
+                                <div>
+                                  <div className="flex items-baseline gap-1.5 text-xs">
+                                    <span className="font-bold text-slate-900 dark:text-white">
+                                      {formatTemp(row.snapshotSlice.temperatureF, unit, true)}
+                                    </span>
+                                    <span className="text-[11px] text-slate-400">
+                                      Feels{' '}
+                                      {formatTemp(row.snapshotSlice.apparentTemperatureF, unit)}
+                                    </span>
+                                  </div>
+                                  {row.snapshotHighLow && (
+                                    <div className="text-[10px] text-slate-400">
+                                      H {formatTemp(row.snapshotHighLow.highF, unit)} / L{' '}
+                                      {formatTemp(row.snapshotHighLow.lowF, unit)}
+                                    </div>
+                                  )}
+                                </div>
+                              ) : (
+                                <span className="text-xs text-slate-400">—</span>
+                              )}
+                            </td>
 
-                              <WeatherDetailCells row={row} unit={unit} />
+                            <WeatherDetailCells row={row} unit={unit} />
 
-                              <td className="pr-4 text-right text-slate-300 transition-transform group-hover:translate-x-0.5 group-hover:text-sky-500 dark:text-slate-600">
-                                <ChevronRight size={14} />
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
+                            <td className="pr-4 text-right text-slate-300 transition-transform group-hover:translate-x-0.5 group-hover:text-sky-500 dark:text-slate-600">
+                              <ChevronRight size={14} />
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
                 </div>
-              )}
-            </>
-          ) : null}
-        </div>
+              </div>
+            )}
+          </>
+        ) : null}
+      </div>
     </ModalShell>
   );
 }

@@ -14,7 +14,10 @@ const MAX_REQUEST_GEN_ENTRIES = 64;
 export const STALE_RETRY_DELAYS_MS = [30_000, 60_000, 120_000] as const;
 export const MAX_STALE_AUTO_RETRIES = 6;
 
-const apiClientCache = new Map<string, { data: unknown; fetchedAt: number; ttlMs: number | null }>();
+const apiClientCache = new Map<
+  string,
+  { data: unknown; fetchedAt: number; ttlMs: number | null }
+>();
 const inFlightRequests = new Map<string, Promise<unknown>>();
 const minAllowedCacheGen = new Map<string, number>();
 let requestSeq = 0;
@@ -138,7 +141,11 @@ async function fetchAndCacheJson<T>(
     const retrySec = Number(res.headers.get('Retry-After'));
     const retryAfterMs =
       Number.isFinite(retrySec) && retrySec > 0 ? Math.round(retrySec * 1000) : undefined;
-    throw new ApiRequestError(err.error ?? `Request failed (${res.status})`, res.status, retryAfterMs);
+    throw new ApiRequestError(
+      err.error ?? `Request failed (${res.status})`,
+      res.status,
+      retryAfterMs,
+    );
   }
   let data: T;
   try {

@@ -208,9 +208,7 @@ export function BroadcastDock({
         {showWeatherFx && (
           <div
             className={`flex flex-wrap items-center justify-between gap-2 text-xs ${
-              showRadar || hasTimeline
-                ? 'border-b border-slate-100 pb-2 dark:border-slate-800'
-                : ''
+              showRadar || hasTimeline ? 'border-b border-slate-100 pb-2 dark:border-slate-800' : ''
             }`}
           >
             <div className="flex items-center gap-1.5">
@@ -386,7 +384,10 @@ export function BroadcastDock({
                     </button>
                   ) : (
                     <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">
-                      <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                      <span
+                        aria-hidden="true"
+                        className="h-1.5 w-1.5 rounded-full bg-emerald-500"
+                      />
                       <span>Live Now</span>
                     </span>
                   ))}
@@ -418,7 +419,9 @@ export function BroadcastDock({
                 <button
                   type="button"
                   onClick={onToggleTimelinePlay}
-                  aria-label={isTimelinePlaying ? 'Pause weather animation' : 'Play weather animation'}
+                  aria-label={
+                    isTimelinePlaying ? 'Pause weather animation' : 'Play weather animation'
+                  }
                   className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-slate-900 text-white hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-900"
                 >
                   {isTimelinePlaying ? <Pause size={13} /> : <Play size={13} />}

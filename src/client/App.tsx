@@ -1,4 +1,12 @@
-import { type Dispatch, type SetStateAction, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  type Dispatch,
+  type SetStateAction,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { DEFAULT_HISTORICAL_PRESET, HISTORICAL_PRESETS } from '../shared/presets';
 import { buildHistoricalRadarFrames } from '../shared/radar';
 import { STATE_BY_CODE, US_STATES } from '../shared/states';
@@ -141,7 +149,7 @@ export function App() {
   const initMode: WeatherMode = initialUrl.mode ?? 'live';
   const initPresetId =
     initMode === 'historical'
-      ? initialUrl.presetId ?? (initialUrl.startDate ? undefined : DEFAULT_HISTORICAL_PRESET.id)
+      ? (initialUrl.presetId ?? (initialUrl.startDate ? undefined : DEFAULT_HISTORICAL_PRESET.id))
       : DEFAULT_HISTORICAL_PRESET.id;
 
   const [theme, setTheme] = useStoredState<ThemeMode>('ws-theme', (saved) => {
@@ -168,7 +176,8 @@ export function App() {
     () => initialUrl.showWeatherFx ?? initMode === 'live',
   );
   const [dockExpanded, setDockExpanded] = useState(
-    () => initMode === 'historical' || (initMode === 'live' && initialUrl.timelineIndex !== undefined),
+    () =>
+      initMode === 'historical' || (initMode === 'live' && initialUrl.timelineIndex !== undefined),
   );
   const [unit, setUnit] = useStoredState<TempUnit>('ws-unit', (saved) =>
     saved === 'C' || saved === 'F' ? saved : 'F',
@@ -196,7 +205,7 @@ export function App() {
   const [selectedCity, setSelectedCity] = useState(
     () =>
       initialUrl.selectedCity ??
-      (initialUrl.selectedCode ? STATE_BY_CODE[initialUrl.selectedCode]?.primaryCity ?? '' : ''),
+      (initialUrl.selectedCode ? (STATE_BY_CODE[initialUrl.selectedCode]?.primaryCity ?? '') : ''),
   );
   const [detailedStateMode, setDetailedStateMode] = useState(
     () => initialUrl.detailedStateMode ?? false,
@@ -395,11 +404,7 @@ export function App() {
         if (!shouldApplyDataset) {
           await alertsPromise;
         } else if (pendingTimeline !== null) {
-          const clampedIdx = clamp(
-            pendingTimeline,
-            0,
-            Math.max(0, json.timelineHours.length - 1),
-          );
+          const clampedIdx = clamp(pendingTimeline, 0, Math.max(0, json.timelineHours.length - 1));
           setTimelineIndex(clampedIdx);
           if (opts.targetMode === 'live') {
             setLiveForecastActive(true);
@@ -466,12 +471,15 @@ export function App() {
     if (!tabVisible || !isTimelinePlaying || !dataset?.timelineHours.length) return;
     const total = dataset.timelineHours.length;
     const loopStart = mode === 'live' ? clamp(liveNowIndex, 0, total - 1) : 0;
-    const id = window.setInterval(() => {
-      setTimelineIndex((prev) => {
-        const next = prev + 1;
-        return next >= total ? loopStart : next;
-      });
-    }, Math.round(520 / timelineSpeed));
+    const id = window.setInterval(
+      () => {
+        setTimelineIndex((prev) => {
+          const next = prev + 1;
+          return next >= total ? loopStart : next;
+        });
+      },
+      Math.round(520 / timelineSpeed),
+    );
     return () => window.clearInterval(id);
   }, [tabVisible, mode, isTimelinePlaying, dataset, timelineSpeed, liveNowIndex]);
 
@@ -768,7 +776,9 @@ export function App() {
     ? resolveActiveTimestamp(dataset, timelineIndex, useTimeline)
     : undefined;
 
-  const buildTempConditionsFilter = (previewOffset?: ForecastDayOffset): ExportFilterConfig | null => {
+  const buildTempConditionsFilter = (
+    previewOffset?: ForecastDayOffset,
+  ): ExportFilterConfig | null => {
     if (exportFilter.tempSource === 'forecast') {
       if (!forecastData) return null;
       const details = resolveForecastExportDetails(
@@ -851,7 +861,9 @@ export function App() {
     ],
   );
   const useUnfilteredForExport =
-    exportOpen && tempMapFilterEnabled && (exportScope !== 'custom' || exportFilter.mode === 'states');
+    exportOpen &&
+    tempMapFilterEnabled &&
+    (exportScope !== 'custom' || exportFilter.mode === 'states');
   const isMapForecastView = Boolean(!useUnfilteredForExport && filteredMapView?.forecastDetails);
   const mapDisplayStates =
     !useUnfilteredForExport && filteredMapView
@@ -869,7 +881,9 @@ export function App() {
       ? stateCitiesWeather
       : null;
   const selectedAlerts =
-    mode === 'live' && selectedCode ? (alertsData?.byState[selectedCode] ?? EMPTY_ALERTS) : EMPTY_ALERTS;
+    mode === 'live' && selectedCode
+      ? (alertsData?.byState[selectedCode] ?? EMPTY_ALERTS)
+      : EMPTY_ALERTS;
 
   const statePhenomena = useMemo(
     () =>
@@ -1085,13 +1099,13 @@ export function App() {
   }, [mode, startDate, endDate, activePresetId, forecastUrl, loadDataset]);
   const aqUnavailable = Boolean(
     datasetMatch?.warnings?.includes('aq-unavailable') ||
-      activeDetail?.warnings?.includes('aq-unavailable'),
+    activeDetail?.warnings?.includes('aq-unavailable'),
   );
   const liveAlertsUnavailable = mode === 'live' && alertsUnavailable;
 
   const sourceLabel = datasetMatch
     ? mode === 'historical'
-      ? datasetMatch.presetLabel ?? 'Historical Archive'
+      ? (datasetMatch.presetLabel ?? 'Historical Archive')
       : isStale
         ? 'Live Open-Meteo • Stale'
         : isPartialData
@@ -1427,9 +1441,7 @@ export function App() {
             setIsTimelinePlaying((p) => !p);
           }}
           timelineSpeed={timelineSpeed}
-          onCycleTimelineSpeed={() =>
-            setTimelineSpeed((s) => (s === 1 ? 2 : s === 2 ? 4 : 1))
-          }
+          onCycleTimelineSpeed={() => setTimelineSpeed((s) => (s === 1 ? 2 : s === 2 ? 4 : 1))}
           isForecastPreview={isForecastPreview}
           liveReferenceTime={activeLiveTimestamp}
           onResetToLiveNow={handleResetToLiveNow}

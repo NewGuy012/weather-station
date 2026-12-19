@@ -164,7 +164,9 @@ export function MetricToolbar({
   const gradient = stopsToCssGradient(activeStops);
   const metricLabel = getMetricDisplayLabel(metric, precipView, mode);
   const unitLabel = getMetricUnitLabel(metric, unit, precipView);
-  const visiblePrecipOptions = PRECIP_VIEW_OPTIONS.filter((opt) => !opt.liveOnly || mode === 'live');
+  const visiblePrecipOptions = PRECIP_VIEW_OPTIONS.filter(
+    (opt) => !opt.liveOnly || mode === 'live',
+  );
 
   const overlayButtons: Array<{
     key: string;

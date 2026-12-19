@@ -65,9 +65,7 @@ export function parseUrlState(search: string): ParsedUrlState {
 
   if (out.mode === 'historical') {
     const presetParam = params.get('preset');
-    const preset = presetParam
-      ? HISTORICAL_PRESETS.find((p) => p.id === presetParam)
-      : undefined;
+    const preset = presetParam ? HISTORICAL_PRESETS.find((p) => p.id === presetParam) : undefined;
     if (preset) {
       out.presetId = preset.id;
       out.startDate = preset.startDate;

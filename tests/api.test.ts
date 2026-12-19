@@ -11,11 +11,19 @@ import type {
   StatesForecastResponse,
   WeatherDatasetResponse,
 } from '../src/shared/types';
-import { type KvCacheNamespace, WorkerWeatherCache, clearWorkerMemoryCache } from '../src/worker/cache';
+import {
+  type KvCacheNamespace,
+  WorkerWeatherCache,
+  clearWorkerMemoryCache,
+} from '../src/worker/cache';
 import workerApp from '../src/worker/index';
 import { requestUrl, withMutedConsole } from './helpers';
 
-function makeAlerts(fetchedAt: string, totalActive = 0, byState: AlertsResponse['byState'] = {}): AlertsResponse {
+function makeAlerts(
+  fetchedAt: string,
+  totalActive = 0,
+  byState: AlertsResponse['byState'] = {},
+): AlertsResponse {
   return {
     fetchedAt,
     cached: false,
@@ -25,7 +33,12 @@ function makeAlerts(fetchedAt: string, totalActive = 0, byState: AlertsResponse[
   };
 }
 
-function makeEdgeJson(value: unknown, createdAt: number, expiresAt: number, staleUntil: number): Response {
+function makeEdgeJson(
+  value: unknown,
+  createdAt: number,
+  expiresAt: number,
+  staleUntil: number,
+): Response {
   return new Response(JSON.stringify(value), {
     headers: {
       'Content-Type': 'application/json; charset=utf-8',
@@ -47,11 +60,15 @@ describe('API Router & Security', () => {
     expect(healthRes?.headers.get('X-Frame-Options')).toBe('DENY');
     expect(healthRes?.headers.get('Referrer-Policy')).toBe('strict-origin-when-cross-origin');
     expect(healthRes?.headers.get('Cross-Origin-Resource-Policy')).toBe('same-origin');
-    expect(healthRes?.headers.get('Content-Security-Policy')).toBe("default-src 'none'; frame-ancestors 'none'");
+    expect(healthRes?.headers.get('Content-Security-Policy')).toBe(
+      "default-src 'none'; frame-ancestors 'none'",
+    );
     expect(ASSET_SECURITY_HEADERS['Content-Security-Policy']).toContain("img-src 'self' blob:;");
     expect(ASSET_SECURITY_HEADERS['Content-Security-Policy']).toContain("base-uri 'none'");
     expect(ASSET_SECURITY_HEADERS['Content-Security-Policy']).toContain("style-src-elem 'self'");
-    expect(ASSET_SECURITY_HEADERS['Content-Security-Policy']).toContain("style-src-attr 'unsafe-inline'");
+    expect(ASSET_SECURITY_HEADERS['Content-Security-Policy']).toContain(
+      "style-src-attr 'unsafe-inline'",
+    );
     expect(ASSET_SECURITY_HEADERS['Content-Security-Policy']).not.toContain('data:');
     expect(healthRes?.headers.get('Cache-Control')).toBe('no-store');
     expect(healthRes?.headers.get('Strict-Transport-Security')).toBeNull();
@@ -60,9 +77,14 @@ describe('API Router & Security', () => {
     expect('cache' in healthBody).toBe(false);
 
     const httpsRes = await handleApiRequest(new Request('https://example.com/api/health'), cache);
-    expect(httpsRes?.headers.get('Strict-Transport-Security')).toBe('max-age=31536000; includeSubDomains');
+    expect(httpsRes?.headers.get('Strict-Transport-Security')).toBe(
+      'max-age=31536000; includeSubDomains',
+    );
 
-    const headRes = await handleApiRequest(new Request('http://localhost/api/states', { method: 'HEAD' }), cache);
+    const headRes = await handleApiRequest(
+      new Request('http://localhost/api/states', { method: 'HEAD' }),
+      cache,
+    );
     expect(headRes?.status).toBe(200);
     expect(await headRes?.text()).toBe('');
 
@@ -83,7 +105,10 @@ describe('API Router & Security', () => {
     clearApiCooldowns();
     const cache = new WorkerWeatherCache();
 
-    const badMethod = await handleApiRequest(new Request('http://localhost/api/states', { method: 'POST' }), cache);
+    const badMethod = await handleApiRequest(
+      new Request('http://localhost/api/states', { method: 'POST' }),
+      cache,
+    );
     expect(badMethod?.status).toBe(405);
     expect(badMethod?.headers.get('Allow')).toBe('GET, HEAD');
 
@@ -134,7 +159,10 @@ describe('API Router & Security', () => {
       } satisfies StateCitiesWeatherResponse,
       60_000,
     );
-    const hitRes = await handleApiRequest(new Request('http://localhost/api/state/CA/cities?mode=live'), cache);
+    const hitRes = await handleApiRequest(
+      new Request('http://localhost/api/state/CA/cities?mode=live'),
+      cache,
+    );
     expect(hitRes?.status).toBe(200);
     expect(((await hitRes?.json()) as StateCitiesWeatherResponse).cached).toBe(true);
 
@@ -147,16 +175,32 @@ describe('API Router & Security', () => {
       cached: false,
       fetchedAt: 'stale-states-t',
     };
-    await fallbackCache.setJson('live:states', staleStatesSnapshot, 900_000, Date.now() - 1_200_000, 6 * 60 * 60_000);
-    await fallbackCache.setJson('live:alerts', makeAlerts('stale-t', 1, { CA: [] }), 300_000, Date.now() - 600_000, 0);
+    await fallbackCache.setJson(
+      'live:states',
+      staleStatesSnapshot,
+      900_000,
+      Date.now() - 1_200_000,
+      6 * 60 * 60_000,
+    );
+    await fallbackCache.setJson(
+      'live:alerts',
+      makeAlerts('stale-t', 1, { CA: [] }),
+      300_000,
+      Date.now() - 600_000,
+      0,
+    );
 
     const origFetch = globalThis.fetch;
     setRetryBaseDelayMs(0);
     await withMutedConsole(async () => {
       try {
-        globalThis.fetch = (() => Promise.reject(new Error('network down'))) as unknown as typeof fetch;
+        globalThis.fetch = (() =>
+          Promise.reject(new Error('network down'))) as unknown as typeof fetch;
 
-        const staleWeatherRes = await handleApiRequest(new Request('http://localhost/api/states?mode=live'), fallbackCache);
+        const staleWeatherRes = await handleApiRequest(
+          new Request('http://localhost/api/states?mode=live'),
+          fallbackCache,
+        );
         expect(staleWeatherRes?.status).toBe(200);
         expect(staleWeatherRes?.headers.get('Cache-Control')).toBe('no-store');
         const staleWeatherBody = (await staleWeatherRes?.json()) as WeatherDatasetResponse;
@@ -170,9 +214,13 @@ describe('API Router & Security', () => {
           upstreamCalls += 1;
           const reqUrl = new URL(requestUrl(input));
           if (reqUrl.hostname === 'air-quality-api.open-meteo.com') {
-            return Promise.resolve(Response.json({ error: true, reason: 'skip aq' }, { status: 400 }));
+            return Promise.resolve(
+              Response.json({ error: true, reason: 'skip aq' }, { status: 400 }),
+            );
           }
-          const count = (reqUrl.searchParams.get('latitude') ?? '').split(',').filter(Boolean).length;
+          const count = (reqUrl.searchParams.get('latitude') ?? '')
+            .split(',')
+            .filter(Boolean).length;
           return Promise.resolve(
             Response.json(
               Array.from({ length: count }, () => ({
@@ -186,7 +234,10 @@ describe('API Router & Security', () => {
           );
         }) as unknown as typeof fetch;
 
-        const cooledStaleRes = await handleApiRequest(new Request('http://localhost/api/states?mode=live'), fallbackCache);
+        const cooledStaleRes = await handleApiRequest(
+          new Request('http://localhost/api/states?mode=live'),
+          fallbackCache,
+        );
         expect(cooledStaleRes?.status).toBe(200);
         expect(cooledStaleRes?.headers.get('Cache-Control')).toBe('no-store');
         expect(((await cooledStaleRes?.json()) as WeatherDatasetResponse).stale).toBe(true);
@@ -205,7 +256,13 @@ describe('API Router & Security', () => {
         expect(syncRefreshedBody.warnings).toContain('aq-unavailable');
         expect(upstreamCalls).toBeGreaterThan(0);
 
-        await fallbackCache.setJson('live:states', staleStatesSnapshot, 900_000, Date.now() - 1_200_000, 6 * 60 * 60_000);
+        await fallbackCache.setJson(
+          'live:states',
+          staleStatesSnapshot,
+          900_000,
+          Date.now() - 1_200_000,
+          6 * 60 * 60_000,
+        );
         let rateCalls = 0;
         const resetSec = Math.floor(Date.now() / 1000) + 45;
         globalThis.fetch = (() => {
@@ -217,7 +274,10 @@ describe('API Router & Security', () => {
             }),
           );
         }) as unknown as typeof fetch;
-        const rateStaleRes = await handleApiRequest(new Request('http://localhost/api/states?mode=live'), fallbackCache);
+        const rateStaleRes = await handleApiRequest(
+          new Request('http://localhost/api/states?mode=live'),
+          fallbackCache,
+        );
         expect(rateStaleRes?.status).toBe(200);
         expect(((await rateStaleRes?.json()) as WeatherDatasetResponse).stale).toBe(true);
         const callsAfterInitial429 = rateCalls;
@@ -232,29 +292,71 @@ describe('API Router & Security', () => {
         expect(rateCalls).toBe(callsAfterInitial429);
         clearApiCooldowns();
 
-        await fallbackCache.setJson('live:states', staleStatesSnapshot, 45_000, Date.now(), 6 * 60 * 60_000);
-        const shortRemainingRes = await handleApiRequest(new Request('http://localhost/api/states?mode=live'), fallbackCache);
-        const shortMaxAge = Number(shortRemainingRes?.headers.get('Cache-Control')?.match(/max-age=(\d+)/)?.[1] ?? NaN);
+        await fallbackCache.setJson(
+          'live:states',
+          staleStatesSnapshot,
+          45_000,
+          Date.now(),
+          6 * 60 * 60_000,
+        );
+        const shortRemainingRes = await handleApiRequest(
+          new Request('http://localhost/api/states?mode=live'),
+          fallbackCache,
+        );
+        const shortMaxAge = Number(
+          shortRemainingRes?.headers.get('Cache-Control')?.match(/max-age=(\d+)/)?.[1] ?? NaN,
+        );
         expect(shortMaxAge).toBeGreaterThan(0);
         expect(shortMaxAge).toBeLessThanOrEqual(45);
 
-        globalThis.fetch = (() => Promise.reject(new Error('network down'))) as unknown as typeof fetch;
+        globalThis.fetch = (() =>
+          Promise.reject(new Error('network down'))) as unknown as typeof fetch;
 
-        await fallbackCache.setJson('live:states', staleStatesSnapshot, 900_000, Date.now() - 7 * 60 * 60_000, 6 * 60 * 60_000);
-        expect((await handleApiRequest(new Request('http://localhost/api/states?mode=live'), fallbackCache))?.status).toBe(502);
-        expect((await handleApiRequest(new Request('http://localhost/api/alerts'), fallbackCache))?.status).toBe(502);
+        await fallbackCache.setJson(
+          'live:states',
+          staleStatesSnapshot,
+          900_000,
+          Date.now() - 7 * 60 * 60_000,
+          6 * 60 * 60_000,
+        );
+        expect(
+          (
+            await handleApiRequest(
+              new Request('http://localhost/api/states?mode=live'),
+              fallbackCache,
+            )
+          )?.status,
+        ).toBe(502);
+        expect(
+          (await handleApiRequest(new Request('http://localhost/api/alerts'), fallbackCache))
+            ?.status,
+        ).toBe(502);
 
         await fallbackCache.setJson('live:alerts', makeAlerts('fresh-t'), 300_000, Date.now(), 0);
-        const freshAlertsRes = await handleApiRequest(new Request('http://localhost/api/alerts'), fallbackCache);
+        const freshAlertsRes = await handleApiRequest(
+          new Request('http://localhost/api/alerts'),
+          fallbackCache,
+        );
         expect(freshAlertsRes?.headers.get('Cache-Control')).toBe('public, max-age=120');
 
         await fallbackCache.setJson('live:alerts', makeAlerts('expiring-t'), 35_000, Date.now(), 0);
-        const expiringAlertsRes = await handleApiRequest(new Request('http://localhost/api/alerts'), fallbackCache);
-        const alertsMaxAge = Number(expiringAlertsRes?.headers.get('Cache-Control')?.match(/max-age=(\d+)/)?.[1] ?? NaN);
+        const expiringAlertsRes = await handleApiRequest(
+          new Request('http://localhost/api/alerts'),
+          fallbackCache,
+        );
+        const alertsMaxAge = Number(
+          expiringAlertsRes?.headers.get('Cache-Control')?.match(/max-age=(\d+)/)?.[1] ?? NaN,
+        );
         expect(alertsMaxAge).toBeGreaterThan(0);
         expect(alertsMaxAge).toBeLessThanOrEqual(35);
 
-        await fallbackCache.setJson('live:alerts', makeAlerts('stale-t'), 300_000, Date.now() - 600_000, 0);
+        await fallbackCache.setJson(
+          'live:alerts',
+          makeAlerts('stale-t'),
+          300_000,
+          Date.now() - 600_000,
+          0,
+        );
         await fallbackCache.setJson(
           'live:detail:CA:Los Angeles',
           {
@@ -277,18 +379,29 @@ describe('API Router & Security', () => {
           } satisfies StateDetailResponse,
           900_000,
         );
-        const detailRes = await handleApiRequest(new Request('http://localhost/api/state/CA?mode=live'), fallbackCache);
+        const detailRes = await handleApiRequest(
+          new Request('http://localhost/api/state/CA?mode=live'),
+          fallbackCache,
+        );
         expect(detailRes?.status).toBe(200);
         expect(detailRes?.headers.get('Cache-Control')).toBe('public, max-age=60');
-        expect(((await detailRes?.json()) as StateDetailResponse).warnings).toContain('alerts-unavailable');
+        expect(((await detailRes?.json()) as StateDetailResponse).warnings).toContain(
+          'alerts-unavailable',
+        );
 
-        const fallbackFrames = await handleApiRequest(new Request('http://localhost/api/radar/frames?mode=live'), cache);
+        const fallbackFrames = await handleApiRequest(
+          new Request('http://localhost/api/radar/frames?mode=live'),
+          cache,
+        );
         expect(fallbackFrames?.headers.get('Cache-Control')).toBe('public, max-age=30');
         const framesJson = (await fallbackFrames?.json()) as RadarFramesResponse;
         expect(framesJson.fallback).toBe(true);
         expect(framesJson.warnings).toContain('radar-fallback');
 
-        const cachedFallbackFrames = await handleApiRequest(new Request('http://localhost/api/radar/frames?mode=live'), cache);
+        const cachedFallbackFrames = await handleApiRequest(
+          new Request('http://localhost/api/radar/frames?mode=live'),
+          cache,
+        );
         expect(cachedFallbackFrames?.headers.get('Cache-Control')).toBe('public, max-age=30');
 
         let radarCalls = 0;
@@ -299,13 +412,20 @@ describe('API Router & Security', () => {
         globalThis.fetch = ((input: RequestInfo | URL) => {
           const reqUrl = requestUrl(input);
           if (reqUrl.includes('request=GetMap')) {
-            return Promise.resolve(new Response(samplePng, { status: 200, headers: { 'Content-Type': 'image/png' } }));
+            return Promise.resolve(
+              new Response(samplePng, { status: 200, headers: { 'Content-Type': 'image/png' } }),
+            );
           }
           radarCalls += 1;
-          return Promise.resolve(new Response(`<Dimension name="time">${driftedIso}</Dimension>`, { status: 200 }));
+          return Promise.resolve(
+            new Response(`<Dimension name="time">${driftedIso}</Dimension>`, { status: 200 }),
+          );
         }) as unknown as typeof fetch;
 
-        const refreshedFrames = await handleApiRequest(new Request('http://localhost/api/radar/frames?mode=live&refresh=1'), cache);
+        const refreshedFrames = await handleApiRequest(
+          new Request('http://localhost/api/radar/frames?mode=live&refresh=1'),
+          cache,
+        );
         expect(refreshedFrames?.headers.get('Cache-Control')).toBe('public, max-age=120');
         const refreshedBody = (await refreshedFrames?.json()) as RadarFramesResponse;
         expect(refreshedBody.fallback).toBeUndefined();
@@ -324,7 +444,9 @@ describe('API Router & Security', () => {
 
         const liveTs = new Date(liveMinuteMs).toISOString();
         const liveImgRes = await handleApiRequest(
-          new Request(`http://localhost/api/radar/image?mode=live&region=conus&ts=${encodeURIComponent(liveTs)}`),
+          new Request(
+            `http://localhost/api/radar/image?mode=live&region=conus&ts=${encodeURIComponent(liveTs)}`,
+          ),
           cache,
         );
         expect(liveImgRes?.status).toBe(200);
@@ -332,7 +454,10 @@ describe('API Router & Security', () => {
         expect(liveImgRes?.headers.get('Cache-Control')).toBe('public, max-age=900');
         expect(liveImgRes?.headers.get('X-Radar-Cache')).toBe('hit');
 
-        await handleApiRequest(new Request('http://localhost/api/radar/frames?mode=live&refresh=1'), cache);
+        await handleApiRequest(
+          new Request('http://localhost/api/radar/frames?mode=live&refresh=1'),
+          cache,
+        );
         expect(radarCalls).toBe(1);
       } finally {
         clearApiCooldowns();
@@ -357,30 +482,45 @@ describe('API Router & Security', () => {
           return Promise.resolve(Response.json({ error: true, reason: 'rate limit' }));
         }) as unknown as typeof fetch;
 
-        expect((await handleApiRequest(new Request('http://localhost/api/states?mode=live'), cache))?.status).toBe(503);
+        expect(
+          (await handleApiRequest(new Request('http://localhost/api/states?mode=live'), cache))
+            ?.status,
+        ).toBe(503);
         expect(redirectModes.length).toBeGreaterThan(0);
         expect(redirectModes.every((m) => m === 'manual')).toBe(true);
         expect(await cache.getJson('live:states')).toBeNull();
 
         const callsBeforeCooldownCheck = redirectModes.length;
-        const cooled503Res = await handleApiRequest(new Request('http://localhost/api/states?mode=live'), cache);
+        const cooled503Res = await handleApiRequest(
+          new Request('http://localhost/api/states?mode=live'),
+          cache,
+        );
         expect(cooled503Res?.status).toBe(503);
         expect(((await cooled503Res?.json()) as { error: string }).error).toContain('rate-limited');
         expect(Number(cooled503Res?.headers.get('Retry-After'))).toBeGreaterThan(0);
         expect(redirectModes.length).toBe(callsBeforeCooldownCheck);
         clearApiCooldowns();
 
-        globalThis.fetch = (() => Promise.reject(new DOMException('timed out', 'TimeoutError'))) as unknown as typeof fetch;
-        const timeoutRes = await handleApiRequest(new Request('http://localhost/api/states?mode=live'), cache);
+        globalThis.fetch = (() =>
+          Promise.reject(new DOMException('timed out', 'TimeoutError'))) as unknown as typeof fetch;
+        const timeoutRes = await handleApiRequest(
+          new Request('http://localhost/api/states?mode=live'),
+          cache,
+        );
         expect(timeoutRes?.status).toBe(504);
         expect(((await timeoutRes?.json()) as { error: string }).error).toContain('timed out');
 
         globalThis.fetch = ((_input: RequestInfo | URL, init?: RequestInit) => {
           expect(init?.redirect).toBe('manual');
-          return Promise.resolve(new Response(null, { status: 302, headers: { Location: 'https://example.com/' } }));
+          return Promise.resolve(
+            new Response(null, { status: 302, headers: { Location: 'https://example.com/' } }),
+          );
         }) as unknown as typeof fetch;
 
-        expect((await handleApiRequest(new Request('http://localhost/api/states?mode=live'), cache))?.status).toBe(502);
+        expect(
+          (await handleApiRequest(new Request('http://localhost/api/states?mode=live'), cache))
+            ?.status,
+        ).toBe(502);
         expect(await cache.getJson('live:states')).toBeNull();
 
         const liveTs = new Date(Math.floor(Date.now() / 60_000) * 60_000 - 180_000).toISOString();
@@ -393,11 +533,15 @@ describe('API Router & Security', () => {
         });
         globalThis.fetch = ((_input: RequestInfo | URL, init?: RequestInit) => {
           expect(init?.redirect).toBe('manual');
-          return Promise.resolve(new Response(bigStream, { status: 200, headers: { 'Content-Type': 'image/png' } }));
+          return Promise.resolve(
+            new Response(bigStream, { status: 200, headers: { 'Content-Type': 'image/png' } }),
+          );
         }) as unknown as typeof fetch;
 
         const overRes = await handleApiRequest(
-          new Request(`http://localhost/api/radar/image?mode=live&region=conus&ts=${encodeURIComponent(liveTs)}`),
+          new Request(
+            `http://localhost/api/radar/image?mode=live&region=conus&ts=${encodeURIComponent(liveTs)}`,
+          ),
           cache,
         );
         expect(overRes?.status).toBe(404);
@@ -409,7 +553,9 @@ describe('API Router & Security', () => {
           return Promise.reject(new Error('should not fetch'));
         }) as unknown as typeof fetch;
         const histAkRes = await handleApiRequest(
-          new Request('http://localhost/api/radar/image?mode=historical&region=alaska&ts=2023-07-16T21:00:00Z'),
+          new Request(
+            'http://localhost/api/radar/image?mode=historical&region=alaska&ts=2023-07-16T21:00:00Z',
+          ),
           cache,
         );
         expect(histAkRes?.status).toBe(404);
@@ -461,12 +607,18 @@ describe('API Router & Security', () => {
 
     await withMutedConsole(async () => {
       try {
-        const stalledReq = handleApiRequest(new Request('http://localhost/api/states?mode=live'), cache);
+        const stalledReq = handleApiRequest(
+          new Request('http://localhost/api/states?mode=live'),
+          cache,
+        );
         await firstStarted;
         expect(releaseStalled.length).toBeGreaterThan(0);
 
         attempt = 1;
-        const retryRes = await handleApiRequest(new Request('http://localhost/api/states?mode=live'), cache);
+        const retryRes = await handleApiRequest(
+          new Request('http://localhost/api/states?mode=live'),
+          cache,
+        );
         expect(retryRes?.status).toBe(200);
         for (const release of releaseStalled) release();
         await stalledReq;
@@ -491,10 +643,14 @@ describe('Cloudflare Worker Entrypoint & Cache', () => {
 
     await cache.setJson('live:grace', { temp: 68 }, 5_000, now, 60_000);
     expect(await cache.getJson('live:grace', now + 6000, false)).toBeNull();
-    expect((await cache.getJson<{ temp: number }>('live:grace', now + 6000, true))?.stale).toBe(true);
+    expect((await cache.getJson<{ temp: number }>('live:grace', now + 6000, true))?.stale).toBe(
+      true,
+    );
 
     await cache.setJson('hist:sample', { temp: 31 }, null, now);
-    expect((await cache.getJson<{ temp: number }>('hist:sample', now + 999_999_999))?.value.temp).toBe(31);
+    expect(
+      (await cache.getJson<{ temp: number }>('hist:sample', now + 999_999_999))?.value.temp,
+    ).toBe(31);
 
     const bigBlob = new Uint8Array(6 * 1024 * 1024);
     await cache.setBlob('b1', bigBlob, 'image/png', 10_000, now);
@@ -508,7 +664,9 @@ describe('Cloudflare Worker Entrypoint & Cache', () => {
 
     const statesRes = await workerApp.fetch(new Request('http://localhost/api/states'));
     expect(statesRes.status).toBe(200);
-    expect(Object.keys(((await statesRes.json()) as WeatherDatasetResponse).states)).toHaveLength(50);
+    expect(Object.keys(((await statesRes.json()) as WeatherDatasetResponse).states)).toHaveLength(
+      50,
+    );
 
     const unknownRes = await workerApp.fetch(new Request('http://localhost/api/does-not-exist'));
     expect(unknownRes.status).toBe(404);
@@ -535,16 +693,30 @@ describe('Cloudflare Worker Entrypoint & Cache', () => {
         'https://weather-station-cache.internal/json/live%3Aedge-sync',
         makeEdgeJson({ version: 'new-from-edge' }, 8000, 13000, 73000),
       );
-      const hitFromEdge = await edgeCache.getJson<{ version: string }>('live:edge-sync', 9_000, true);
+      const hitFromEdge = await edgeCache.getJson<{ version: string }>(
+        'live:edge-sync',
+        9_000,
+        true,
+      );
       expect(hitFromEdge?.stale).toBe(false);
       expect(hitFromEdge?.value.version).toBe('new-from-edge');
 
-      await edgeCache.setJson('live:edge-sync2', { version: 'stale-mem-newer' }, 5_000, 3_000, 60_000);
+      await edgeCache.setJson(
+        'live:edge-sync2',
+        { version: 'stale-mem-newer' },
+        5_000,
+        3_000,
+        60_000,
+      );
       edgeStore.set(
         'https://weather-station-cache.internal/json/live%3Aedge-sync2',
         makeEdgeJson({ version: 'stale-edge-older' }, 1000, 4000, 64000),
       );
-      const newerMemHit = await edgeCache.getJson<{ version: string }>('live:edge-sync2', 9_000, true);
+      const newerMemHit = await edgeCache.getJson<{ version: string }>(
+        'live:edge-sync2',
+        9_000,
+        true,
+      );
       expect(newerMemHit?.stale).toBe(true);
       expect(newerMemHit?.value.version).toBe('stale-mem-newer');
     } finally {
@@ -598,7 +770,9 @@ describe('Cloudflare Worker Entrypoint & Cache', () => {
             (urlObj.searchParams.get('latitude') ?? '').split(',').filter(Boolean).length,
           );
           if (urlObj.hostname === 'air-quality-api.open-meteo.com') {
-            const aq = Array.from({ length: count }, () => ({ current: { us_aqi: 32, uv_index: 4 } }));
+            const aq = Array.from({ length: count }, () => ({
+              current: { us_aqi: 32, uv_index: 4 },
+            }));
             return Promise.resolve(Response.json(count === 1 ? aq[0] : aq));
           }
           const payload = Array.from({ length: count }, () => ({
@@ -616,16 +790,26 @@ describe('Cloudflare Worker Entrypoint & Cache', () => {
         const ctx = { waitUntil: (p: Promise<unknown>) => waitUntilOps.push(p) };
         const env = { WEATHER_CACHE: mockKv };
 
-        const liveRes = await workerApp.fetch(new Request('http://localhost/api/states?mode=live'), env, ctx);
+        const liveRes = await workerApp.fetch(
+          new Request('http://localhost/api/states?mode=live'),
+          env,
+          ctx,
+        );
         expect(liveRes.status).toBe(200);
         await Promise.allSettled(waitUntilOps);
         waitUntilOps.length = 0;
 
-        expect(kvPuts.some((p) => p.key === 'json:live:states' && p.expirationTtl === 87_300)).toBe(true);
+        expect(kvPuts.some((p) => p.key === 'json:live:states' && p.expirationTtl === 87_300)).toBe(
+          true,
+        );
         const callsAfterLive = upstreamCalls;
 
         clearWorkerMemoryCache();
-        const coldLiveRes = await workerApp.fetch(new Request('http://localhost/api/states?mode=live'), env, ctx);
+        const coldLiveRes = await workerApp.fetch(
+          new Request('http://localhost/api/states?mode=live'),
+          env,
+          ctx,
+        );
         expect(coldLiveRes.status).toBe(200);
         const coldLiveJson = (await coldLiveRes.json()) as WeatherDatasetResponse;
         expect(coldLiveJson.cached).toBe(true);
@@ -633,10 +817,19 @@ describe('Cloudflare Worker Entrypoint & Cache', () => {
         expect(upstreamCalls).toBe(callsAfterLive);
 
         expect(
-          (await workerApp.fetch(new Request('http://localhost/api/forecast/states', { method: 'POST' }), env, ctx))
-            .status,
+          (
+            await workerApp.fetch(
+              new Request('http://localhost/api/forecast/states', { method: 'POST' }),
+              env,
+              ctx,
+            )
+          ).status,
         ).toBe(405);
-        const fcRes = await workerApp.fetch(new Request('http://localhost/api/forecast/states'), env, ctx);
+        const fcRes = await workerApp.fetch(
+          new Request('http://localhost/api/forecast/states'),
+          env,
+          ctx,
+        );
         expect(fcRes.status).toBe(200);
         expect(fcRes.headers.get('Cache-Control')).toBe('public, max-age=180');
         const fcJson = (await fcRes.json()) as StatesForecastResponse;
@@ -645,7 +838,9 @@ describe('Cloudflare Worker Entrypoint & Cache', () => {
         expect(Object.keys(fcJson.states)).toHaveLength(50);
         await Promise.allSettled(waitUntilOps);
         waitUntilOps.length = 0;
-        expect(kvPuts.some((p) => p.key === 'json:live:forecast:states' && p.expirationTtl === 87_300)).toBe(true);
+        expect(
+          kvPuts.some((p) => p.key === 'json:live:forecast:states' && p.expirationTtl === 87_300),
+        ).toBe(true);
 
         const fcHead = await workerApp.fetch(
           new Request('http://localhost/api/forecast/states', { method: 'HEAD' }),
@@ -657,7 +852,11 @@ describe('Cloudflare Worker Entrypoint & Cache', () => {
 
         const callsAfterForecast = upstreamCalls;
         clearWorkerMemoryCache();
-        const coldFcRes = await workerApp.fetch(new Request('http://localhost/api/forecast/states'), env, ctx);
+        const coldFcRes = await workerApp.fetch(
+          new Request('http://localhost/api/forecast/states'),
+          env,
+          ctx,
+        );
         expect(coldFcRes.status).toBe(200);
         const coldFcJson = (await coldFcRes.json()) as StatesForecastResponse;
         expect(coldFcJson.cached).toBe(true);
@@ -673,7 +872,10 @@ describe('Cloudflare Worker Entrypoint & Cache', () => {
         await Promise.allSettled(waitUntilOps);
         waitUntilOps.length = 0;
         expect(
-          kvPuts.some((p) => p.key === 'json:hist:states:2024-01-13:2024-01-16' && p.expirationTtl === 604_800),
+          kvPuts.some(
+            (p) =>
+              p.key === 'json:hist:states:2024-01-13:2024-01-16' && p.expirationTtl === 604_800,
+          ),
         ).toBe(true);
 
         const callsAfterPreset = upstreamCalls;
@@ -690,15 +892,29 @@ describe('Cloudflare Worker Entrypoint & Cache', () => {
         const getsBeforeBypass = kvGets.length;
         const putsBeforeBypass = kvPuts.length;
         expect(
-          (await workerApp.fetch(new Request('http://localhost/api/state/CA?mode=live&alerts=0'), env, ctx)).status,
-        ).toBe(200);
-        expect(
-          (await workerApp.fetch(new Request('http://localhost/api/state/CA/cities?mode=live'), env, ctx)).status,
+          (
+            await workerApp.fetch(
+              new Request('http://localhost/api/state/CA?mode=live&alerts=0'),
+              env,
+              ctx,
+            )
+          ).status,
         ).toBe(200);
         expect(
           (
             await workerApp.fetch(
-              new Request('http://localhost/api/states?mode=historical&startDate=2024-02-01&endDate=2024-02-02'),
+              new Request('http://localhost/api/state/CA/cities?mode=live'),
+              env,
+              ctx,
+            )
+          ).status,
+        ).toBe(200);
+        expect(
+          (
+            await workerApp.fetch(
+              new Request(
+                'http://localhost/api/states?mode=historical&startDate=2024-02-01&endDate=2024-02-02',
+              ),
               env,
               ctx,
             )
@@ -708,7 +924,13 @@ describe('Cloudflare Worker Entrypoint & Cache', () => {
           (await workerApp.fetch(new Request('http://localhost/api/alerts'), env, ctx)).status,
         ).toBe(200);
         expect(
-          (await workerApp.fetch(new Request('http://localhost/api/radar/frames?mode=live'), env, ctx)).status,
+          (
+            await workerApp.fetch(
+              new Request('http://localhost/api/radar/frames?mode=live'),
+              env,
+              ctx,
+            )
+          ).status,
         ).toBe(200);
         await Promise.allSettled(waitUntilOps);
         waitUntilOps.length = 0;
@@ -719,7 +941,12 @@ describe('Cloudflare Worker Entrypoint & Cache', () => {
         const now = Date.now();
         store.set('json:live:states', {
           value: JSON.stringify({
-            v: { ...seedDataset, mode: 'live', source: 'open-meteo-forecast', fetchedAt: 'kv-stale-t' },
+            v: {
+              ...seedDataset,
+              mode: 'live',
+              source: 'open-meteo-forecast',
+              fetchedAt: 'kv-stale-t',
+            },
             c: now - 1_200_000,
             e: now - 300_000,
             s: now + 5 * 60 * 60_000,
@@ -728,9 +955,14 @@ describe('Cloudflare Worker Entrypoint & Cache', () => {
         });
         clearWorkerMemoryCache();
         clearApiCooldowns();
-        globalThis.fetch = (() => Promise.reject(new Error('upstream down'))) as unknown as typeof fetch;
+        globalThis.fetch = (() =>
+          Promise.reject(new Error('upstream down'))) as unknown as typeof fetch;
 
-        const coldStaleRes = await workerApp.fetch(new Request('http://localhost/api/states?mode=live'), env, ctx);
+        const coldStaleRes = await workerApp.fetch(
+          new Request('http://localhost/api/states?mode=live'),
+          env,
+          ctx,
+        );
         expect(coldStaleRes.status).toBe(200);
         expect(coldStaleRes.headers.get('Cache-Control')).toBe('no-store');
         const coldStaleJson = (await coldStaleRes.json()) as WeatherDatasetResponse;
@@ -786,11 +1018,29 @@ describe('Cloudflare Worker Entrypoint & Cache', () => {
         // Stale L1 entry throttles repeated KV reads within 60s
         await kvCache.setJson('live:kv-throttle', { v: 'stale' }, 5_000, 3_000_000, 600_000);
         const getsBeforeThrottle = kvGets.length;
-        expect((await kvCache.getJson<{ v: string }>('live:kv-throttle', 3_010_000, true, { useKv: true }))?.stale).toBe(true);
+        expect(
+          (
+            await kvCache.getJson<{ v: string }>('live:kv-throttle', 3_010_000, true, {
+              useKv: true,
+            })
+          )?.stale,
+        ).toBe(true);
         expect(kvGets.length).toBe(getsBeforeThrottle + 1);
-        expect((await kvCache.getJson<{ v: string }>('live:kv-throttle', 3_030_000, true, { useKv: true }))?.stale).toBe(true);
+        expect(
+          (
+            await kvCache.getJson<{ v: string }>('live:kv-throttle', 3_030_000, true, {
+              useKv: true,
+            })
+          )?.stale,
+        ).toBe(true);
         expect(kvGets.length).toBe(getsBeforeThrottle + 1);
-        expect((await kvCache.getJson<{ v: string }>('live:kv-throttle', 3_075_000, true, { useKv: true }))?.stale).toBe(true);
+        expect(
+          (
+            await kvCache.getJson<{ v: string }>('live:kv-throttle', 3_075_000, true, {
+              useKv: true,
+            })
+          )?.stale,
+        ).toBe(true);
         expect(kvGets.length).toBe(getsBeforeThrottle + 2);
 
         failKvPuts = true;
@@ -820,7 +1070,9 @@ describe('Cloudflare Worker Entrypoint & Cache', () => {
           },
         });
         clearWorkerMemoryCache();
-        expect(await brokenGetCache.getJson('live:states', Date.now(), true, { useKv: true })).toBeNull();
+        expect(
+          await brokenGetCache.getJson('live:states', Date.now(), true, { useKv: true }),
+        ).toBeNull();
       } finally {
         clearWorkerMemoryCache();
         clearApiCooldowns();
@@ -834,7 +1086,9 @@ describe('Cloudflare Worker Entrypoint & Cache', () => {
     clearWorkerMemoryCache();
     clearApiCooldowns();
 
-    expect(await handleApiRequest(new Request('http://localhost/index.html'), new WorkerWeatherCache())).toBeNull();
+    expect(
+      await handleApiRequest(new Request('http://localhost/index.html'), new WorkerWeatherCache()),
+    ).toBeNull();
 
     expect((await serveBuiltAsset('/%E0%A4%A', 'GET')).status).toBe(400);
     expect((await serveBuiltAsset('/bad%00path', 'GET')).status).toBe(400);
@@ -845,10 +1099,24 @@ describe('Cloudflare Worker Entrypoint & Cache', () => {
 
     const cache = new WorkerWeatherCache();
     expect(
-      (await handleApiRequest(new Request('http://localhost/api/radar/image?mode=historical&region=conus&ts=2023-07-16T21:01:00Z'), cache))?.status,
+      (
+        await handleApiRequest(
+          new Request(
+            'http://localhost/api/radar/image?mode=historical&region=conus&ts=2023-07-16T21:01:00Z',
+          ),
+          cache,
+        )
+      )?.status,
     ).toBe(400);
     expect(
-      (await handleApiRequest(new Request('http://localhost/api/radar/image?mode=historical&region=conus&ts=2024-02-31T00:00:00Z'), cache))?.status,
+      (
+        await handleApiRequest(
+          new Request(
+            'http://localhost/api/radar/image?mode=historical&region=conus&ts=2024-02-31T00:00:00Z',
+          ),
+          cache,
+        )
+      )?.status,
     ).toBe(400);
 
     const origFetch = globalThis.fetch;
@@ -861,15 +1129,25 @@ describe('Cloudflare Worker Entrypoint & Cache', () => {
           const u = new URL(requestUrl(input));
           fetchedUrls.push(u);
           if (u.hostname === 'mesonet.agron.iastate.edu') {
-            return Promise.resolve(new Response(samplePng, { status: 200, headers: { 'Content-Type': 'image/png' } }));
+            return Promise.resolve(
+              new Response(samplePng, { status: 200, headers: { 'Content-Type': 'image/png' } }),
+            );
           }
           if (u.hostname === 'opengeo.ncep.noaa.gov') {
-            return Promise.resolve(new Response('<ServiceException/>', { status: 200, headers: { 'Content-Type': 'text/xml' } }));
+            return Promise.resolve(
+              new Response('<ServiceException/>', {
+                status: 200,
+                headers: { 'Content-Type': 'text/xml' },
+              }),
+            );
           }
           if (u.hostname === 'air-quality-api.open-meteo.com') {
             return Promise.resolve(Response.json({ error: true }));
           }
-          const count = Math.max(1, (u.searchParams.get('latitude') ?? '').split(',').filter(Boolean).length);
+          const count = Math.max(
+            1,
+            (u.searchParams.get('latitude') ?? '').split(',').filter(Boolean).length,
+          );
           const payload = Array.from({ length: count }, () => ({
             latitude: 34.05,
             longitude: -118.24,
@@ -881,7 +1159,9 @@ describe('Cloudflare Worker Entrypoint & Cache', () => {
         }) as unknown as typeof fetch;
 
         const histRadarRes = await handleApiRequest(
-          new Request('http://localhost/api/radar/image?mode=historical&region=conus&ts=2023-07-16T21:00:00Z'),
+          new Request(
+            'http://localhost/api/radar/image?mode=historical&region=conus&ts=2023-07-16T21:00:00Z',
+          ),
           cache,
         );
         expect(histRadarRes?.status).toBe(200);
@@ -890,7 +1170,9 @@ describe('Cloudflare Worker Entrypoint & Cache', () => {
 
         const liveTs = new Date(Math.floor(Date.now() / 60_000) * 60_000 - 180_000).toISOString();
         const xmlRadarRes = await handleApiRequest(
-          new Request(`http://localhost/api/radar/image?mode=live&region=conus&ts=${encodeURIComponent(liveTs)}`),
+          new Request(
+            `http://localhost/api/radar/image?mode=live&region=conus&ts=${encodeURIComponent(liveTs)}`,
+          ),
           cache,
         );
         expect(xmlRadarRes?.status).toBe(404);
@@ -898,20 +1180,26 @@ describe('Cloudflare Worker Entrypoint & Cache', () => {
 
         fetchedUrls.length = 0;
         const archRes = await handleApiRequest(
-          new Request('http://localhost/api/states?mode=historical&startDate=2020-01-15&endDate=2020-01-15'),
+          new Request(
+            'http://localhost/api/states?mode=historical&startDate=2020-01-15&endDate=2020-01-15',
+          ),
           cache,
         );
         expect(archRes?.status).toBe(200);
         expect(archRes?.headers.get('Cache-Control')).toBe('public, max-age=86400');
         expect(fetchedUrls.some((u) => u.hostname === 'archive-api.open-meteo.com')).toBe(true);
-        expect(fetchedUrls.some((u) => u.hostname === 'air-quality-api.open-meteo.com')).toBe(false);
+        expect(fetchedUrls.some((u) => u.hostname === 'air-quality-api.open-meteo.com')).toBe(
+          false,
+        );
         expect(((await archRes?.json()) as WeatherDatasetResponse).warnings).toBeUndefined();
 
         // Exhausted 429 with short Retry-After propagates Retry-After header on 503
         clearWorkerMemoryCache();
         clearApiCooldowns();
         globalThis.fetch = (() =>
-          Promise.resolve(new Response('slow down', { status: 429, headers: { 'Retry-After': '0.05' } }))) as unknown as typeof fetch;
+          Promise.resolve(
+            new Response('slow down', { status: 429, headers: { 'Retry-After': '0.05' } }),
+          )) as unknown as typeof fetch;
         const retry503 = await handleApiRequest(new Request('http://localhost/api/alerts'), cache);
         expect(retry503?.status).toBe(503);
         expect(retry503?.headers.get('Retry-After')).toBe('1');
@@ -927,7 +1215,13 @@ describe('Cloudflare Worker Entrypoint & Cache', () => {
     clearWorkerMemoryCache();
     const memOnlyCache = new WorkerWeatherCache();
     await memOnlyCache.setBlob('small', new Uint8Array([1, 2, 3]), 'image/png', 60_000, 1_000);
-    await memOnlyCache.setBlob('small', new Uint8Array(16 * 1024 * 1024 + 1), 'image/png', 60_000, 2_000);
+    await memOnlyCache.setBlob(
+      'small',
+      new Uint8Array(16 * 1024 * 1024 + 1),
+      'image/png',
+      60_000,
+      2_000,
+    );
     expect(await memOnlyCache.getBlob('small', 2_000)).toBeNull();
 
     // Corrupt KV envelope falls back cleanly; expired edge body is cancelled

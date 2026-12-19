@@ -96,10 +96,9 @@ function getDefaultEdgeCache(): Cache | null {
 }
 
 function makeCacheRequest(kind: 'json' | 'blob', key: string): Request {
-  return new Request(
-    `https://weather-station-cache.internal/${kind}/${encodeURIComponent(key)}`,
-    { method: 'GET' },
-  );
+  return new Request(`https://weather-station-cache.internal/${kind}/${encodeURIComponent(key)}`, {
+    method: 'GET',
+  });
 }
 
 function parseNumHeader(res: Response, name: string): number | null {
@@ -426,7 +425,11 @@ export class WorkerWeatherCache {
       return;
     }
 
-    const { expiresAt, staleUntil, retentionSeconds } = resolveCacheWindow(ttlMs, now, staleGraceMs);
+    const { expiresAt, staleUntil, retentionSeconds } = resolveCacheWindow(
+      ttlMs,
+      now,
+      staleGraceMs,
+    );
     const expirationTtl = Math.max(KV_MIN_TTL_SECONDS, retentionSeconds);
 
     setBoundedLru(kvWriteHistory, key, { writtenAt: now, degraded }, MAX_MEMORY_ENTRIES);

@@ -31,15 +31,15 @@ Interactive 50-state US weather atlas with live forecasts, archives back to 1940
 <details>
 <summary>Keyboard shortcuts</summary>
 
-| Key | Action |
-| :--- | :--- |
-| `/` or `⌘K` / `Ctrl+K` | Search states and cities |
-| `P` | Toggle Precipitation / Temperature layer |
-| `D` | Toggle Top 10 Cities view |
-| `A` | Toggle Weather FX |
-| `C` / `Shift+C` | Cycle colormap / reverse color scale |
-| `+` / `-` / `0` | Zoom in / zoom out / reset map |
-| `Space` + drag or arrows | Pan map |
+| Key                                           | Action                                   |
+| :-------------------------------------------- | :--------------------------------------- |
+| `/` or `⌘K` / `Ctrl+K`                        | Search states and cities                 |
+| `P`                                           | Toggle Precipitation / Temperature layer |
+| `D`                                           | Toggle Top 10 Cities view                |
+| `A`                                           | Toggle Weather FX                        |
+| `C` / `Shift+C`                               | Cycle colormap / reverse color scale     |
+| `+` / `-` / `0`                               | Zoom in / zoom out / reset map           |
+| Drag, middle-drag, or `Space` + move / arrows | Pan map                                  |
 
 </details>
 
@@ -62,7 +62,7 @@ bun test                         # Run unit, Worker, and API tests
 bun check                        # Typecheck client, server, and Worker
 bun lint                         # Lint JS/TS (add --type-aware for type-aware rules)
 bun fmt --check                  # Check formatting (drop --check to format)
-bun run verify                   # Build and dry-run Cloudflare deploy
+bun run verify                   # Build, lint, test, and dry-run Cloudflare deploy
 bun run build && bun run deploy  # Build and deploy to Cloudflare Workers
 bun run preview                  # Preview the production bundle locally
 bun run seed                     # Regenerate default historical snapshot
@@ -73,10 +73,10 @@ bun run normals                  # Regenerate 1991–2020 NOAA NCEI normals
 
 ## Tech & Data Sources
 
-| Area | Built With |
-| :--- | :--- |
-| **Frontend** | React 19, TypeScript, Tailwind CSS v4, `d3-geo` + vendored US Census TopoJSON |
-| **Edge & Tooling** | Cloudflare Workers, Edge Cache + Workers KV, Bun (dev server, bundler, tests) |
+| Area                | Built With                                                                                           |
+| :------------------ | :--------------------------------------------------------------------------------------------------- |
+| **Frontend**        | React 19, TypeScript, Tailwind CSS v4, `d3-geo` + vendored US Census TopoJSON                        |
+| **Edge & Tooling**  | Cloudflare Workers, Edge Cache + Workers KV, Bun (dev server, bundler, tests)                        |
 | **Weather & Radar** | Open-Meteo (Forecast, ERA5, Air Quality), NOAA/NWS Alerts, NOAA NCEI Normals, NOAA MRMS & IEM NEXRAD |
 
 ## Project Structure

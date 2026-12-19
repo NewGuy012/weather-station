@@ -54,7 +54,9 @@ export function isTimeoutError(err: unknown): boolean {
   return Boolean(
     findInErrorChain(err, (cur) => {
       const name =
-        cur && typeof cur === 'object' && 'name' in cur ? (cur as { name?: unknown }).name : undefined;
+        cur && typeof cur === 'object' && 'name' in cur
+          ? (cur as { name?: unknown }).name
+          : undefined;
       return name === 'TimeoutError' || name === 'AbortError' ? true : undefined;
     }),
   );
@@ -82,7 +84,9 @@ export function logUpstreamWarning(
   reason: string,
   detail?: Record<string, unknown>,
 ): void {
-  console.warn(JSON.stringify({ level: 'warn', event: 'upstream_warning', label, reason, ...detail }));
+  console.warn(
+    JSON.stringify({ level: 'warn', event: 'upstream_warning', label, reason, ...detail }),
+  );
 }
 
 export async function readBoundedBytes(res: Response, maxBytes: number): Promise<Uint8Array> {

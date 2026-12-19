@@ -172,7 +172,9 @@ export function resolveActiveTimestamp(
   timelineIndex: number,
   useTimeline: boolean,
 ): string {
-  return useTimeline ? dataset.timelineHours[timelineIndex] ?? dataset.fetchedAt : dataset.fetchedAt;
+  return useTimeline
+    ? (dataset.timelineHours[timelineIndex] ?? dataset.fetchedAt)
+    : dataset.fetchedAt;
 }
 
 export function convertExportFilterUnit(
@@ -187,9 +189,7 @@ export function convertExportFilterUnit(
   };
 }
 
-function getActiveTempConditions(
-  conditions: readonly TempCondition[],
-): ParsedTempCondition[] {
+function getActiveTempConditions(conditions: readonly TempCondition[]): ParsedTempCondition[] {
   const active: ParsedTempCondition[] = [];
   for (const cond of conditions) {
     const threshold = parseTempThreshold(cond.value);
@@ -306,14 +306,14 @@ function toForecastMapSnapshot(
 ): StateWeatherSnapshot {
   const tempF = day
     ? getForecastMetricTempF(day, metricKey)
-    : baseSnap?.current.temperatureF ?? 0;
+    : (baseSnap?.current.temperatureF ?? 0);
   const apparentF = day
     ? metricKey === 'min'
       ? day.apparentTempMinF
       : metricKey === 'mean'
         ? Math.round((day.apparentTempMaxF + day.apparentTempMinF) / 2)
         : day.apparentTempMaxF
-    : baseSnap?.current.apparentTemperatureF ?? tempF;
+    : (baseSnap?.current.apparentTemperatureF ?? tempF);
   return {
     code: state.code,
     name: state.name,
@@ -327,16 +327,13 @@ function toForecastMapSnapshot(
       humidity: day?.humidityMean ?? baseSnap?.current.humidity ?? 50,
       dewPointF: baseSnap?.current.dewPointF ?? tempF,
       precipitationMm: day?.precipitationSumMm ?? baseSnap?.current.precipitationMm ?? 0,
-      precipitationProb:
-        day?.precipitationProbMax ?? baseSnap?.current.precipitationProb ?? null,
-      precipitationTotalMm:
-        day?.precipitationSumMm ?? baseSnap?.current.precipitationTotalMm ?? 0,
+      precipitationProb: day?.precipitationProbMax ?? baseSnap?.current.precipitationProb ?? null,
+      precipitationTotalMm: day?.precipitationSumMm ?? baseSnap?.current.precipitationTotalMm ?? 0,
       precipitationProbMax:
         day?.precipitationProbMax ?? baseSnap?.current.precipitationProbMax ?? null,
       windSpeedMph: day?.windSpeedMaxMph ?? baseSnap?.current.windSpeedMph ?? 0,
       windGustMph: null,
-      windDirectionDeg:
-        day?.windDirectionDominantDeg ?? baseSnap?.current.windDirectionDeg ?? 0,
+      windDirectionDeg: day?.windDirectionDominantDeg ?? baseSnap?.current.windDirectionDeg ?? 0,
       pressureHpa: baseSnap?.current.pressureHpa ?? null,
       cloudCoverPct: baseSnap?.current.cloudCoverPct ?? null,
       weatherCode: day?.weatherCode ?? baseSnap?.current.weatherCode ?? 0,

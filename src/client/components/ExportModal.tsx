@@ -57,7 +57,12 @@ const FORMAT_OPTIONS: ReadonlyArray<{
   iconClass: string;
 }> = [
   { id: 'pdf', label: 'PDF', Icon: Printer, iconClass: 'text-slate-600 dark:text-slate-300' },
-  { id: 'csv', label: 'CSV', Icon: FileSpreadsheet, iconClass: 'text-emerald-600 dark:text-emerald-400' },
+  {
+    id: 'csv',
+    label: 'CSV',
+    Icon: FileSpreadsheet,
+    iconClass: 'text-emerald-600 dark:text-emerald-400',
+  },
   { id: 'json', label: 'JSON', Icon: FileJson, iconClass: 'text-amber-600 dark:text-amber-400' },
   { id: 'png', label: 'Map PNG', Icon: Image, iconClass: 'text-sky-600 dark:text-sky-400' },
 ];
@@ -216,8 +221,8 @@ function StateFilterPanel({
           );
         })}
         <span className="ml-auto text-[11px] font-medium text-slate-500 tabular-nums dark:text-slate-400">
-          <span className="font-semibold text-slate-800 dark:text-slate-200">{matchedCount}</span> of{' '}
-          {allSortedStates.length} selected
+          <span className="font-semibold text-slate-800 dark:text-slate-200">{matchedCount}</span>{' '}
+          of {allSortedStates.length} selected
         </span>
       </div>
 
@@ -366,8 +371,12 @@ function ExportPreviewCard({
             </div>
             {activeScope === 'custom' && (
               <p className="text-[11px] text-slate-500">
-                Highlighting {selection.states.length} of {totalStatesCount} states on the exported map
-                ({selection.states.slice(0, 12).map((s) => s.code).join(', ')}
+                Highlighting {selection.states.length} of {totalStatesCount} states on the exported
+                map (
+                {selection.states
+                  .slice(0, 12)
+                  .map((s) => s.code)
+                  .join(', ')}
                 {selection.states.length > 12 ? `, +${selection.states.length - 12} more` : ''});
                 remaining states will be dimmed.
               </p>
@@ -403,7 +412,8 @@ function ExportPreviewCard({
                   : `JSON export includes full current conditions, ${detail.daily.length} daily forecasts, ${detail.hourly.length} hourly points, and alerts.`}
             </p>
           </div>
-        ) : (() => {
+        ) : (
+          (() => {
             const isForecastTable = Boolean(forecastDetails && forecastPreviewDate);
             const totalRows = isForecastTable
               ? forecastDetails!.rows.length
@@ -434,7 +444,8 @@ function ExportPreviewCard({
                               <td className="py-1 font-semibold">
                                 {day ? (
                                   <span>
-                                    {formatTemp(day.tempMaxF, unit, true)} / {formatTemp(day.tempMinF, unit)}
+                                    {formatTemp(day.tempMaxF, unit, true)} /{' '}
+                                    {formatTemp(day.tempMinF, unit)}
                                     <span className="ml-1 font-normal text-slate-500">
                                       (Avg {convertTemp(day.tempMeanF, unit)}°)
                                     </span>
@@ -482,7 +493,8 @@ function ExportPreviewCard({
                 </div>
               </div>
             );
-          })()}
+          })()
+        )}
       </div>
     </div>
   );
@@ -547,7 +559,19 @@ function ExportModalContent({
         timeZoneMode,
         resolvedNow,
       ),
-    [dataset, scope, filter, detail, alerts, unit, timelineIndex, useTimeline, forecast, timeZoneMode, resolvedNow],
+    [
+      dataset,
+      scope,
+      filter,
+      detail,
+      alerts,
+      unit,
+      timelineIndex,
+      useTimeline,
+      forecast,
+      timeZoneMode,
+      resolvedNow,
+    ],
   );
 
   const tempRange = useMemo(
@@ -595,18 +619,12 @@ function ExportModalContent({
         isForecastSearch && forecastDetails?.previewSlot
           ? `Forecast Search • ${forecastDetails.previewSlot.label}`
           : `${dataset.mode === 'historical' ? 'Historical Archive' : 'Live Feed'} • ${formattedTimestamp}`;
-      await exportMapAsPng(
-        mapContainerRef.current,
-        pngTitle,
-        pngSubtitle,
-        isDark,
-        {
-          filename: filenames.png,
-          ...(activeScope === 'custom'
-            ? { includedCodes: new Set(selection.states.map((s) => s.code)) }
-            : {}),
-        },
-      );
+      await exportMapAsPng(mapContainerRef.current, pngTitle, pngSubtitle, isDark, {
+        filename: filenames.png,
+        ...(activeScope === 'custom'
+          ? { includedCodes: new Set(selection.states.map((s) => s.code)) }
+          : {}),
+      });
     } catch (err) {
       setPngError(err instanceof Error ? err.message : 'PNG export failed');
     } finally {
@@ -684,7 +702,10 @@ function ExportModalContent({
     <ModalShell
       titleId="export-modal-title"
       title={
-        <h2 id="export-modal-title" className="text-base font-semibold text-slate-900 dark:text-white">
+        <h2
+          id="export-modal-title"
+          className="text-base font-semibold text-slate-900 dark:text-white"
+        >
           Export Weather Report
         </h2>
       }
@@ -698,7 +719,10 @@ function ExportModalContent({
       maxWidthClass="max-w-3xl"
       backdropClass="bg-slate-950/50 p-4"
       footerLeft={
-        <span title={footerHint} className="flex min-w-0 flex-1 items-center gap-1.5 text-[11px] text-slate-400">
+        <span
+          title={footerHint}
+          className="flex min-w-0 flex-1 items-center gap-1.5 text-[11px] text-slate-400"
+        >
           <Download size={12} className="shrink-0" />
           <span className={`truncate ${pngError ? 'text-rose-500' : ''}`}>{footerHint}</span>
         </span>
@@ -724,173 +748,176 @@ function ExportModalContent({
         </>
       }
     >
-
-        <div className="space-y-2.5 border-b border-slate-100 px-5 py-3 dark:border-slate-800">
-          {showState && detail ? (
-            <div className="flex flex-wrap items-center justify-between gap-2.5">
-              <div className="flex items-center gap-2.5">
-                <span className="w-14 shrink-0 text-[10px] font-semibold tracking-wider text-slate-400 uppercase">
-                  Scope
-                </span>
-                <span className="inline-flex items-center rounded-xl bg-slate-100 px-3 py-1.5 text-xs font-semibold text-slate-900 dark:bg-slate-800 dark:text-white">
-                  {detail.name} ({detail.code}) — {detail.city}
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={() => onScopeChange('national')}
-                className="cursor-pointer text-[11px] font-medium text-sky-600 hover:underline dark:text-sky-400"
-              >
-                Switch to All 50 States
-              </button>
-            </div>
-          ) : (
-            <div className="flex flex-wrap items-center gap-2.5">
+      <div className="space-y-2.5 border-b border-slate-100 px-5 py-3 dark:border-slate-800">
+        {showState && detail ? (
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
+            <div className="flex items-center gap-2.5">
               <span className="w-14 shrink-0 text-[10px] font-semibold tracking-wider text-slate-400 uppercase">
                 Scope
               </span>
-              <div className="flex flex-wrap items-center rounded-xl bg-slate-100 p-0.5 text-xs font-medium dark:bg-slate-800">
-                <button
-                  type="button"
-                  onClick={() => onScopeChange('national')}
-                  aria-pressed={activeScope === 'national'}
-                  className={pillClass(activeScope === 'national', 'px-3 py-1.5')}
-                >
-                  All 50 States
-                </button>
-                <button
-                  type="button"
-                  onClick={() => selectCustomScope('states')}
-                  aria-pressed={isSelectStates}
-                  className={pillClass(isSelectStates, 'flex items-center gap-1.5 px-3 py-1.5')}
-                >
-                  <Check size={12} />
-                  <span>Select States</span>
-                  {selectStatesCount !== null && (
-                    <span className={countBadgeClass(isSelectStates)}>{selectStatesCount}</span>
-                  )}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => selectCustomScope('temperature')}
-                  aria-pressed={isTempConditions}
-                  className={pillClass(isTempConditions, 'flex items-center gap-1.5 px-3 py-1.5')}
-                >
-                  <Thermometer size={12} />
-                  <span>Temperature Conditions</span>
-                  {tempConditionsCount !== null && (
-                    <span className={countBadgeClass(isTempConditions)}>{tempConditionsCount}</span>
-                  )}
-                </button>
-              </div>
+              <span className="inline-flex items-center rounded-xl bg-slate-100 px-3 py-1.5 text-xs font-semibold text-slate-900 dark:bg-slate-800 dark:text-white">
+                {detail.name} ({detail.code}) — {detail.city}
+              </span>
             </div>
-          )}
-
+            <button
+              type="button"
+              onClick={() => onScopeChange('national')}
+              className="cursor-pointer text-[11px] font-medium text-sky-600 hover:underline dark:text-sky-400"
+            >
+              Switch to All 50 States
+            </button>
+          </div>
+        ) : (
           <div className="flex flex-wrap items-center gap-2.5">
-            <span
-              id="export-format-label"
-              className="w-14 shrink-0 text-[10px] font-semibold tracking-wider text-slate-400 uppercase"
-            >
-              Format
+            <span className="w-14 shrink-0 text-[10px] font-semibold tracking-wider text-slate-400 uppercase">
+              Scope
             </span>
-            <div
-              role="radiogroup"
-              aria-labelledby="export-format-label"
-              className="flex flex-wrap items-center gap-1.5"
-            >
-              {FORMAT_OPTIONS.map((opt) => {
-                const checked = format === opt.id;
-                const Icon = opt.Icon;
-                return (
-                  <label
-                    key={opt.id}
-                    className={`flex cursor-pointer items-center gap-2 rounded-xl border px-3 py-1.5 text-xs font-medium transition focus-within:ring-2 focus-within:ring-sky-500/60 ${
-                      checked
-                        ? 'border-sky-500 bg-sky-50 text-slate-900 shadow-xs dark:border-sky-400 dark:bg-sky-500/15 dark:text-white'
-                        : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800'
-                    }`}
-                  >
-                    <input
-                      type="radio"
-                      name="export-format"
-                      value={opt.id}
-                      checked={checked}
-                      onChange={() => setFormat(opt.id)}
-                      className="sr-only"
-                    />
-                    <span
-                      aria-hidden="true"
-                      className={`flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full border transition ${
-                        checked
-                          ? 'border-sky-600 dark:border-sky-400'
-                          : 'border-slate-300 dark:border-slate-600'
-                      }`}
-                    >
-                      {checked && <span className="h-1.5 w-1.5 rounded-full bg-sky-600 dark:bg-sky-400" />}
-                    </span>
-                    <Icon size={13} className={opt.iconClass} />
-                    <span>{opt.label}</span>
-                  </label>
-                );
-              })}
+            <div className="flex flex-wrap items-center rounded-xl bg-slate-100 p-0.5 text-xs font-medium dark:bg-slate-800">
+              <button
+                type="button"
+                onClick={() => onScopeChange('national')}
+                aria-pressed={activeScope === 'national'}
+                className={pillClass(activeScope === 'national', 'px-3 py-1.5')}
+              >
+                All 50 States
+              </button>
+              <button
+                type="button"
+                onClick={() => selectCustomScope('states')}
+                aria-pressed={isSelectStates}
+                className={pillClass(isSelectStates, 'flex items-center gap-1.5 px-3 py-1.5')}
+              >
+                <Check size={12} />
+                <span>Select States</span>
+                {selectStatesCount !== null && (
+                  <span className={countBadgeClass(isSelectStates)}>{selectStatesCount}</span>
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() => selectCustomScope('temperature')}
+                aria-pressed={isTempConditions}
+                className={pillClass(isTempConditions, 'flex items-center gap-1.5 px-3 py-1.5')}
+              >
+                <Thermometer size={12} />
+                <span>Temperature Conditions</span>
+                {tempConditionsCount !== null && (
+                  <span className={countBadgeClass(isTempConditions)}>{tempConditionsCount}</span>
+                )}
+              </button>
             </div>
           </div>
-        </div>
+        )}
 
-        <div className="min-h-0 flex-1 overflow-y-auto">
-          {activeScope === 'custom' && (
-            <div className="space-y-3 border-b border-slate-100 bg-slate-50/70 px-5 py-3 dark:border-slate-800 dark:bg-slate-900/60">
-              {filter.mode === 'states' ? (
-                <StateFilterPanel
-                  allSortedStates={allSortedStates}
-                  selectedCodes={filter.selectedCodes}
-                  matchedCount={selection.states.length}
-                  unit={unit}
-                  timelineIndex={timelineIndex}
-                  useTimeline={useTimeline}
-                  onChangeSelectedCodes={(selectedCodes) => updateFilter({ ...filter, selectedCodes })}
-                />
-              ) : (
-                <TempFilterPanel
-                  filter={filter}
-                  matchedCount={selection.states.length}
-                  totalCount={totalStatesCount}
-                  unit={unit}
-                  tempRange={tempRange}
-                  forecast={forecast}
-                  forecastLoading={forecastLoading}
-                  forecastDetails={isForecastSearch ? forecastDetails : null}
-                  timeZoneMode={timeZoneMode}
-                  referenceNow={resolvedNow}
-                  onUpdateFilter={updateFilter}
-                  onOpenTempConditions={onOpenTempConditions}
-                />
-              )}
-            </div>
-          )}
-
-          <ExportPreviewCard
-            activeScope={activeScope}
-            isCustomEmpty={isCustomEmpty}
-            showState={showState}
-            format={format}
-            formatLabel={activeFormatMeta.label}
-            dataset={dataset}
-            detail={detail}
-            selection={selection}
-            forecastDetails={isForecastSearch ? forecastDetails : null}
-            stateAlerts={stateAlerts}
-            totalStatesCount={totalStatesCount}
-            previewTitle={previewTitle}
-            pngTitle={pngTitle}
-            pngFilename={filenames.png}
-            formattedTimestamp={formattedTimestamp}
-            unit={unit}
-            timelineIndex={timelineIndex}
-            useTimeline={useTimeline}
-            isDark={isDark}
-          />
+        <div className="flex flex-wrap items-center gap-2.5">
+          <span
+            id="export-format-label"
+            className="w-14 shrink-0 text-[10px] font-semibold tracking-wider text-slate-400 uppercase"
+          >
+            Format
+          </span>
+          <div
+            role="radiogroup"
+            aria-labelledby="export-format-label"
+            className="flex flex-wrap items-center gap-1.5"
+          >
+            {FORMAT_OPTIONS.map((opt) => {
+              const checked = format === opt.id;
+              const Icon = opt.Icon;
+              return (
+                <label
+                  key={opt.id}
+                  className={`flex cursor-pointer items-center gap-2 rounded-xl border px-3 py-1.5 text-xs font-medium transition focus-within:ring-2 focus-within:ring-sky-500/60 ${
+                    checked
+                      ? 'border-sky-500 bg-sky-50 text-slate-900 shadow-xs dark:border-sky-400 dark:bg-sky-500/15 dark:text-white'
+                      : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800'
+                  }`}
+                >
+                  <input
+                    type="radio"
+                    name="export-format"
+                    value={opt.id}
+                    checked={checked}
+                    onChange={() => setFormat(opt.id)}
+                    className="sr-only"
+                  />
+                  <span
+                    aria-hidden="true"
+                    className={`flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full border transition ${
+                      checked
+                        ? 'border-sky-600 dark:border-sky-400'
+                        : 'border-slate-300 dark:border-slate-600'
+                    }`}
+                  >
+                    {checked && (
+                      <span className="h-1.5 w-1.5 rounded-full bg-sky-600 dark:bg-sky-400" />
+                    )}
+                  </span>
+                  <Icon size={13} className={opt.iconClass} />
+                  <span>{opt.label}</span>
+                </label>
+              );
+            })}
+          </div>
         </div>
+      </div>
+
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        {activeScope === 'custom' && (
+          <div className="space-y-3 border-b border-slate-100 bg-slate-50/70 px-5 py-3 dark:border-slate-800 dark:bg-slate-900/60">
+            {filter.mode === 'states' ? (
+              <StateFilterPanel
+                allSortedStates={allSortedStates}
+                selectedCodes={filter.selectedCodes}
+                matchedCount={selection.states.length}
+                unit={unit}
+                timelineIndex={timelineIndex}
+                useTimeline={useTimeline}
+                onChangeSelectedCodes={(selectedCodes) =>
+                  updateFilter({ ...filter, selectedCodes })
+                }
+              />
+            ) : (
+              <TempFilterPanel
+                filter={filter}
+                matchedCount={selection.states.length}
+                totalCount={totalStatesCount}
+                unit={unit}
+                tempRange={tempRange}
+                forecast={forecast}
+                forecastLoading={forecastLoading}
+                forecastDetails={isForecastSearch ? forecastDetails : null}
+                timeZoneMode={timeZoneMode}
+                referenceNow={resolvedNow}
+                onUpdateFilter={updateFilter}
+                onOpenTempConditions={onOpenTempConditions}
+              />
+            )}
+          </div>
+        )}
+
+        <ExportPreviewCard
+          activeScope={activeScope}
+          isCustomEmpty={isCustomEmpty}
+          showState={showState}
+          format={format}
+          formatLabel={activeFormatMeta.label}
+          dataset={dataset}
+          detail={detail}
+          selection={selection}
+          forecastDetails={isForecastSearch ? forecastDetails : null}
+          stateAlerts={stateAlerts}
+          totalStatesCount={totalStatesCount}
+          previewTitle={previewTitle}
+          pngTitle={pngTitle}
+          pngFilename={filenames.png}
+          formattedTimestamp={formattedTimestamp}
+          unit={unit}
+          timelineIndex={timelineIndex}
+          useTimeline={useTimeline}
+          isDark={isDark}
+        />
+      </div>
     </ModalShell>
   );
 }

@@ -58,8 +58,7 @@ export function buildSteppedRadarFrames(opts: {
 export function buildHistoricalRadarFrames(anchorIso: string, count = 12): RadarFramesResponse {
   const hasTz = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(anchorIso);
   const parsed = parseIsoMs(hasTz ? anchorIso : `${anchorIso}Z`);
-  const anchorMs =
-    Math.floor((parsed ?? Date.now() - 5 * 86_400_000) / 300_000) * 300_000;
+  const anchorMs = Math.floor((parsed ?? Date.now() - 5 * 86_400_000) / 300_000) * 300_000;
 
   // 15-min steps spanning 3h leading up to anchor time for clear front motion
   return buildSteppedRadarFrames({

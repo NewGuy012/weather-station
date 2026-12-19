@@ -185,8 +185,7 @@ function addDaysToIsoDate(isoDate: string, days: number): string | null {
 function buildForecastDaySlot(offset: ForecastDayOffset, date: string): ResolvedForecastDaySlot {
   const dateLabel = formatUtcDateLabel(date, 'full');
   const shortLabel = offset === 0 ? 'Today' : `+${offset}d`;
-  const prefixLabel =
-    offset === 0 ? 'Today' : offset === 1 ? 'Tomorrow (+1d)' : `+${offset} Days`;
+  const prefixLabel = offset === 0 ? 'Today' : offset === 1 ? 'Tomorrow (+1d)' : `+${offset} Days`;
   return {
     offset,
     date,
@@ -233,8 +232,7 @@ export function resolveForecastDaySlots(
   }
 
   // Fallback for fixtures or edge rollovers: skip yesterday when past_days=1 (6-day payload)
-  const fallbackDates =
-    uniqueDates.length >= 5 ? uniqueDates.slice(1, 5) : uniqueDates.slice(0, 4);
+  const fallbackDates = uniqueDates.length >= 5 ? uniqueDates.slice(1, 5) : uniqueDates.slice(0, 4);
   return fallbackDates.map((date, idx) => buildForecastDaySlot(idx as ForecastDayOffset, date));
 }
 
@@ -357,9 +355,7 @@ export function evaluateForecastSearch(
     });
 
     const isMatch =
-      config.combinator === 'and'
-        ? checks.every((c) => c.matched)
-        : checks.some((c) => c.matched);
+      config.combinator === 'and' ? checks.every((c) => c.matched) : checks.some((c) => c.matched);
     if (isMatch) {
       matches.push({ state, dayByDate, checks });
     }
@@ -381,10 +377,7 @@ export function evaluateForecastSearch(
     activeConditions,
     activeConditionCount: parsedConditions.length,
     filterSummary: summaryParts.join(joinerSymbol),
-    emptyReason:
-      matches.length === 0
-        ? `No states match ${reasonParts.join(joinerWords)}.`
-        : null,
+    emptyReason: matches.length === 0 ? `No states match ${reasonParts.join(joinerWords)}.` : null,
     referencedOffsets,
   };
 }

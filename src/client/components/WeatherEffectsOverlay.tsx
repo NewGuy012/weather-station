@@ -56,7 +56,9 @@ const CLOUD_PHENOMENA = new Set<WeatherPhenomenon>([
 ]);
 
 // [min, max, base, gain] scaled by sqrt(zone area)
-const PARTICLE_PROFILES: Partial<Record<WeatherPhenomenon, readonly [number, number, number, number]>> = {
+const PARTICLE_PROFILES: Partial<
+  Record<WeatherPhenomenon, readonly [number, number, number, number]>
+> = {
   thunderstorm: [4, 24, 8, 8],
   hail: [4, 24, 8, 8],
   blizzard: [4, 24, 8, 8],
@@ -203,7 +205,10 @@ function getRegionsMap(): Record<string, StateRegionGeom> {
       anchors.push([g.centroid[0], g.centroid[1]]);
     }
     if (cloudAnchors.length === 0) {
-      const upperCandidate = anchors.reduce((best, cur) => (cur[1] < best[1] ? cur : best), anchors[0]!);
+      const upperCandidate = anchors.reduce(
+        (best, cur) => (cur[1] < best[1] ? cur : best),
+        anchors[0]!,
+      );
       cloudAnchors.push(upperCandidate);
     }
 
@@ -343,7 +348,9 @@ export function WeatherEffectsOverlay({
       const dimFactor = detailedStateMode && selectedCode && !isSelected ? 0.2 : 1;
 
       if (isSelected && stateCitiesWeather && stateCitiesWeather.code === code) {
-        const cityShowcase = showcase ? buildCityShowcasePhenomena(stateCitiesWeather.cities) : null;
+        const cityShowcase = showcase
+          ? buildCityShowcasePhenomena(stateCitiesWeather.cities)
+          : null;
         for (const city of stateCitiesWeather.cities) {
           const proj = usProjection([city.lon, city.lat]);
           if (!proj) continue;
@@ -519,13 +526,7 @@ export function WeatherEffectsOverlay({
         const windY = Math.cos(windAngleRad);
         const hasClouds = CLOUD_PHENOMENA.has(phenomenon);
 
-        const cloudCount = zone.isCityCell
-          ? 1
-          : zone.span < 35
-            ? 1
-            : zone.span < 72
-              ? 2
-              : 3;
+        const cloudCount = zone.isCityCell ? 1 : zone.span < 35 ? 1 : zone.span < 72 ? 2 : 3;
         const clouds = hasClouds
           ? pickCloudPositions(zone, cloudCount, timeSec, windAngleRad, windSpeedMph, zoomScale)
           : [];
@@ -689,7 +690,8 @@ export function WeatherEffectsOverlay({
                 p.x +
                 tilt * impactThreshold * zoomScale +
                 (windX * 4 + (p.phase > Math.PI ? 2.5 : -2.5)) * bounceU * zoomScale;
-              const by = zoneFallH * impactThreshold + p.y - Math.sin(bounceU * Math.PI) * 5.8 * zoomScale;
+              const by =
+                zoneFallH * impactThreshold + p.y - Math.sin(bounceU * Math.PI) * 5.8 * zoomScale;
               drawHailStone(ctx, bx, by, (1.6 + p.size * 0.7) * zoomScale, bounceU, palette);
             }
           });
@@ -747,7 +749,8 @@ export function WeatherEffectsOverlay({
           });
         } else if (phenomenon === 'fog') {
           for (const p of rt.particles) {
-            const drift = Math.sin(timeSec * 0.45 + p.phase) * Math.min(14, zone.width * 0.16) * zoomScale;
+            const drift =
+              Math.sin(timeSec * 0.45 + p.phase) * Math.min(14, zone.width * 0.16) * zoomScale;
             const ribW = clamp(zone.width * 0.56, 18, 54) * p.size * zoomScale;
             const ribH = clamp(zone.height * 0.14, 5.5, 11) * zoomScale;
             const alpha = 0.55 + 0.35 * Math.cos(timeSec * 0.6 + p.phase);

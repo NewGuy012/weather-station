@@ -165,12 +165,13 @@ function parseUtcTimestamp(
   return formatUtcIsoSeconds(ms);
 }
 
-function resolveHistoricalRange(url: URL):
+function resolveHistoricalRange(
+  url: URL,
+):
   | { ok: true; startDate: string; endDate: string; preset?: HistoricalPreset }
   | { ok: false; error: Response } {
   const presetId = url.searchParams.get('preset');
-  const preset =
-    presetId !== null ? HISTORICAL_PRESETS.find((p) => p.id === presetId) : undefined;
+  const preset = presetId !== null ? HISTORICAL_PRESETS.find((p) => p.id === presetId) : undefined;
   if (presetId !== null && !preset) {
     return { ok: false, error: jsonError(400, 'Unknown historical preset') };
   }
@@ -278,12 +279,7 @@ async function getOrCache<T>(
   const now = Date.now();
   const allowRefresh = forceRefresh && policy.ttlMs !== null;
   const allowStale = policy.allowStale !== false;
-  const hit = await cache.getJson<T>(
-    key,
-    now,
-    allowStale,
-    policy.kv ? { useKv: true } : undefined,
-  );
+  const hit = await cache.getJson<T>(key, now, allowStale, policy.kv ? { useKv: true } : undefined);
   const cooldownMs =
     hit && typeof policy.refreshCooldownMs === 'function'
       ? policy.refreshCooldownMs(hit.value)
@@ -353,17 +349,23 @@ async function getOrCache<T>(
     if (isRateLimitError(err)) {
       const nextCooldown = resolveFailureCooldown(err, failNow);
       setBoundedLru(upstreamCooldowns, key, nextCooldown, MAX_COOLDOWN_ENTRIES);
-      logUpstreamWarning('cache-rate-limit-cooldown', err instanceof Error ? err.message : String(err), {
-        key,
-        cooldownMs: Math.max(0, nextCooldown.until - failNow),
-        rateLimited: true,
-      });
+      logUpstreamWarning(
+        'cache-rate-limit-cooldown',
+        err instanceof Error ? err.message : String(err),
+        {
+          key,
+          cooldownMs: Math.max(0, nextCooldown.until - failNow),
+          rateLimited: true,
+        },
+      );
     }
     throw err;
   }
 }
 
-async function cachedJson<T extends { cached?: boolean; stale?: boolean; warnings?: DataWarning[] }>(
+async function cachedJson<
+  T extends { cached?: boolean; stale?: boolean; warnings?: DataWarning[] },
+>(
   cache: WorkerWeatherCache,
   key: string,
   policy: CachePolicy<T>,
@@ -415,11 +417,7 @@ export async function handleApiRequest(
   return res;
 }
 
-async function dispatchApi(
-  url: URL,
-  path: string,
-  cache: WorkerWeatherCache,
-): Promise<Response> {
+async function dispatchApi(url: URL, path: string, cache: WorkerWeatherCache): Promise<Response> {
   try {
     if (path === '/api/health') {
       return jsonResponse({ ok: true, timestamp: new Date().toISOString() });
@@ -531,11 +529,7 @@ async function dispatchApi(
             }),
           forceRefresh,
         );
-        return jsonResponse(
-          citiesWeather,
-          200,
-          weatherCacheControl(ttl, citiesWeather, expiresAt),
-        );
+        return jsonResponse(citiesWeather, 200, weatherCacheControl(ttl, citiesWeather, expiresAt));
       }
 
       const city = findStateCity(code, url.searchParams.get('city'))?.name ?? null;
@@ -591,11 +585,7 @@ async function dispatchApi(
           detailExpiresAt !== null && alertsRes?.expiresAt != null
             ? Math.min(detailExpiresAt, alertsRes.expiresAt)
             : detailExpiresAt;
-        return jsonResponse(
-          payload,
-          200,
-          weatherCacheControl(ttl, payload, combinedExpiresAt),
-        );
+        return jsonResponse(payload, 200, weatherCacheControl(ttl, payload, combinedExpiresAt));
       }
       return jsonResponse(detail, 200, weatherCacheControl(ttl, detail, detailExpiresAt));
     }
@@ -670,7 +660,12 @@ async function dispatchApi(
 
       const png = await fetchRadarImagePng({ mode, region, timestamp: ts });
       if (png) {
-        await cache.setBlob(key, png, 'image/png', mode === 'live' ? LIVE_RADAR_IMAGE_TTL_MS : null);
+        await cache.setBlob(
+          key,
+          png,
+          'image/png',
+          mode === 'live' ? LIVE_RADAR_IMAGE_TTL_MS : null,
+        );
       }
 
       if (!png) {
@@ -699,7 +694,11 @@ async function dispatchApi(
         ? { 'Retry-After': String(Math.max(1, Math.ceil(retryAfterMs / 1000))) }
         : undefined;
     if (rateLimited) {
-      return jsonError(503, 'Weather service is temporarily rate-limited — retry shortly', extraHeaders);
+      return jsonError(
+        503,
+        'Weather service is temporarily rate-limited — retry shortly',
+        extraHeaders,
+      );
     }
     if (timedOut) {
       return jsonError(504, 'Upstream weather service timed out — please retry', extraHeaders);

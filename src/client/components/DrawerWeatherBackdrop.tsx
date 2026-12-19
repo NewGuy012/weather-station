@@ -58,10 +58,7 @@ export function DrawerWeatherBackdrop({ phenomenon }: DrawerWeatherBackdropProps
   const tintClass = BACKDROP_TINTS[phenomenon];
   const isStorm = phenomenon === 'thunderstorm' || phenomenon === 'hail';
   const isWet =
-    phenomenon === 'rain' ||
-    phenomenon === 'drizzle' ||
-    phenomenon === 'freezing-rain' ||
-    isStorm;
+    phenomenon === 'rain' || phenomenon === 'drizzle' || phenomenon === 'freezing-rain' || isStorm;
   const isWinter = phenomenon === 'snow' || phenomenon === 'blizzard';
 
   return (
@@ -178,18 +175,8 @@ export function DrawerWeatherBackdrop({ phenomenon }: DrawerWeatherBackdropProps
 
         {(phenomenon === 'clear' || phenomenon === 'uv' || phenomenon === 'heat') && (
           <g transform="translate(284 18)">
-            <circle
-              cx="0"
-              cy="0"
-              r="26"
-              className="fill-amber-300/25 dark:fill-amber-400/15"
-            />
-            <circle
-              cx="0"
-              cy="0"
-              r="14"
-              className="fill-amber-400/25 dark:fill-amber-300/20"
-            />
+            <circle cx="0" cy="0" r="26" className="fill-amber-300/25 dark:fill-amber-400/15" />
+            <circle cx="0" cy="0" r="14" className="fill-amber-400/25 dark:fill-amber-300/20" />
           </g>
         )}
 

@@ -123,7 +123,7 @@ export function getExpectedNormalTempF(
     let localHour = parts.hour + parts.minute / 60;
     if (parts.isUtc) {
       const refLon =
-        typeof lon === 'number' && Number.isFinite(lon) ? lon : STATE_BY_CODE[upper]?.lon ?? -95;
+        typeof lon === 'number' && Number.isFinite(lon) ? lon : (STATE_BY_CODE[upper]?.lon ?? -95);
       localHour = (((localHour + refLon / 15) % 24) + 24) % 24;
     }
     const halfRange = (dailyHighF - dailyLowF) / 2;

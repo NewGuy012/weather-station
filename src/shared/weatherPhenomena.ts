@@ -87,7 +87,11 @@ const ALERT_RULES: readonly AlertRule[] = [
   { pattern: /blizzard/, phenomenon: 'blizzard', strength: 0.95 },
   { pattern: /ice storm|freezing rain|sleet/, phenomenon: 'freezing-rain', strength: 0.9 },
   { pattern: /hail/, phenomenon: 'hail', strength: 0.95 },
-  { pattern: /severe thunderstorm|thunderstorm warning/, phenomenon: 'thunderstorm', strength: 0.9 },
+  {
+    pattern: /severe thunderstorm|thunderstorm warning/,
+    phenomenon: 'thunderstorm',
+    strength: 0.9,
+  },
   { pattern: /winter storm|snow squall|lake effect snow/, phenomenon: 'snow', strength: 0.85 },
   { pattern: /dense fog|freezing fog/, phenomenon: 'fog', strength: 0.75 },
 ];
@@ -130,7 +134,10 @@ export function classifyWeatherPhenomenon(
   metric: MetricLayer = 'temperature',
 ): StatePhenomenon {
   const wmo = getWmoInfo(telemetry.weatherCode);
-  const precip = Math.max(0, Number.isFinite(telemetry.precipitationMm) ? telemetry.precipitationMm : 0);
+  const precip = Math.max(
+    0,
+    Number.isFinite(telemetry.precipitationMm) ? telemetry.precipitationMm : 0,
+  );
   const wind = Math.max(0, Number.isFinite(telemetry.windSpeedMph) ? telemetry.windSpeedMph : 0);
   const windDeg = Number.isFinite(telemetry.windDirectionDeg) ? telemetry.windDirectionDeg : 240;
   const temp = Number.isFinite(telemetry.temperatureF) ? telemetry.temperatureF : 60;

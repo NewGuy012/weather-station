@@ -4,3 +4,14 @@ plugins = ["bun-plugin-tailwind"]
 [install]
 exact = true
 minimumReleaseAge = 259200
+
+[fmt]
+printWidth = 100
+singleQuote = true
+ignorePatterns = [
+  "src/client/data/usStates.json",
+  "src/server/data/seedHistorical.json",
+  "src/shared/climateNormals.json",
+  "src/shared/states.ts",
+  "src/shared/topCities.ts",
+]

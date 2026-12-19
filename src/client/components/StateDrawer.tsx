@@ -440,7 +440,7 @@ export function StateDrawer({
   const drawerIsStale = activeDetail ? isStaleResponse(activeDetail) : Boolean(isStale);
   const baseCurrent = activeDetail?.current ?? snapshot.current;
   const timelineSlotIso = useTimeline
-    ? activeTimelineIso ?? snapshot.timeline[timelineIndex]?.time
+    ? (activeTimelineIso ?? snapshot.timeline[timelineIndex]?.time)
     : undefined;
   const resolvedTimestamp = timelineSlotIso ?? referenceTimestamp ?? activeDetail?.fetchedAt;
   const activeSlice = resolveStateSlice(snapshot, timelineIndex, useTimeline, {
@@ -471,7 +471,9 @@ export function StateDrawer({
   ]);
 
   const matchedHour =
-    matchedHourlyIdx !== null && activeDetail?.hourly ? activeDetail.hourly[matchedHourlyIdx] : null;
+    matchedHourlyIdx !== null && activeDetail?.hourly
+      ? activeDetail.hourly[matchedHourlyIdx]
+      : null;
   const useStateSliceFallback =
     useTimeline &&
     !matchedHour &&
@@ -499,7 +501,12 @@ export function StateDrawer({
   const heroPhenomenon = classifySnapshotPhenomenon(current, current, stateAlerts, metric);
   const heroTimestamp = matchedHour?.time ?? resolvedTimestamp;
   const heroAnomalyF = heroTimestamp
-    ? computeTempAnomalyF(current.temperatureF, meta.code, heroTimestamp, activeDetail?.lon ?? meta.lon)
+    ? computeTempAnomalyF(
+        current.temperatureF,
+        meta.code,
+        heroTimestamp,
+        activeDetail?.lon ?? meta.lon,
+      )
     : activeSlice.tempAnomalyF;
   const aqiInfo = aqiCategory(current.usAqi);
   const top10Ref = useRef<HTMLDivElement | null>(null);
@@ -529,7 +536,10 @@ export function StateDrawer({
     onToggleDetailedStateMode();
   };
 
-  const totalPrecipMm = Math.max(0, baseCurrent.precipitationTotalMm ?? activeSlice.precipitationTotalMm);
+  const totalPrecipMm = Math.max(
+    0,
+    baseCurrent.precipitationTotalMm ?? activeSlice.precipitationTotalMm,
+  );
 
   const liveCurrentHourlyIdx = useMemo(() => {
     if (mode !== 'live' || !activeDetail?.hourly?.length) return null;
@@ -578,10 +588,16 @@ export function StateDrawer({
         };
       }
       if (peakRate >= TRACE_PRECIP_MM) {
-        return { primary: formatPrecipRate(peakRate, unit), sub: `@ ${formatHourShort(peakRateTime)}` };
+        return {
+          primary: formatPrecipRate(peakRate, unit),
+          sub: `@ ${formatHourShort(peakRateTime)}`,
+        };
       }
       if (baseCurrent.precipitationProbMax != null && baseCurrent.precipitationProbMax >= 15) {
-        return { primary: `Max ${Math.round(baseCurrent.precipitationProbMax)}%`, sub: 'Today peak' };
+        return {
+          primary: `Max ${Math.round(baseCurrent.precipitationProbMax)}%`,
+          sub: 'Today peak',
+        };
       }
       return { primary: 'Dry 24h', sub: 'Low chance' };
     }
@@ -662,9 +678,7 @@ export function StateDrawer({
       ref={asideRef}
       aria-label={`${meta.name} weather details`}
       style={
-        isMoved
-          ? { transform: `translate3d(${dragOffset.x}px, ${dragOffset.y}px, 0)` }
-          : undefined
+        isMoved ? { transform: `translate3d(${dragOffset.x}px, ${dragOffset.y}px, 0)` } : undefined
       }
       className={`print:hidden fixed top-28 right-3 z-30 flex max-h-[calc(100vh-8rem)] w-[calc(100vw-1.5rem)] flex-col overflow-hidden rounded-2xl border border-slate-200/80 bg-white/95 shadow-2xl backdrop-blur-lg sm:w-[min(26.25rem,calc(100vw-1.5rem))] md:top-20 md:max-h-[calc(100vh-6rem)] dark:border-slate-700/70 dark:bg-slate-900/95 ${
         isDragging ? 'select-none ring-1 ring-sky-500/25' : ''
@@ -753,7 +767,10 @@ export function StateDrawer({
                   </option>
                 ))}
               </select>
-              <ChevronDown size={12} className="pointer-events-none absolute right-2 text-slate-400" />
+              <ChevronDown
+                size={12}
+                className="pointer-events-none absolute right-2 text-slate-400"
+              />
             </div>
 
             <button
@@ -866,7 +883,10 @@ export function StateDrawer({
 
         {mode === 'live' && drawerAlertsUnavailable && (
           <div className="flex items-start gap-2 rounded-xl border border-amber-200/80 bg-amber-50/70 px-3 py-2 text-[11px] text-amber-800 dark:border-amber-500/30 dark:bg-amber-950/35 dark:text-amber-200">
-            <AlertTriangle size={13} className="mt-0.5 shrink-0 text-amber-600 dark:text-amber-400" />
+            <AlertTriangle
+              size={13}
+              className="mt-0.5 shrink-0 text-amber-600 dark:text-amber-400"
+            />
             <span>NWS active weather alerts are temporarily unavailable.</span>
           </div>
         )}
@@ -883,21 +903,11 @@ export function StateDrawer({
           icon={
             <MapPinned
               size={13}
-              className={
-                detailedStateMode
-                  ? 'text-sky-600 dark:text-sky-400'
-                  : 'text-slate-400'
-              }
+              className={detailedStateMode ? 'text-sky-600 dark:text-sky-400' : 'text-slate-400'}
             />
           }
           label="Top 10 Cities"
-          hint={
-            detailedStateMode
-              ? citiesLoading
-                ? 'Fetching...'
-                : 'Select city'
-              : 'D'
-          }
+          hint={detailedStateMode ? (citiesLoading ? 'Fetching...' : 'Select city') : 'D'}
         >
           <div className="px-3 pb-3">
             {citiesError ? (
@@ -915,7 +925,8 @@ export function StateDrawer({
                   const rawMetric = extractMetricValue(metric, slice, c.current, precipView);
                   const isPrecipMetric = metric === 'precipitation';
                   const isCityWet = isPrecipMetric
-                    ? rawMetric !== null && rawMetric >= (precipView === 'chance' ? 15 : TRACE_PRECIP_MM)
+                    ? rawMetric !== null &&
+                      rawMetric >= (precipView === 'chance' ? 15 : TRACE_PRECIP_MM)
                     : slice.precipitationMm >= TRACE_PRECIP_MM;
                   const metricDisplay =
                     isPrecipMetric && precipView !== 'chance'
@@ -1003,9 +1014,7 @@ export function StateDrawer({
           icon={
             <BarChart2
               size={13}
-              className={
-                isDetailedViewOpen ? 'text-sky-600 dark:text-sky-400' : 'text-slate-400'
-              }
+              className={isDetailedViewOpen ? 'text-sky-600 dark:text-sky-400' : 'text-slate-400'}
             />
           }
           label="Detailed View"
@@ -1039,7 +1048,11 @@ export function StateDrawer({
                 <div className="grid grid-cols-[minmax(2.75rem,max-content)_16px_minmax(1.875rem,auto)_minmax(24px,auto)_1fr_minmax(24px,auto)] items-center gap-x-2.5 gap-y-1.5 text-xs">
                   {daily.map((d, idx) => {
                     const widthPct = clamp(((d.tempMaxF - d.tempMinF) / weekSpan) * 100, 8, 100);
-                    const leftPct = clamp(((d.tempMinF - weekMin) / weekSpan) * 100, 0, 100 - widthPct);
+                    const leftPct = clamp(
+                      ((d.tempMinF - weekMin) / weekSpan) * 100,
+                      0,
+                      100 - widthPct,
+                    );
                     const fullDateLabel = formatUtcDateLabel(d.date, 'full');
                     const dayLabel =
                       mode === 'live'
@@ -1049,7 +1062,8 @@ export function StateDrawer({
                         : formatUtcDateLabel(d.date, 'monthDay');
                     const dayProb = formatPrecipProb(d.precipitationProbMax);
                     const hasDayPrecip = d.precipitationSumMm >= TRACE_PRECIP_MM;
-                    const hasDayProb = d.precipitationProbMax !== null && d.precipitationProbMax >= 10;
+                    const hasDayProb =
+                      d.precipitationProbMax !== null && d.precipitationProbMax >= 10;
 
                     return (
                       <Fragment key={d.date}>
@@ -1065,7 +1079,9 @@ export function StateDrawer({
                             hasDayPrecip || hasDayProb
                               ? [
                                   dayProb ? `${dayProb} chance` : null,
-                                  hasDayPrecip ? `${formatPrecip(d.precipitationSumMm, unit)} total` : null,
+                                  hasDayPrecip
+                                    ? `${formatPrecip(d.precipitationSumMm, unit)} total`
+                                    : null,
                                 ]
                                   .filter(Boolean)
                                   .join(' • ')
@@ -1107,11 +1123,14 @@ export function StateDrawer({
                     <span className="inline-flex items-center gap-1">
                       <ArrowUpRight
                         size={12}
-                        style={{ transform: `rotate(${(current.windDirectionDeg + 135) % 360}deg)` }}
+                        style={{
+                          transform: `rotate(${(current.windDirectionDeg + 135) % 360}deg)`,
+                        }}
                         className="shrink-0 text-sky-500"
                       />
                       <span>
-                        {formatWind(current.windSpeedMph, unit)} {degToCompass(current.windDirectionDeg)}
+                        {formatWind(current.windSpeedMph, unit)}{' '}
+                        {degToCompass(current.windDirectionDeg)}
                       </span>
                     </span>
                   }

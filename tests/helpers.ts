@@ -13,10 +13,7 @@ export async function expectRejection(promise: Promise<unknown>): Promise<unknow
   expect.unreachable('Expected promise to reject');
 }
 
-export async function withMutedConsole<T>(
-  fn: () => Promise<T>,
-  includeError = true,
-): Promise<T> {
+export async function withMutedConsole<T>(fn: () => Promise<T>, includeError = true): Promise<T> {
   const origWarn = console.warn;
   const origError = console.error;
   console.warn = () => {};

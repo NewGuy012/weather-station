@@ -19,21 +19,9 @@ export type ThemeMode = 'light' | 'dark';
 export type TimeZoneMode = 'local' | 'utc';
 
 export type ColormapId =
-  | 'default'
-  | 'viridis'
-  | 'plasma'
-  | 'inferno'
-  | 'cividis'
-  | 'coolwarm'
-  | 'turbo';
+  'default' | 'viridis' | 'plasma' | 'inferno' | 'cividis' | 'coolwarm' | 'turbo';
 
-export type USRegion =
-  | 'Northeast'
-  | 'Southeast'
-  | 'Midwest'
-  | 'Southwest'
-  | 'West'
-  | 'Pacific';
+export type USRegion = 'Northeast' | 'Southeast' | 'Midwest' | 'Southwest' | 'West' | 'Pacific';
 
 export interface CityLocation {
   name: string;
@@ -168,11 +156,7 @@ export interface StatesForecastResponse {
 }
 
 export type DataWarning =
-  | 'stale-cache'
-  | 'partial-data'
-  | 'aq-unavailable'
-  | 'alerts-unavailable'
-  | 'radar-fallback';
+  'stale-cache' | 'partial-data' | 'aq-unavailable' | 'alerts-unavailable' | 'radar-fallback';
 
 interface WeatherResponseBase {
   mode: WeatherMode;
