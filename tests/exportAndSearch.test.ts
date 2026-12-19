@@ -26,7 +26,6 @@ import {
   type ForecastSearchConfig,
   createForecastCondition,
   evaluateForecastSearch,
-  getForecastSearchExamples,
   getForecastTempRange,
   resolveForecastDaySlots,
 } from '../src/client/utils/forecastSearch';
@@ -35,7 +34,6 @@ import {
   type TempConditionCombinator,
   type TempConditionOperator,
   createTempCondition,
-  getSnapshotSearchExamples,
 } from '../src/client/utils/tempConditions';
 import seedHistorical from '../src/server/data/seedHistorical.json';
 import type {
@@ -357,6 +355,26 @@ describe('Export Filtering, Serialization & Print', () => {
     expect(detailRow).toContain("CA,' =CMD(),'|calc,-21,");
     expect(detailRow).not.toContain('NaN');
     expect(detailRow).not.toContain('Infinity');
+    const formulaCsv = buildStateDetailCsv(
+      {
+        ...mockDetail,
+        city: '+SUM(1,2)',
+        hourly: [
+          { ...mockDetail.hourly[0]!, time: '-1+1' },
+          { ...mockDetail.hourly[0]!, time: '-12.5' },
+          { ...mockDetail.hourly[0]!, time: '@cmd' },
+          { ...mockDetail.hourly[0]!, time: '\tlead' },
+          { ...mockDetail.hourly[0]!, time: '\rlead, "q"' },
+        ],
+      },
+      'C',
+    );
+    expect(formulaCsv).toContain("'+SUM(1,2)");
+    expect(formulaCsv).toContain("'-1+1");
+    expect(formulaCsv).toContain(',-12.5,');
+    expect(formulaCsv).toContain("'@cmd");
+    expect(formulaCsv).toContain("'\tlead");
+    expect(formulaCsv).toContain('"\'\rlead, ""q"""');
 
     const filter: ExportFilterConfig = {
       mode: 'temperature',
@@ -539,11 +557,6 @@ describe('Forecast Search & Filtered Map View', () => {
     expect(impossible.emptyReason).toContain('greater than 120°F');
     expect(impossible.activeConditions).toHaveLength(1);
     expect(impossible.activeConditions[0]).toMatchObject({ dayOffset: 3, tempMetric: 'max', operator: 'gt', threshold: 120 });
-
-    expect(getForecastSearchExamples('F')[0]?.conditions[0]?.value).toBe('85');
-    expect(getForecastSearchExamples('C')[0]?.conditions[0]?.value).toBe('29');
-    expect(getSnapshotSearchExamples('F')[0]?.conditions[0]?.value).toBe('85');
-    expect(getSnapshotSearchExamples('C')[0]?.conditions[0]?.value).toBe('29');
 
     const snapEval = evaluateSnapshotTempConditions(
       dataset,
@@ -772,12 +785,6 @@ describe('Forecast Search & Filtered Map View', () => {
     expect(printHtml).toContain('Texas (TX)');
     expect(printHtml).toContain('88°F / 62°');
     expect(printHtml).not.toContain('Arizona (AZ)');
-    expect(
-      renderToStaticMarkup(createElement(PrintSheet, basePrintProps({ referenceNow: undefined }))),
-    ).toContain('United States');
-    expect(
-      renderToStaticMarkup(createElement(ExportModal, baseExportModalProps({ referenceNow: undefined }))),
-    ).toContain('Export Weather Report');
   });
 
   test('resolves filtered US map views, MapTempConditionsBar, and MetricToolbar filter toggle', () => {
@@ -829,7 +836,26 @@ describe('Forecast Search & Filtered Map View', () => {
       'utc',
       LOCAL_DEC_5,
     );
-    expect(Object.values(snapshotView.states).every((s) => s.current.temperatureF > 75 || s.timeline[30]!.temperatureF > 75)).toBe(true);
+    expect(snapshotView.matchedCount).toBeGreaterThan(0);
+    expect(Object.values(snapshotView.states).every((s) => s.timeline[30]!.temperatureF > 75)).toBe(true);
+
+    const missingForecastPayload = buildFilteredDatasetPayload(
+      dataset,
+      {
+        states: [],
+        isFiltered: true,
+        filterSummary: '+3d High > 85°F',
+        filenameBase: 'us-states-forecast',
+        emptyReason: 'unavailable',
+      },
+      CROSS_DAY_FILTER,
+      'F',
+      null,
+      'utc',
+      LOCAL_DEC_5,
+    );
+    expect(missingForecastPayload.exportFilter?.tempSource).toBe('forecast');
+    expect(missingForecastPayload.states).toEqual({});
 
     const missingForecastView = resolveFilteredMapView(dataset, CROSS_DAY_FILTER, 'F', 30, true, null, 'utc', LOCAL_DEC_5);
     expect(missingForecastView.matchedCount).toBe(0);

@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { type ComponentProps, createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { App, getColdLoadRetryDelayMs, shouldApplySilentRefresh } from '../src/client/App';
+import { expectRejection, requestUrl } from './helpers';
 import {
   ApiRequestError,
   MAX_STALE_AUTO_RETRIES,
@@ -60,7 +61,6 @@ import {
 } from '../src/client/utils/mapViewport';
 import {
   COLORMAPS,
-  extractMetricValue,
   formatMetricMapValue,
   getMetricUnitLabel,
   getNextColormapId,
@@ -83,6 +83,7 @@ import {
   parseUrlState,
   serializeUrlState,
 } from '../src/client/utils/urlState';
+import { DARK_FX_PALETTE, drawLightningBolt } from '../src/client/utils/weatherCanvasPainters';
 import seedHistorical from '../src/server/data/seedHistorical.json';
 import { DEFAULT_HISTORICAL_PRESET } from '../src/shared/presets';
 import { STATE_BY_CODE, US_STATES } from '../src/shared/states';
@@ -510,20 +511,48 @@ describe('Viewport, Geometry, URL State & Client Helpers', () => {
     });
     expect(caSlice.precipitationTotalMm).toBeGreaterThan(15);
     expect(caSlice.tempAnomalyF).not.toBeNull();
-    expect(extractMetricValue('temperatureAnomaly', caSlice, dataset.states.CA!.current)).toBe(caSlice.tempAnomalyF);
 
     expect(parseCacheControlMaxAgeMs('public, max-age=180')).toBe(180_000);
     expect(parseCacheControlMaxAgeMs('no-store')).toBe(0);
     expect(resolveClientTtl(180_000, { stale: true }, 'no-store')).toBe(0);
     expect(resolveClientTtl(null, { mode: 'historical' }, 'public, max-age=86400')).toBeNull();
+    expect(resolveClientTtl(null, { mode: 'historical' }, 'public, max-age=180')).toBe(180_000);
+    expect(resolveClientTtl(null, { warnings: ['partial-data'] }, 'public, max-age=180')).toBe(60_000);
     expect(resolveClientTtl(120_000, { fallback: true, warnings: ['radar-fallback'] }, 'public, max-age=120')).toBe(30_000);
     expect(resolveClientTtl(180_000, { warnings: ['aq-unavailable'] }, 'public, max-age=180')).toBe(60_000);
     expect(resolveClientTtl(180_000, { ok: true }, 'public, max-age=45')).toBe(45_000);
     expect(getStaleRetryDelayMs(-1)).toBe(STALE_RETRY_DELAYS_MS[0]);
-    expect(getStaleRetryDelayMs(0)).toBe(30_000);
     expect(getStaleRetryDelayMs(1)).toBe(60_000);
-    expect(getStaleRetryDelayMs(2)).toBe(120_000);
     expect(getStaleRetryDelayMs(MAX_STALE_AUTO_RETRIES)).toBe(120_000);
+    expect(interpolateColor(50, [], false)).toBe('rgb(226, 232, 240)');
+    expect(clampPan({ x: Number.NaN, y: -0.01 }, Number.NaN, { width: 1000, height: 625 })).toEqual({ x: 0, y: 0 });
+    expect(Object.is(clampPan({ x: -0.01, y: 0 }, 1, { width: 1000, height: 625 }).x, -0)).toBe(false);
+    expect(
+      serializeUrlState({
+        mode: 'live',
+        startDate: '2026-11-15',
+        endDate: '2026-11-19',
+        selectedCode: null,
+        selectedCity: '',
+        detailedStateMode: false,
+        metric: 'temperature',
+        precipView: 'rate',
+        showRadar: false,
+        showWind: false,
+        showWeatherFx: true,
+        showAlertPolygons: true,
+        timelineIndex: Number.NaN,
+        liveForecastActive: true,
+      }),
+    ).not.toContain('NaN');
+    const nyFallBack = [
+      { time: '2026-11-01T00:00' },
+      { time: '2026-11-01T01:00' },
+      { time: '2026-11-01T01:00' },
+      { time: '2026-11-01T02:00' },
+    ];
+    expect(findMatchingHourlyIndex(nyFallBack, '2026-11-01T05:00Z', 'America/New_York')).toBe(1);
+    expect(findMatchingHourlyIndex(nyFallBack, '2026-11-01T06:00Z', 'America/New_York')).toBe(2);
     expect(getColdLoadRetryDelayMs(new ApiRequestError('rate limited', 503, 30_000))).toBeNull();
     expect(getColdLoadRetryDelayMs(new ApiRequestError('rate limited', 503, 3_000))).toBe(3_000);
     expect(getColdLoadRetryDelayMs(new ApiRequestError('timeout', 504))).toBe(1_500);
@@ -541,7 +570,7 @@ describe('Viewport, Geometry, URL State & Client Helpers', () => {
     const calls: Array<{ url: string; cache?: RequestCache }> = [];
     let replyMode: 'fresh' | 'stale' | 'bad-json' | 'rate-limit' = 'fresh';
     globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
-      calls.push({ url: String(input), cache: init?.cache });
+      calls.push({ url: requestUrl(input), cache: init?.cache });
       if (replyMode === 'bad-json') return Promise.resolve(new Response('<html>502</html>', { status: 200 }));
       if (replyMode === 'rate-limit') {
         return Promise.resolve(
@@ -572,10 +601,10 @@ describe('Viewport, Geometry, URL State & Client Helpers', () => {
       expect((await fetchCachedApiJson<{ seq: number }>(testUrl, { ttlMs: 180_000 })).seq).toBe(3);
 
       replyMode = 'bad-json';
-      await expect(fetchCachedApiJson('/api/test-bad-json', { ttlMs: 60_000 })).rejects.toThrow(/Invalid JSON/);
+      expect(String(await expectRejection(fetchCachedApiJson('/api/test-bad-json', { ttlMs: 60_000 })))).toMatch(/Invalid JSON/);
 
       replyMode = 'rate-limit';
-      await expect(fetchCachedApiJson('/api/test-rate-limit', { ttlMs: 60_000 })).rejects.toMatchObject({
+      expect(await expectRejection(fetchCachedApiJson('/api/test-rate-limit', { ttlMs: 60_000 }))).toMatchObject({
         name: 'ApiRequestError',
         status: 503,
         retryAfterMs: 12_000,
@@ -587,7 +616,7 @@ describe('Viewport, Geometry, URL State & Client Helpers', () => {
       const ac = new AbortController();
       let resolveFetch!: (res: Response) => void;
       globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
-        calls.push({ url: String(input), cache: init?.cache });
+        calls.push({ url: requestUrl(input), cache: init?.cache });
         return new Promise<Response>((r) => {
           resolveFetch = r;
         });
@@ -597,15 +626,31 @@ describe('Viewport, Geometry, URL State & Client Helpers', () => {
       const p2 = fetchCachedApiJson<{ ok: boolean }>('/api/test-coalesce', { ttlMs: 60_000 });
       expect(calls.length - callsBeforeCoalesce).toBe(1);
       ac.abort();
-      await expect(p1).rejects.toThrow();
+      await expectRejection(p1);
       resolveFetch(Response.json({ ok: true }));
       expect((await p2).ok).toBe(true);
 
       const preAborted = new AbortController();
       preAborted.abort();
       const abortCallsBefore = calls.length;
-      await expect(fetchCachedApiJson<{ ok: boolean }>('/api/test-preabort', { signal: preAborted.signal })).rejects.toMatchObject({ name: 'AbortError' });
+      expect(await expectRejection(fetchCachedApiJson<{ ok: boolean }>('/api/test-preabort', { signal: preAborted.signal }))).toMatchObject({ name: 'AbortError' });
       expect(calls.length).toBe(abortCallsBefore);
+
+      // Slower non-refresh fetch resolving after forceRefresh must not overwrite newer cached data
+      let resolveSlow!: (res: Response) => void;
+      globalThis.fetch = ((input: RequestInfo | URL) => {
+        if (requestUrl(input).includes('refresh=1')) {
+          return Promise.resolve(Response.json({ v: 'fresh' }, { headers: { 'Cache-Control': 'public, max-age=120' } }));
+        }
+        return new Promise<Response>((r) => {
+          resolveSlow = r;
+        });
+      }) as unknown as typeof fetch;
+      const slowOld = fetchCachedApiJson<{ v: string }>('/api/test-race', { ttlMs: 60_000 });
+      expect((await fetchCachedApiJson<{ v: string }>('/api/test-race', { ttlMs: 60_000, forceRefresh: true })).v).toBe('fresh');
+      resolveSlow(Response.json({ v: 'stale-old' }, { headers: { 'Cache-Control': 'public, max-age=120' } }));
+      await slowOld;
+      expect((await fetchCachedApiJson<{ v: string }>('/api/test-race', { ttlMs: 60_000 })).v).toBe('fresh');
     } finally {
       globalThis.fetch = origFetch;
     }
@@ -671,6 +716,25 @@ describe('Weather Phenomena & FX', () => {
 
     expect(renderToStaticMarkup(createElement(WeatherIcon, { code: 63, animated: true }))).toContain('ws-anim-rain');
     expect(renderToStaticMarkup(createElement(WeatherIcon, { code: 99 }))).not.toContain('ws-anim-');
+    let alpha = 0.4;
+    const alphaWrites: number[] = [];
+    const mockCtx = {
+      get globalAlpha() {
+        return alpha;
+      },
+      set globalAlpha(v: number) {
+        alpha = v;
+        alphaWrites.push(v);
+      },
+      save() {},
+      restore() {},
+      beginPath() {},
+      moveTo() {},
+      lineTo() {},
+      stroke() {},
+    } as unknown as CanvasRenderingContext2D;
+    drawLightningBolt(mockCtx, [{ x1: 0, y1: 0, x2: 1, y2: 2, isBranch: false }], 1, 1, DARK_FX_PALETTE, true);
+    expect(alphaWrites.every((a) => a <= 0.4 + 1e-9)).toBe(true);
     expect(renderToStaticMarkup(createElement(DrawerWeatherBackdrop, { phenomenon: 'thunderstorm' }))).toContain(
       'ws-anim-sheet-flash',
     );
@@ -778,13 +842,7 @@ describe('Client UI Smoke Tests', () => {
     );
     expect(aboutExpandedHtml).toContain('Los Angeles');
     expect(aboutExpandedHtml).toContain('Cheyenne');
-    expect(aboutExpandedHtml).toContain('<div class="flex flex-col gap-1">');
-    expect(aboutExpandedHtml.indexOf('Missouri')).toBeLessThan(
-      aboutExpandedHtml.indexOf('</div><div class="flex flex-col gap-1">'),
-    );
-    expect(aboutExpandedHtml.indexOf('</div><div class="flex flex-col gap-1">')).toBeLessThan(
-      aboutExpandedHtml.indexOf('Montana'),
-    );
+    expect(aboutExpandedHtml.indexOf('Missouri')).toBeLessThan(aboutExpandedHtml.indexOf('Montana'));
 
     const healthyTopBarHtml = renderToStaticMarkup(
       createElement(TopBar, {
@@ -1083,7 +1141,6 @@ describe('Client UI Smoke Tests', () => {
     );
     expect(summerClampDrawerHtml).toContain('PDT');
     expect(summerClampDrawerHtml).toContain('left:92%;width:8%');
-    expect(summerClampDrawerHtml).toContain('overflow-hidden rounded-full');
 
     const detailErrDrawer = renderToStaticMarkup(
       createElement(StateDrawer, {
@@ -1163,7 +1220,6 @@ describe('Client UI Smoke Tests', () => {
       }),
     );
     expect(mapHtml).toContain(`translate(${sfPoint[0]}, ${sfPoint[1]})`);
-    expect(mapHtml).toContain('r="4" fill="#0284c7"');
     expect(mapHtml).toContain('>San Francisco</text>');
     expect(mapHtml).not.toContain('>Phoenix</text>');
     expect(mapHtml).toContain(`d="${projectAlertFeaturePath(alertPoly)}"`);

@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { ASSET_SECURITY_HEADERS, clearApiCooldowns, handleApiRequest } from '../src/server/api';
 import seedHistorical from '../src/server/data/seedHistorical.json';
+import { serveBuiltAsset } from '../src/server/dev';
 import { setRetryBaseDelayMs } from '../src/server/providers/http';
 import type {
   AlertsResponse,
@@ -12,6 +13,7 @@ import type {
 } from '../src/shared/types';
 import { type KvCacheNamespace, WorkerWeatherCache, clearWorkerMemoryCache } from '../src/worker/cache';
 import workerApp from '../src/worker/index';
+import { requestUrl, withMutedConsole } from './helpers';
 
 function makeAlerts(fetchedAt: string, totalActive = 0, byState: AlertsResponse['byState'] = {}): AlertsResponse {
   return {
@@ -32,19 +34,6 @@ function makeEdgeJson(value: unknown, createdAt: number, expiresAt: number, stal
       'X-Cache-Stale-Until': String(staleUntil),
     },
   });
-}
-
-async function withMutedConsole<T>(fn: () => Promise<T>): Promise<T> {
-  const origWarn = console.warn;
-  const origError = console.error;
-  console.warn = () => {};
-  console.error = () => {};
-  try {
-    return await fn();
-  } finally {
-    console.warn = origWarn;
-    console.error = origError;
-  }
 }
 
 describe('API Router & Security', () => {
@@ -150,10 +139,7 @@ describe('API Router & Security', () => {
     expect(((await hitRes?.json()) as StateCitiesWeatherResponse).cached).toBe(true);
 
     const seedDataset = seedHistorical as unknown as WeatherDatasetResponse;
-    const waitUntilOps: Promise<unknown>[] = [];
-    const fallbackCache = new WorkerWeatherCache({
-      waitUntil: (p) => waitUntilOps.push(p),
-    });
+    const fallbackCache = new WorkerWeatherCache();
     const staleStatesSnapshot: WeatherDatasetResponse = {
       ...seedDataset,
       mode: 'live',
@@ -178,12 +164,11 @@ describe('API Router & Security', () => {
         expect(staleWeatherBody.cached).toBe(true);
         expect(staleWeatherBody.stale).toBe(true);
         expect(staleWeatherBody.warnings).toContain('stale-cache');
-        await Promise.allSettled(waitUntilOps);
 
         let upstreamCalls = 0;
         globalThis.fetch = ((input: RequestInfo | URL) => {
           upstreamCalls += 1;
-          const reqUrl = new URL(typeof input === 'string' ? input : input.toString());
+          const reqUrl = new URL(requestUrl(input));
           if (reqUrl.hostname === 'air-quality-api.open-meteo.com') {
             return Promise.resolve(Response.json({ error: true, reason: 'skip aq' }, { status: 400 }));
           }
@@ -312,7 +297,7 @@ describe('API Router & Security', () => {
         const expectedRoundedIso = new Date(liveMinuteMs).toISOString().replace(/\.000Z$/, 'Z');
         const samplePng = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00]);
         globalThis.fetch = ((input: RequestInfo | URL) => {
-          const reqUrl = typeof input === 'string' ? input : input.toString();
+          const reqUrl = requestUrl(input);
           if (reqUrl.includes('request=GetMap')) {
             return Promise.resolve(new Response(samplePng, { status: 200, headers: { 'Content-Type': 'image/png' } }));
           }
@@ -363,6 +348,7 @@ describe('API Router & Security', () => {
     const cache = new WorkerWeatherCache();
     const origFetch = globalThis.fetch;
     const redirectModes: Array<RequestRedirect | undefined> = [];
+    setRetryBaseDelayMs(0);
 
     await withMutedConsole(async () => {
       try {
@@ -431,6 +417,7 @@ describe('API Router & Security', () => {
       } finally {
         clearApiCooldowns();
         globalThis.fetch = origFetch;
+        setRetryBaseDelayMs(250);
       }
     });
   });
@@ -448,7 +435,7 @@ describe('API Router & Security', () => {
     let attempt = 0;
 
     globalThis.fetch = ((input: RequestInfo | URL) => {
-      const reqUrl = new URL(typeof input === 'string' ? input : input.toString());
+      const reqUrl = new URL(requestUrl(input));
       if (attempt === 0) {
         markFirstStarted();
         return new Promise<Response>((resolve) => {
@@ -532,11 +519,12 @@ describe('Cloudflare Worker Entrypoint & Cache', () => {
     const origCaches = (globalThis as unknown as { caches?: unknown }).caches;
     (globalThis as unknown as { caches?: unknown }).caches = {
       default: {
-        async match(req: Request) {
-          return edgeStore.get(req.url)?.clone() ?? undefined;
+        match(req: Request) {
+          return Promise.resolve(edgeStore.get(req.url)?.clone() ?? undefined);
         },
-        async put(req: Request, res: Response) {
+        put(req: Request, res: Response) {
           edgeStore.set(req.url, res.clone());
+          return Promise.resolve();
         },
       },
     };
@@ -579,17 +567,18 @@ describe('Cloudflare Worker Entrypoint & Cache', () => {
     let failKvPuts = false;
 
     const mockKv: KvCacheNamespace = {
-      async get<T = unknown>(key: string) {
+      get<T = unknown>(key: string) {
         kvGets.push(key);
         const entry = store.get(key);
-        return entry ? (JSON.parse(entry.value) as T) : null;
+        return Promise.resolve(entry ? (JSON.parse(entry.value) as T) : null);
       },
-      async put(key: string, value: string, options?: { expirationTtl?: number }) {
+      put(key: string, value: string, options?: { expirationTtl?: number }) {
         kvPuts.push({ key, expirationTtl: options?.expirationTtl });
         if (failKvPuts) {
-          throw new Error('KV put() daily limit exceeded');
+          return Promise.reject(new Error('KV put() daily limit exceeded'));
         }
         store.set(key, { value, expirationTtl: options?.expirationTtl });
+        return Promise.resolve();
       },
     };
 
@@ -600,7 +589,7 @@ describe('Cloudflare Worker Entrypoint & Cache', () => {
         let upstreamCalls = 0;
         globalThis.fetch = ((input: RequestInfo | URL) => {
           upstreamCalls += 1;
-          const urlObj = new URL(typeof input === 'string' ? input : input.toString());
+          const urlObj = new URL(requestUrl(input));
           if (urlObj.hostname === 'api.weather.gov') {
             return Promise.resolve(Response.json({ features: [] }));
           }
@@ -823,10 +812,12 @@ describe('Cloudflare Worker Entrypoint & Cache', () => {
         expect(kvPuts.length).toBe(putsAfterError + 1);
 
         const brokenGetCache = new WorkerWeatherCache(undefined, {
-          async get() {
-            throw new Error('KV read error');
+          get() {
+            return Promise.reject(new Error('KV read error'));
           },
-          async put() {},
+          put() {
+            return Promise.resolve();
+          },
         });
         clearWorkerMemoryCache();
         expect(await brokenGetCache.getJson('live:states', Date.now(), true, { useKv: true })).toBeNull();
@@ -837,5 +828,161 @@ describe('Cloudflare Worker Entrypoint & Cache', () => {
         setRetryBaseDelayMs(250);
       }
     });
+  });
+
+  test('enforces static asset guards, radar WMS contracts, archive routing, and cache edge cases', async () => {
+    clearWorkerMemoryCache();
+    clearApiCooldowns();
+
+    expect(await handleApiRequest(new Request('http://localhost/index.html'), new WorkerWeatherCache())).toBeNull();
+
+    expect((await serveBuiltAsset('/%E0%A4%A', 'GET')).status).toBe(400);
+    expect((await serveBuiltAsset('/bad%00path', 'GET')).status).toBe(400);
+    expect((await serveBuiltAsset('/bad%5Cpath', 'GET')).status).toBe(400);
+    expect((await serveBuiltAsset('/.env', 'GET')).status).toBe(404);
+    expect((await serveBuiltAsset('/_HEADERS', 'GET')).status).toBe(404);
+    expect((await serveBuiltAsset('/_headers', 'GET')).status).toBe(404);
+
+    const cache = new WorkerWeatherCache();
+    expect(
+      (await handleApiRequest(new Request('http://localhost/api/radar/image?mode=historical&region=conus&ts=2023-07-16T21:01:00Z'), cache))?.status,
+    ).toBe(400);
+    expect(
+      (await handleApiRequest(new Request('http://localhost/api/radar/image?mode=historical&region=conus&ts=2024-02-31T00:00:00Z'), cache))?.status,
+    ).toBe(400);
+
+    const origFetch = globalThis.fetch;
+    setRetryBaseDelayMs(0);
+    await withMutedConsole(async () => {
+      try {
+        const fetchedUrls: URL[] = [];
+        const samplePng = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x01]);
+        globalThis.fetch = ((input: RequestInfo | URL) => {
+          const u = new URL(requestUrl(input));
+          fetchedUrls.push(u);
+          if (u.hostname === 'mesonet.agron.iastate.edu') {
+            return Promise.resolve(new Response(samplePng, { status: 200, headers: { 'Content-Type': 'image/png' } }));
+          }
+          if (u.hostname === 'opengeo.ncep.noaa.gov') {
+            return Promise.resolve(new Response('<ServiceException/>', { status: 200, headers: { 'Content-Type': 'text/xml' } }));
+          }
+          if (u.hostname === 'air-quality-api.open-meteo.com') {
+            return Promise.resolve(Response.json({ error: true }));
+          }
+          const count = Math.max(1, (u.searchParams.get('latitude') ?? '').split(',').filter(Boolean).length);
+          const payload = Array.from({ length: count }, () => ({
+            latitude: 34.05,
+            longitude: -118.24,
+            timezone: 'UTC',
+            hourly: { time: ['2020-01-15T12:00'], temperature_2m: [50] },
+            daily: { time: ['2020-01-15'], temperature_2m_max: [55], temperature_2m_min: [42] },
+          }));
+          return Promise.resolve(Response.json(count === 1 ? payload[0] : payload));
+        }) as unknown as typeof fetch;
+
+        const histRadarRes = await handleApiRequest(
+          new Request('http://localhost/api/radar/image?mode=historical&region=conus&ts=2023-07-16T21:00:00Z'),
+          cache,
+        );
+        expect(histRadarRes?.status).toBe(200);
+        expect(histRadarRes?.headers.get('Cache-Control')).toBe('public, max-age=86400');
+        expect(fetchedUrls[0]?.searchParams.get('BBOX')).toBe('-126,24,-66,50');
+
+        const liveTs = new Date(Math.floor(Date.now() / 60_000) * 60_000 - 180_000).toISOString();
+        const xmlRadarRes = await handleApiRequest(
+          new Request(`http://localhost/api/radar/image?mode=live&region=conus&ts=${encodeURIComponent(liveTs)}`),
+          cache,
+        );
+        expect(xmlRadarRes?.status).toBe(404);
+        expect(fetchedUrls[1]?.searchParams.get('bbox')).toBe('24,-126,50,-66');
+
+        fetchedUrls.length = 0;
+        const archRes = await handleApiRequest(
+          new Request('http://localhost/api/states?mode=historical&startDate=2020-01-15&endDate=2020-01-15'),
+          cache,
+        );
+        expect(archRes?.status).toBe(200);
+        expect(archRes?.headers.get('Cache-Control')).toBe('public, max-age=86400');
+        expect(fetchedUrls.some((u) => u.hostname === 'archive-api.open-meteo.com')).toBe(true);
+        expect(fetchedUrls.some((u) => u.hostname === 'air-quality-api.open-meteo.com')).toBe(false);
+        expect(((await archRes?.json()) as WeatherDatasetResponse).warnings).toBeUndefined();
+
+        // Exhausted 429 with short Retry-After propagates Retry-After header on 503
+        clearWorkerMemoryCache();
+        clearApiCooldowns();
+        globalThis.fetch = (() =>
+          Promise.resolve(new Response('slow down', { status: 429, headers: { 'Retry-After': '0.05' } }))) as unknown as typeof fetch;
+        const retry503 = await handleApiRequest(new Request('http://localhost/api/alerts'), cache);
+        expect(retry503?.status).toBe(503);
+        expect(retry503?.headers.get('Retry-After')).toBe('1');
+      } finally {
+        clearWorkerMemoryCache();
+        clearApiCooldowns();
+        globalThis.fetch = origFetch;
+        setRetryBaseDelayMs(250);
+      }
+    });
+
+    // WorkerWeatherCache: >16MB blob rejected & removes existing memory entry
+    clearWorkerMemoryCache();
+    const memOnlyCache = new WorkerWeatherCache();
+    await memOnlyCache.setBlob('small', new Uint8Array([1, 2, 3]), 'image/png', 60_000, 1_000);
+    await memOnlyCache.setBlob('small', new Uint8Array(16 * 1024 * 1024 + 1), 'image/png', 60_000, 2_000);
+    expect(await memOnlyCache.getBlob('small', 2_000)).toBeNull();
+
+    // Corrupt KV envelope falls back cleanly; expired edge body is cancelled
+    clearWorkerMemoryCache();
+    const edgeStore = new Map<string, Response>();
+    let canceledExpiredEdgeBody = false;
+    const origCaches = (globalThis as unknown as { caches?: unknown }).caches;
+    const expiredEdgeRes = new Response(
+      new ReadableStream({
+        cancel() {
+          canceledExpiredEdgeBody = true;
+        },
+      }),
+      {
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Cache-Created-At': '100',
+          'X-Cache-Expires-At': '200',
+          'X-Cache-Stale-Until': '300',
+        },
+      },
+    );
+    (globalThis as unknown as { caches?: unknown }).caches = {
+      default: {
+        match(req: Request) {
+          if (req.url.endsWith('/expired-edge')) {
+            return Promise.resolve(expiredEdgeRes);
+          }
+          return Promise.resolve(edgeStore.get(req.url)?.clone() ?? undefined);
+        },
+        put(req: Request, res: Response) {
+          edgeStore.set(req.url, res.clone());
+          return Promise.resolve();
+        },
+      },
+    };
+    try {
+      const cacheWithKv = new WorkerWeatherCache(undefined, {
+        get<T = unknown>() {
+          return Promise.resolve({ v: null, c: 1, e: null, s: null } as T);
+        },
+        put() {
+          return Promise.resolve();
+        },
+      });
+      expect(await cacheWithKv.getJson('corrupt-kv', 2_000, true, { useKv: true })).toBeNull();
+      expect(await cacheWithKv.getJson('expired-edge', 5_000, false)).toBeNull();
+      expect(canceledExpiredEdgeBody).toBe(true);
+    } finally {
+      clearWorkerMemoryCache();
+      if (origCaches === undefined) {
+        delete (globalThis as unknown as { caches?: unknown }).caches;
+      } else {
+        (globalThis as unknown as { caches?: unknown }).caches = origCaches;
+      }
+    }
   });
 });

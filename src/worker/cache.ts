@@ -527,6 +527,14 @@ export class WorkerWeatherCache {
     ttlMs: number | null,
     now = Date.now(),
   ): Promise<void> {
+    if (data.byteLength > MAX_BLOB_MEMORY_BYTES) {
+      const existing = memoryBlobCache.get(key);
+      if (existing) {
+        memoryBlobCache.delete(key);
+        memoryBlobBytes = Math.max(0, memoryBlobBytes - existing.value.byteLength);
+      }
+      return;
+    }
     const copy = new Uint8Array(data);
     await this.setEntry('blob', setBoundedBlob, key, copy, contentType, copy, ttlMs, now);
   }
