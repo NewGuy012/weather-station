@@ -94,46 +94,58 @@ export function WindOverlay({
 
     ctx.clearRect(0, 0, MAP_WIDTH, MAP_HEIGHT);
 
+    const strokeParticles = (stepScale: number, ageStep: number) => {
+      ctx.save();
+      ctx.clip(clipPath);
+      ctx.lineWidth = 1.35;
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = isDarkRef.current ? 'rgba(226, 232, 240, 0.55)' : 'rgba(15, 23, 42, 0.42)';
+
+      ctx.beginPath();
+      for (let i = 0; i < particles.length; i++) {
+        const p = particles[i]!;
+        p.age += ageStep;
+        if (p.age >= p.maxAge) {
+          particles[i] = spawn();
+          continue;
+        }
+        const { vx, vy } = sampleWind(p.x, p.y);
+        const nx = p.x + vx * stepScale;
+        const ny = p.y + vy * stepScale;
+        if (nx < 0 || nx > MAP_WIDTH || ny < 0 || ny > MAP_HEIGHT) {
+          particles[i] = spawn();
+          continue;
+        }
+        ctx.moveTo(p.x, p.y);
+        ctx.lineTo(nx, ny);
+        p.x = nx;
+        p.y = ny;
+      }
+      ctx.stroke();
+      ctx.restore();
+    };
+
+    const drawStaticStreamlines = () => {
+      ctx.clearRect(0, 0, MAP_WIDTH, MAP_HEIGHT);
+      for (let step = 0; step < 10; step++) {
+        strokeParticles(0.45, 0);
+      }
+    };
+
     return startCanvasLoop(
       (_now, dt) => {
+        const frames = dt * 60;
         // Fade trails via destination-out to keep background transparent
         ctx.save();
         ctx.globalCompositeOperation = 'destination-out';
-        ctx.fillStyle = 'rgba(0, 0, 0, 0.08)';
+        ctx.fillStyle = `rgba(0, 0, 0, ${1 - Math.pow(0.92, frames)})`;
         ctx.fillRect(0, 0, MAP_WIDTH, MAP_HEIGHT);
         ctx.restore();
 
-        ctx.save();
-        ctx.clip(clipPath);
-        ctx.lineWidth = 1.35;
-        ctx.lineCap = 'round';
-        ctx.strokeStyle = isDarkRef.current ? 'rgba(226, 232, 240, 0.55)' : 'rgba(15, 23, 42, 0.42)';
-
-        ctx.beginPath();
-        const stepScale = 5.72 * dt;
-        for (let i = 0; i < particles.length; i++) {
-          const p = particles[i]!;
-          p.age += 1;
-          if (p.age >= p.maxAge) {
-            particles[i] = spawn();
-            continue;
-          }
-          const { vx, vy } = sampleWind(p.x, p.y);
-          const nx = p.x + vx * stepScale;
-          const ny = p.y + vy * stepScale;
-          if (nx < 0 || nx > MAP_WIDTH || ny < 0 || ny > MAP_HEIGHT) {
-            particles[i] = spawn();
-            continue;
-          }
-          ctx.moveTo(p.x, p.y);
-          ctx.lineTo(nx, ny);
-          p.x = nx;
-          p.y = ny;
-        }
-        ctx.stroke();
-        ctx.restore();
+        strokeParticles(5.72 * dt, frames);
       },
       () => ctx.clearRect(0, 0, MAP_WIDTH, MAP_HEIGHT),
+      drawStaticStreamlines,
     );
   }, [visible]);
 

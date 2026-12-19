@@ -1,6 +1,6 @@
-import { type ComponentType, useEffect, useState } from 'react';
+import { type ComponentType, useState } from 'react';
+import { CLIMATE_NORMALS_PERIOD } from '../../shared/climateNormals';
 import { US_STATES } from '../../shared/states';
-import { useDismiss } from '../utils/useDismiss';
 import {
   ArrowUpRight,
   ChevronDown,
@@ -10,8 +10,10 @@ import {
   Radar,
   Radio,
   Thermometer,
-  X,
 } from './Icons';
+import { ModalShell } from './ModalShell';
+
+const NORMALS_PERIOD_LABEL = CLIMATE_NORMALS_PERIOD.replace('-', '–');
 
 interface AboutModalProps {
   open: boolean;
@@ -72,8 +74,7 @@ const DATA_SOURCES: readonly DataSourceEntry[] = [
     url: 'https://www.ncei.noaa.gov/products/land-based-station/us-climate-normals',
     licenseLabel: 'Public Domain',
     licenseTone: 'emerald',
-    summary:
-      '1991–2020 monthly baselines used for Temp vs Normal anomalies. U.S. Government work (17 U.S.C. § 105).',
+    summary: `${NORMALS_PERIOD_LABEL} monthly baselines used for Temp vs Normal anomalies. U.S. Government work (17 U.S.C. § 105).`,
     Icon: Thermometer,
     iconClass: 'text-rose-500 dark:text-rose-400',
   },
@@ -123,63 +124,72 @@ function LicenseBadge({
   return <span className={cls}>{label}</span>;
 }
 
-/** Concise modal detailing upstream data sources, attributions, and copyright notices. */
+/** Modal detailing state sampling, upstream data sources, attributions, and copyright notices. */
 export function AboutModal({
   open,
   onClose,
   initialPrimaryCitiesOpen = false,
   onSelectState,
 }: AboutModalProps) {
-  const [primaryCitiesOpen, setPrimaryCitiesOpen] = useState(initialPrimaryCitiesOpen);
-  useDismiss(open, onClose);
-
-  useEffect(() => {
-    if (open) setPrimaryCitiesOpen(initialPrimaryCitiesOpen);
-  }, [open, initialPrimaryCitiesOpen]);
-
   if (!open) return null;
+  return (
+    <AboutModalContent
+      onClose={onClose}
+      initialPrimaryCitiesOpen={initialPrimaryCitiesOpen}
+      onSelectState={onSelectState}
+    />
+  );
+}
+
+function AboutModalContent({
+  onClose,
+  initialPrimaryCitiesOpen,
+  onSelectState,
+}: Omit<AboutModalProps, 'open'>) {
+  const [primaryCitiesOpen, setPrimaryCitiesOpen] = useState(initialPrimaryCitiesOpen);
 
   return (
-    <div
-      className="no-print fixed inset-0 z-50 flex items-center justify-center bg-slate-950/55 p-3 backdrop-blur-xs sm:p-4"
-      onClick={onClose}
-    >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="about-modal-title"
-        className="flex max-h-[90vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-700 dark:bg-slate-900"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-slate-100 px-5 py-3.5 dark:border-slate-800">
-          <div className="flex min-w-0 items-center gap-3">
-            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-sky-50 text-sky-600 ring-1 ring-sky-200/80 dark:bg-sky-500/15 dark:text-sky-300 dark:ring-sky-500/30">
-              <Info size={16} />
-            </div>
-            <div className="min-w-0">
-              <h2
-                id="about-modal-title"
-                className="text-sm font-semibold text-slate-900 dark:text-white"
-              >
-                About US Weather Station
-              </h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                Data sources, attributions &amp; copyrights
-              </p>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close about modal"
-            className="cursor-pointer rounded-xl p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
-          >
-            <X size={16} />
-          </button>
+    <ModalShell
+      titleId="about-modal-title"
+      title={
+        <h2 id="about-modal-title" className="text-sm font-semibold text-slate-900 dark:text-white">
+          About US Weather Station
+        </h2>
+      }
+      subtitle="Data sources, attributions & copyrights"
+      icon={
+        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-sky-50 text-sky-600 ring-1 ring-sky-200/80 dark:bg-sky-500/15 dark:text-sky-300 dark:ring-sky-500/30">
+          <Info size={16} />
         </div>
-
-        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
+      }
+      closeLabel="Close about modal"
+      onClose={onClose}
+      maxWidthClass="max-w-xl"
+      footerLeft={
+        <span className="min-w-0 text-[11px] leading-snug text-slate-400">
+          Informational only — follow official{' '}
+          <a
+            href="https://www.weather.gov/"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="underline hover:text-slate-600 dark:hover:text-slate-300"
+          >
+            NWS alerts
+          </a>{' '}
+          during severe weather.
+        </span>
+      }
+      footerRight={
+        <button
+          type="button"
+          onClick={onClose}
+          className="cursor-pointer rounded-xl bg-slate-900 px-4 py-1.5 text-xs font-semibold text-white transition hover:bg-slate-800 dark:bg-sky-500 dark:text-slate-950 dark:hover:bg-sky-400"
+        >
+          Close
+        </button>
+      }
+    >
+      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
           <section aria-labelledby="about-sampling-heading" className="space-y-2">
             <h3
               id="about-sampling-heading"
@@ -329,30 +339,7 @@ export function AboutModal({
               </p>
             </div>
           </section>
-        </div>
-
-        <div className="flex shrink-0 items-center justify-between gap-3 border-t border-slate-100 px-5 py-3 dark:border-slate-800">
-          <span className="min-w-0 text-[11px] leading-snug text-slate-400">
-            Informational only — follow official{' '}
-            <a
-              href="https://www.weather.gov/"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="underline hover:text-slate-600 dark:hover:text-slate-300"
-            >
-              NWS alerts
-            </a>{' '}
-            during severe weather.
-          </span>
-          <button
-            type="button"
-            onClick={onClose}
-            className="ml-auto shrink-0 cursor-pointer rounded-xl bg-slate-900 px-4 py-1.5 text-xs font-semibold text-white transition hover:bg-slate-800 dark:bg-sky-500 dark:text-slate-950 dark:hover:bg-sky-400"
-          >
-            Close
-          </button>
-        </div>
       </div>
-    </div>
+    </ModalShell>
   );
 }

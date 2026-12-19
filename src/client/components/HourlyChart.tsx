@@ -13,10 +13,11 @@ import { getWmoInfo } from '../../shared/wmoCodes';
 import { formatHourShort } from '../utils/time';
 import { CloudRain } from './Icons';
 
+const MAX_CHART_POINTS = 36;
+
 interface HourlyChartProps {
   hourly: HourlyPoint[];
   unit: TempUnit;
-  maxPoints?: number;
   activeIndex?: number | null;
   emphasizePrecip?: boolean;
 }
@@ -339,10 +340,10 @@ function PlotTimeLabelsAndHits({
 export function HourlyChart({
   hourly,
   unit,
-  maxPoints = 36,
   activeIndex = null,
   emphasizePrecip = false,
 }: HourlyChartProps) {
+  const maxPoints = MAX_CHART_POINTS;
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
   const gradId = useId();
 

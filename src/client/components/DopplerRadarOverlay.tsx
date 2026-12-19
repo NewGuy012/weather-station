@@ -209,6 +209,7 @@ export function DopplerRadarOverlay({
     }
 
     const controller = new AbortController();
+    const inFlight = inFlightRef.current;
     fetchControllerRef.current = controller;
 
     return () => {
@@ -216,7 +217,7 @@ export function DopplerRadarOverlay({
       if (fetchControllerRef.current === controller) {
         fetchControllerRef.current = null;
       }
-      inFlightRef.current.clear();
+      inFlight.clear();
       activeKeyRef.current = null;
       setImageLoading(false);
     };
@@ -258,9 +259,9 @@ export function DopplerRadarOverlay({
             frame.hasHawaii ? loadRegion('hawaii', frame.timestamp) : Promise.resolve(null),
           ]);
 
-        let conusPx: Uint32Array | null = null;
-        let akPx: Uint32Array | null = null;
-        let hiPx: Uint32Array | null = null;
+        let conusPx: Uint32Array | null;
+        let akPx: Uint32Array | null;
+        let hiPx: Uint32Array | null;
 
         // When WMS GetCapabilities failed (fallback timestamps), probe CONUS before fanning out
         if (fallbackRef.current && !hasConfirmedFrameRef.current) {

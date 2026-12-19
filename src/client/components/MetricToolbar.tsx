@@ -293,7 +293,7 @@ export function MetricToolbar({
       renderIcon: (iconClass) => (
         <Radar
           size={14}
-          className={`${iconClass} ${showRadar ? 'animate-spin' : ''}`}
+          className={`${iconClass} ${showRadar ? 'motion-safe:animate-spin' : ''}`}
           style={{ animationDuration: '4s' }}
         />
       ),

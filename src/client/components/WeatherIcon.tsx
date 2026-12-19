@@ -5,7 +5,6 @@ interface WeatherIconProps {
   code: number | null | undefined;
   phenomenon?: WeatherPhenomenon;
   size?: number;
-  className?: string;
   animated?: boolean;
 }
 
@@ -349,7 +348,6 @@ export function WeatherIcon({
   code,
   phenomenon,
   size = 16,
-  className = '',
   animated = false,
 }: WeatherIconProps) {
   const resolved = phenomenon ?? (code === 96 || code === 99 ? 'hail' : getWmoInfo(code).category);
@@ -359,7 +357,7 @@ export function WeatherIcon({
       width={size}
       height={size}
       aria-hidden="true"
-      className={`shrink-0 overflow-visible ${className}`}
+      className="shrink-0 overflow-visible"
     >
       <WeatherGlyph phenomenon={resolved} animated={animated} />
     </svg>

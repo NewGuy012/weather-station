@@ -60,7 +60,7 @@ interface TopBarProps {
   onSelectPreset: (presetId: string) => void;
   onSelectCustomDates: (startDate: string, endDate: string) => void;
   statesMeta: StateMeta[];
-  onSelectState: (code: string) => void;
+  onSelectState: (code: string, city?: string) => void;
   onRefresh: () => void;
   onOpenExport: () => void;
   exportOpen?: boolean;
@@ -186,7 +186,7 @@ export function TopBar({
     const onKey = (e: KeyboardEvent) => {
       const openSearch =
         ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') ||
-        (e.key === '/' && !isEditableTarget(e.target));
+        (e.key === '/' && !e.metaKey && !e.ctrlKey && !e.altKey && !isEditableTarget(e.target));
       if (!openSearch) return;
       e.preventDefault();
       setOpenMenu('search');
@@ -198,16 +198,20 @@ export function TopBar({
 
   const searchResults = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    if (!q) return statesMeta.slice(0, 8);
-    return statesMeta
-      .filter(
-        (s) =>
-          s.name.toLowerCase().includes(q) ||
-          s.code.toLowerCase() === q ||
-          s.primaryCity.toLowerCase().includes(q) ||
-          s.cities.some((c) => c.name.toLowerCase().includes(q)),
-      )
-      .slice(0, 8);
+    if (!q) return statesMeta.slice(0, 8).map((state) => ({ state, matchedCity: undefined as string | undefined }));
+    const results: Array<{ state: StateMeta; matchedCity?: string }> = [];
+    for (const s of statesMeta) {
+      const nameMatch = s.name.toLowerCase().includes(q) || s.code.toLowerCase() === q;
+      const cityMatch = s.cities.find((c) => c.name.toLowerCase().includes(q));
+      if (nameMatch || cityMatch) {
+        results.push({
+          state: s,
+          matchedCity: cityMatch && cityMatch.name !== s.primaryCity ? cityMatch.name : undefined,
+        });
+        if (results.length >= 8) break;
+      }
+    }
+    return results;
   }, [searchQuery, statesMeta]);
 
   const localTzAbbr = useMemo(() => getLocalTimeZoneAbbr(), []);
@@ -259,12 +263,24 @@ export function TopBar({
       <Clock size={13} className={`shrink-0 ${isStale ? 'text-amber-500' : 'text-emerald-500'}`} />
       <span className="tabular-nums">{liveLabel}</span>
     </>
-  ) : (
+  ) : isLoading ? (
     <>
-      <Clock size={13} className="shrink-0 animate-pulse text-emerald-500/70" />
+      <Clock size={13} className="shrink-0 motion-safe:animate-pulse text-emerald-500/70" />
       <span className="tabular-nums text-slate-400 dark:text-slate-500">Syncing...</span>
     </>
+  ) : (
+    <>
+      <Clock size={13} className="shrink-0 text-rose-500/80" />
+      <span className="tabular-nums text-rose-600 dark:text-rose-400">Unavailable</span>
+    </>
   );
+
+  const iconBtnClass = (active: boolean) =>
+    `flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-xl border transition ${
+      active
+        ? 'border-sky-500 bg-sky-50 text-sky-700 dark:border-sky-400 dark:bg-sky-500/20 dark:text-sky-300'
+        : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700'
+    }`;
 
   return (
     <header className="no-print pointer-events-none fixed inset-x-0 top-3 z-[45] flex justify-center px-3">
@@ -330,7 +346,7 @@ export function TopBar({
                   : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
               }`}
             >
-              <Radio size={13} className={mode === 'live' ? 'animate-pulse text-emerald-500' : ''} />
+              <Radio size={13} className={mode === 'live' ? 'motion-safe:animate-pulse text-emerald-500' : ''} />
               <span className="hidden min-[860px]:inline">Live</span>
             </button>
             <button
@@ -418,6 +434,7 @@ export function TopBar({
                     <div className="mt-2 grid grid-cols-2 gap-2">
                       <input
                         type="date"
+                        aria-label="Archive start date"
                         value={customStart}
                         min={MIN_ARCHIVE_DATE}
                         max={maxArchiveDate}
@@ -426,6 +443,7 @@ export function TopBar({
                       />
                       <input
                         type="date"
+                        aria-label="Archive end date"
                         value={customEnd}
                         min={MIN_ARCHIVE_DATE}
                         max={maxArchiveDate}
@@ -464,11 +482,20 @@ export function TopBar({
               <input
                 ref={searchInputRef}
                 type="text"
+                aria-label="Find state or city"
                 value={searchQuery}
                 onFocus={() => setOpenMenu('search')}
                 onChange={(e) => {
                   setSearchQuery(e.target.value);
                   setOpenMenu('search');
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && searchResults[0]) {
+                    e.preventDefault();
+                    onSelectState(searchResults[0].state.code, searchResults[0].matchedCity);
+                    setSearchQuery('');
+                    setOpenMenu(null);
+                  }
                 }}
                 placeholder="Find state or city..."
                 className="w-full min-w-0 shrink bg-transparent text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none md:w-24 md:min-w-14 lg:w-28 xl:w-32 min-[1440px]:w-36 dark:text-slate-100"
@@ -478,89 +505,85 @@ export function TopBar({
               </kbd>
             </div>
 
-            {openMenu === 'search' && searchResults.length > 0 && (
+            {openMenu === 'search' && (searchResults.length > 0 || searchQuery.trim().length > 0) && (
               <div className="absolute top-10 right-0 z-50 w-64 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl dark:border-slate-700 dark:bg-slate-900">
-                {searchResults.map((s) => (
-                  <button
-                    key={s.code}
-                    type="button"
-                    onClick={() => {
-                      onSelectState(s.code);
-                      setSearchQuery('');
-                      setOpenMenu(null);
-                    }}
-                    className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs hover:bg-slate-100 dark:hover:bg-slate-800"
-                  >
-                    <div>
-                      <span className="font-medium text-slate-900 dark:text-slate-100">{s.name}</span>
-                      <span className="ml-1.5 text-[11px] text-slate-400">{s.primaryCity}</span>
-                    </div>
-                    <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-500 dark:bg-slate-800 dark:text-slate-400">
-                      {s.code}
-                    </span>
-                  </button>
-                ))}
+                {searchResults.length === 0 ? (
+                  <div className="px-2.5 py-2 text-center text-xs text-slate-400">
+                    No matching state or city
+                  </div>
+                ) : (
+                  searchResults.map(({ state: s, matchedCity }) => (
+                    <button
+                      key={s.code}
+                      type="button"
+                      onClick={() => {
+                        onSelectState(s.code, matchedCity);
+                        setSearchQuery('');
+                        setOpenMenu(null);
+                      }}
+                      className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs hover:bg-slate-100 dark:hover:bg-slate-800"
+                    >
+                      <div>
+                        <span className="font-medium text-slate-900 dark:text-slate-100">{s.name}</span>
+                        <span className="ml-1.5 text-[11px] text-slate-400">
+                          {matchedCity ?? s.primaryCity}
+                        </span>
+                      </div>
+                      <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-500 dark:bg-slate-800 dark:text-slate-400">
+                        {s.code}
+                      </span>
+                    </button>
+                  ))
+                )}
               </div>
             )}
           </div>
 
           <div className="order-2 flex shrink-0 items-center gap-1 sm:gap-1.5 md:order-none lg:gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                setOpenMenu(null);
-                onOpenExport();
-              }}
-              aria-label="Print or export briefing"
-              aria-expanded={exportOpen}
-              aria-haspopup="dialog"
-              title="Print / Export Briefing"
-              className={`flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-xl border transition ${
-                exportOpen
-                  ? 'border-sky-500 bg-sky-50 text-sky-700 dark:border-sky-400 dark:bg-sky-500/20 dark:text-sky-300'
-                  : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700'
-              }`}
-            >
-              <Printer size={15} />
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                setOpenMenu(null);
-                onOpenTempConditions();
-              }}
-              aria-label="Temperature Conditions"
-              aria-expanded={tempConditionsOpen}
-              aria-haspopup="dialog"
-              title="Temperature Conditions"
-              className={`flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-xl border transition ${
-                tempConditionsOpen
-                  ? 'border-sky-500 bg-sky-50 text-sky-700 dark:border-sky-400 dark:bg-sky-500/20 dark:text-sky-300'
-                  : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700'
-              }`}
-            >
-              <Thermometer size={15} />
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                setOpenMenu(null);
-                onOpenAbout?.();
-              }}
-              aria-label="About"
-              aria-expanded={aboutOpen}
-              aria-haspopup="dialog"
-              title="About, Data Sources & Copyrights"
-              className={`flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-xl border transition ${
-                aboutOpen
-                  ? 'border-sky-500 bg-sky-50 text-sky-700 dark:border-sky-400 dark:bg-sky-500/20 dark:text-sky-300'
-                  : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700'
-              }`}
-            >
-              <Info size={15} />
-            </button>
+            {(
+              [
+                {
+                  key: 'export',
+                  label: 'Print or export briefing',
+                  title: 'Print / Export Briefing',
+                  open: exportOpen,
+                  onClick: onOpenExport,
+                  Icon: Printer,
+                },
+                {
+                  key: 'temp',
+                  label: 'Temperature Conditions',
+                  title: 'Temperature Conditions',
+                  open: tempConditionsOpen,
+                  onClick: onOpenTempConditions,
+                  Icon: Thermometer,
+                },
+                {
+                  key: 'about',
+                  label: 'About',
+                  title: 'About, Data Sources & Copyrights',
+                  open: aboutOpen,
+                  onClick: () => onOpenAbout?.(),
+                  Icon: Info,
+                },
+              ] as const
+            ).map(({ key, label, title, open, onClick, Icon }) => (
+              <button
+                key={key}
+                type="button"
+                onClick={() => {
+                  setOpenMenu(null);
+                  onClick();
+                }}
+                aria-label={label}
+                aria-expanded={open}
+                aria-haspopup="dialog"
+                title={title}
+                className={iconBtnClass(open)}
+              >
+                <Icon size={15} />
+              </button>
+            ))}
 
             <div ref={settingsRef} className="relative shrink-0">
               <button
@@ -570,11 +593,7 @@ export function TopBar({
                 aria-expanded={openMenu === 'settings'}
                 aria-haspopup="dialog"
                 title="Display, Colormap & Refresh Settings"
-                className={`flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-xl border transition ${
-                  openMenu === 'settings'
-                    ? 'border-sky-500 bg-sky-50 text-sky-700 dark:border-sky-400 dark:bg-sky-500/20 dark:text-sky-300'
-                    : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700'
-                }`}
+                className={iconBtnClass(openMenu === 'settings')}
               >
                 <Settings size={15} />
               </button>

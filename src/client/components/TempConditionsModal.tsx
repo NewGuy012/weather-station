@@ -5,7 +5,6 @@ import {
   Download,
   MapPinned,
   Thermometer,
-  X,
 } from './Icons';
 import { useMemo, useState } from 'react';
 import type {
@@ -51,8 +50,8 @@ import {
 import { type ResolvedStateSlice, resolveStateSlice } from '../utils/scales';
 import { createTempCondition, getSnapshotSearchExamples } from '../utils/tempConditions';
 import { formatTimestampLabel } from '../utils/time';
-import { useDismiss } from '../utils/useDismiss';
 import { CircularProgress } from './CircularProgress';
+import { ModalShell } from './ModalShell';
 import { ForecastPreviewDayPills, TempFilterPanel, filterPillClass as pillClass } from './TempFilterPanel';
 import { WeatherIcon } from './WeatherIcon';
 
@@ -273,8 +272,12 @@ function WeatherDetailCells({ row, unit }: { row: WeatherRowData; unit: TempUnit
   );
 }
 
-export function TempConditionsModal({
-  open,
+export function TempConditionsModal(props: TempConditionsModalProps) {
+  if (!props.open) return null;
+  return <TempConditionsModalContent {...props} />;
+}
+
+function TempConditionsModalContent({
   onClose,
   filter,
   onFilterChange,
@@ -297,15 +300,11 @@ export function TempConditionsModal({
 }: TempConditionsModalProps) {
   const [sortBy, setSortBy] = useState<SortColumn>('name');
   const [sortDir, setSortDir] = useState<SortDirection>('asc');
-
-  useDismiss(open, onClose);
+  const [openedAt] = useState(() => new Date());
 
   const activeSource: TempFilterSource = filter.tempSource === 'forecast' ? 'forecast' : 'snapshot';
   const isForecast = activeSource === 'forecast';
-  const resolvedNow = useMemo(
-    () => referenceNow ?? new Date(),
-    [referenceNow, open, forecast?.fetchedAt],
-  );
+  const resolvedNow = referenceNow ?? openedAt;
   const forecastDetails = useMemo(
     () =>
       isForecast
@@ -461,8 +460,6 @@ export function TempConditionsModal({
     [isForecast, unit, filter, onFilterChange],
   );
 
-  if (!open) return null;
-
   const setTempSource = (nextSource: TempFilterSource) => {
     if (nextSource === activeSource) return;
     onFilterChange(withTempFilterSource(filter, nextSource));
@@ -521,91 +518,138 @@ export function TempConditionsModal({
   const previewOffsetArg = isForecast ? (activePreviewSlot?.offset ?? 3) : undefined;
 
   return (
-    <div
-      className="no-print fixed inset-0 z-50 flex items-center justify-center bg-slate-950/55 p-3 backdrop-blur-xs sm:p-4"
-      onClick={onClose}
-    >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="temp-conditions-modal-title"
-        className="flex max-h-[90vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-700 dark:bg-slate-900"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-3.5 dark:border-slate-800">
-          <div className="flex min-w-0 flex-1 items-center gap-3">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-sky-50 text-sky-600 ring-1 ring-sky-200/80 dark:bg-sky-500/15 dark:text-sky-300 dark:ring-sky-500/30">
-              {isForecast ? <CalendarSearch size={18} /> : <Thermometer size={18} />}
-            </div>
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <h2
-                  id="temp-conditions-modal-title"
-                  className="text-base font-semibold text-slate-900 dark:text-white"
-                >
-                  Temperature Conditions
-                </h2>
-                {isForecast
-                  ? forecast && (
-                      <DataStatusBadge
-                        cached={forecast.cached}
-                        stale={isStaleResponse(forecast)}
-                        partial={Boolean(forecast.warnings?.includes('partial-data'))}
-                      />
-                    )
-                  : dataset && (
-                      <DataStatusBadge
-                        historical={dataset.mode === 'historical'}
-                        cached={dataset.cached}
-                        stale={isStaleResponse(dataset)}
-                        partial={Boolean(dataset.warnings?.includes('partial-data'))}
-                      />
-                    )}
-              </div>
-              <p className="truncate text-xs text-slate-500 dark:text-slate-400">
-                {isForecast
-                  ? 'Query all 50 states by forecasted High, Low, or Average temperature (Today through +3 days)'
-                  : `Query all 50 states by ${snapshotContextLabel.toLowerCase()} temperature`}
-              </p>
-            </div>
-          </div>
-
-          <div className="flex shrink-0 items-center gap-2">
-            <div
-              role="group"
-              aria-label="Temperature condition data source"
-              className="flex items-center rounded-xl bg-slate-100 p-0.5 text-xs font-semibold dark:bg-slate-800"
-            >
-              <button
-                type="button"
-                onClick={() => setTempSource('snapshot')}
-                aria-pressed={!isForecast}
-                className={pillClass(!isForecast, 'flex items-center gap-1.5 px-3 py-1')}
-              >
-                <Thermometer size={12} />
-                <span>Snapshot</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setTempSource('forecast')}
-                aria-pressed={isForecast}
-                className={pillClass(isForecast, 'flex items-center gap-1.5 px-3 py-1')}
-              >
-                <CalendarSearch size={12} />
-                <span>Forecast</span>
-              </button>
-            </div>
-
+    <ModalShell
+      titleId="temp-conditions-modal-title"
+      title={
+        <div className="flex flex-wrap items-center gap-2">
+          <h2
+            id="temp-conditions-modal-title"
+            className="text-base font-semibold text-slate-900 dark:text-white"
+          >
+            Temperature Conditions
+          </h2>
+          {isForecast
+            ? forecast && (
+                <DataStatusBadge
+                  cached={forecast.cached}
+                  stale={isStaleResponse(forecast)}
+                  partial={Boolean(forecast.warnings?.includes('partial-data'))}
+                />
+              )
+            : dataset && (
+                <DataStatusBadge
+                  historical={dataset.mode === 'historical'}
+                  cached={dataset.cached}
+                  stale={isStaleResponse(dataset)}
+                  partial={Boolean(dataset.warnings?.includes('partial-data'))}
+                />
+              )}
+        </div>
+      }
+      subtitle={
+        isForecast
+          ? 'Query all 50 states by forecasted High, Low, or Average temperature (Today through +3 days)'
+          : `Query all 50 states by ${snapshotContextLabel.toLowerCase()} temperature`
+      }
+      icon={
+        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-sky-50 text-sky-600 ring-1 ring-sky-200/80 dark:bg-sky-500/15 dark:text-sky-300 dark:ring-sky-500/30">
+          {isForecast ? <CalendarSearch size={18} /> : <Thermometer size={18} />}
+        </div>
+      }
+      headerRight={
+        <div
+          role="group"
+          aria-label="Temperature condition data source"
+          className="flex items-center rounded-xl bg-slate-100 p-0.5 text-xs font-semibold dark:bg-slate-800"
+        >
+          <button
+            type="button"
+            onClick={() => setTempSource('snapshot')}
+            aria-pressed={!isForecast}
+            className={pillClass(!isForecast, 'flex items-center gap-1.5 px-3 py-1')}
+          >
+            <Thermometer size={12} />
+            <span>Snapshot</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setTempSource('forecast')}
+            aria-pressed={isForecast}
+            className={pillClass(isForecast, 'flex items-center gap-1.5 px-3 py-1')}
+          >
+            <CalendarSearch size={12} />
+            <span>Forecast</span>
+          </button>
+        </div>
+      }
+      closeLabel="Close Temperature Conditions"
+      onClose={onClose}
+      maxWidthClass="max-w-5xl"
+      footerLeft={
+        <span className="min-w-0 flex-1 truncate text-[11px] text-slate-400">
+          {isForecast
+            ? forecast
+              ? `Open-Meteo local-day forecast • Updated ${formatTimestampLabel(forecast.fetchedAt, timeZoneMode)}`
+              : 'Open-Meteo local-day forecast (Today through +3 days)'
+            : snapshotTimestamp
+              ? `${snapshotContextLabel} • ${formatTimestampLabel(snapshotTimestamp, timeZoneMode)}`
+              : '50-state snapshot'}
+          {hasMatches ? ' • Click any state row to inspect on map' : ''}
+        </span>
+      }
+      footerRight={
+        <>
+          {mapFilterActive && onClearMapFilter && (
             <button
               type="button"
-              onClick={onClose}
-              aria-label="Close Temperature Conditions"
-              className="shrink-0 cursor-pointer rounded-xl p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+              onClick={onClearMapFilter}
+              className="cursor-pointer rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-600 transition hover:bg-slate-100 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700 dark:hover:text-white"
             >
-              <X size={16} />
+              Clear Map Filter
             </button>
-          </div>
-        </div>
+          )}
+          <button
+            type="button"
+            onClick={onClose}
+            className="cursor-pointer rounded-xl px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
+          >
+            Close
+          </button>
+          {onExport && (
+            <button
+              type="button"
+              disabled={!hasMatches}
+              onClick={() => onExport(previewOffsetArg)}
+              title={
+                hasMatches
+                  ? `Send ${sortedRows.length} matched ${sortedRows.length === 1 ? 'state' : 'states'} and conditions to Export & Print`
+                  : 'Match at least one state to export or print'
+              }
+              className="flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-45 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+            >
+              <Download size={14} />
+              <span>Export</span>
+            </button>
+          )}
+          {onViewOnMap && (
+            <button
+              type="button"
+              disabled={!hasMatches}
+              onClick={() => onViewOnMap(previewOffsetArg)}
+              title={
+                hasMatches
+                  ? `Show ${sortedRows.length} matched ${sortedRows.length === 1 ? 'state' : 'states'} on the US map`
+                  : 'Match at least one state to view on map'
+              }
+              className="flex cursor-pointer items-center gap-1.5 rounded-xl bg-slate-900 px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-45 dark:bg-sky-500 dark:text-slate-950 dark:hover:bg-sky-400"
+            >
+              <MapPinned size={14} />
+              <span>View in Map</span>
+            </button>
+          )}
+        </>
+      }
+    >
 
         <div className="shrink-0 border-b border-slate-100 bg-slate-50/70 px-5 py-3.5 dark:border-slate-800 dark:bg-slate-900/60">
           <TempFilterPanel
@@ -944,70 +988,6 @@ export function TempConditionsModal({
             </>
           ) : null}
         </div>
-
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 px-5 py-3 text-[11px] text-slate-400 dark:border-slate-800">
-          <span className="min-w-0 flex-1 truncate">
-            {isForecast
-              ? forecast
-                ? `Open-Meteo local-day forecast • Updated ${formatTimestampLabel(forecast.fetchedAt, timeZoneMode)}`
-                : 'Open-Meteo local-day forecast (Today through +3 days)'
-              : snapshotTimestamp
-                ? `${snapshotContextLabel} • ${formatTimestampLabel(snapshotTimestamp, timeZoneMode)}`
-                : '50-state snapshot'}
-            {hasMatches ? ' • Click any state row to inspect on map' : ''}
-          </span>
-          <div className="ml-auto flex shrink-0 items-center gap-2">
-            {mapFilterActive && onClearMapFilter && (
-              <button
-                type="button"
-                onClick={onClearMapFilter}
-                className="cursor-pointer rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-600 transition hover:bg-slate-100 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700 dark:hover:text-white"
-              >
-                Clear Map Filter
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={onClose}
-              className="cursor-pointer rounded-xl px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
-            >
-              Close
-            </button>
-            {onExport && (
-              <button
-                type="button"
-                disabled={!hasMatches}
-                onClick={() => onExport(previewOffsetArg)}
-                title={
-                  hasMatches
-                    ? `Send ${sortedRows.length} matched ${sortedRows.length === 1 ? 'state' : 'states'} and conditions to Export & Print`
-                    : 'Match at least one state to export or print'
-                }
-                className="flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-45 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
-              >
-                <Download size={14} />
-                <span>Export</span>
-              </button>
-            )}
-            {onViewOnMap && (
-              <button
-                type="button"
-                disabled={!hasMatches}
-                onClick={() => onViewOnMap(previewOffsetArg)}
-                title={
-                  hasMatches
-                    ? `Show ${sortedRows.length} matched ${sortedRows.length === 1 ? 'state' : 'states'} on the US map`
-                    : 'Match at least one state to view on map'
-                }
-                className="flex cursor-pointer items-center gap-1.5 rounded-xl bg-slate-900 px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-45 dark:bg-sky-500 dark:text-slate-950 dark:hover:bg-sky-400"
-              >
-                <MapPinned size={14} />
-                <span>View in Map</span>
-              </button>
-            )}
-          </div>
-        </div>
-      </div>
-    </div>
+    </ModalShell>
   );
 }

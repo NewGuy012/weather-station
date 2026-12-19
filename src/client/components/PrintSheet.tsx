@@ -182,7 +182,8 @@ export const PrintSheet = memo(function PrintSheet({
                 {Math.round(detail.current.humidity)}% RH
               </div>
               <div className="text-xs text-slate-600">
-                US AQI: {detail.current.usAqi ?? 'N/A'} • UV: {detail.current.uvIndex ?? 'N/A'}
+                US AQI: {detail.current.usAqi !== null ? Math.round(detail.current.usAqi) : 'N/A'} • UV:{' '}
+                {detail.current.uvIndex !== null ? formatUv(detail.current.uvIndex) : 'N/A'}
               </div>
             </div>
           </div>

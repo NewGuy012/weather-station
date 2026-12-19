@@ -1,7 +1,9 @@
 import { AlertTriangle, CloudRain, Droplets, Wind } from './Icons';
+import { CLIMATE_NORMALS_PERIOD } from '../../shared/climateNormals';
 import type { MetricLayer, StateWeatherSnapshot, TempUnit, WeatherAlert } from '../../shared/types';
 import {
   TRACE_PRECIP_MM,
+  clamp,
   degToCompass,
   formatPrecip,
   formatPrecipProb,
@@ -44,8 +46,8 @@ export function HoverTooltip({
   const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
   const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
 
-  const left = x > vw - 276 ? x - 252 : x + 16;
-  const top = y > vh - 210 ? y - 176 : y + 16;
+  const left = clamp(x > vw - 276 ? x - 252 : x + 16, 8, Math.max(8, vw - 248));
+  const top = clamp(y > vh - 210 ? y - 176 : y + 16, 8, Math.max(8, vh - 210));
 
   const probLabel = formatPrecipProb(slice.precipitationProb);
   const hasActivePrecip = slice.precipitationMm >= TRACE_PRECIP_MM;
@@ -100,7 +102,7 @@ export function HoverTooltip({
           <div
             className={`mt-1.5 flex items-center justify-between rounded-md px-2 py-0.5 text-[10px] font-medium ${tempAnomalyBadgeClass(slice.tempAnomalyF)}`}
           >
-            <span>Vs 1991–2020 normal</span>
+            <span>Vs {CLIMATE_NORMALS_PERIOD.replace('-', '–')} normal</span>
             <span className="tabular-nums font-semibold">
               {formatTempDelta(slice.tempAnomalyF, unit, true)}
             </span>

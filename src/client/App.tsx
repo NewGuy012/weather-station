@@ -12,10 +12,12 @@ import type {
   RadarFramesResponse,
   StateCitiesWeatherResponse,
   StateDetailResponse,
+  StateWeatherSnapshot,
   StatesForecastResponse,
   TempUnit,
   ThemeMode,
   TimeZoneMode,
+  WeatherAlert,
   WeatherDatasetResponse,
   WeatherMode,
 } from '../shared/types';
@@ -92,6 +94,9 @@ function useStoredState<T>(
   return [value, setValue];
 }
 
+const EMPTY_STATES: Record<string, StateWeatherSnapshot> = {};
+const EMPTY_ALERTS: WeatherAlert[] = [];
+
 const LIVE_BACKGROUND_REFRESH_MS = 15 * 60_000;
 const MIN_VISIBILITY_RETRY_GAP_MS = 10_000;
 const COLD_RETRY_DELAY_MS = 1_500;
@@ -129,12 +134,10 @@ export function shouldApplySilentRefresh(
   return !isStaleResponse(next) || !isStaleResponse(prev) || next.fetchedAt !== prev?.fetchedAt;
 }
 
-function readInitialUrlState(): ParsedUrlState {
-  return typeof window !== 'undefined' ? parseUrlState(window.location.search) : {};
-}
-
 export function App() {
-  const [initialUrl] = useState(readInitialUrlState);
+  const [initialUrl] = useState<ParsedUrlState>(() =>
+    typeof window !== 'undefined' ? parseUrlState(window.location.search) : {},
+  );
   const initMode: WeatherMode = initialUrl.mode ?? 'live';
   const initPresetId =
     initMode === 'historical'
@@ -167,7 +170,9 @@ export function App() {
   const [dockExpanded, setDockExpanded] = useState(
     () => initMode === 'historical' || (initMode === 'live' && initialUrl.timelineIndex !== undefined),
   );
-  const [unit, setUnit] = useState<TempUnit>('F');
+  const [unit, setUnit] = useStoredState<TempUnit>('ws-unit', (saved) =>
+    saved === 'C' || saved === 'F' ? saved : 'F',
+  );
   const [metric, setMetric] = useState<MetricLayer>(() => initialUrl.metric ?? 'temperature');
   const [precipView, setPrecipView] = useState<PrecipView>(() => initialUrl.precipView ?? 'rate');
 
@@ -378,15 +383,18 @@ export function App() {
 
         const prevDataset = datasetRef.current;
         const nextIsStale = isStaleResponse(json);
+        const shouldApplyDataset = !opts.silent || shouldApplySilentRefresh(prevDataset, json);
         setErrorMsg(null);
-        if (!opts.silent || shouldApplySilentRefresh(prevDataset, json)) {
+        if (shouldApplyDataset) {
           setDataset(json);
         }
 
         const pendingTimeline = pendingUrlTimelineRef.current;
         pendingUrlTimelineRef.current = null;
 
-        if (pendingTimeline !== null) {
+        if (!shouldApplyDataset) {
+          await alertsPromise;
+        } else if (pendingTimeline !== null) {
           const clampedIdx = clamp(
             pendingTimeline,
             0,
@@ -455,7 +463,7 @@ export function App() {
   );
 
   useEffect(() => {
-    if (!isTimelinePlaying || !dataset?.timelineHours.length) return;
+    if (!tabVisible || !isTimelinePlaying || !dataset?.timelineHours.length) return;
     const total = dataset.timelineHours.length;
     const loopStart = mode === 'live' ? clamp(liveNowIndex, 0, total - 1) : 0;
     const id = window.setInterval(() => {
@@ -465,7 +473,7 @@ export function App() {
       });
     }, Math.round(520 / timelineSpeed));
     return () => window.clearInterval(id);
-  }, [mode, isTimelinePlaying, dataset, timelineSpeed, liveNowIndex]);
+  }, [tabVisible, mode, isTimelinePlaying, dataset, timelineSpeed, liveNowIndex]);
 
   // Bucket historical radar anchor to 6h intervals to avoid refetching on every 1h frame step
   const radarAnchor = useMemo(() => {
@@ -535,6 +543,7 @@ export function App() {
 
   useEffect(() => {
     if (
+      !tabVisible ||
       !showRadar ||
       !isRadarPlaying ||
       radarFramesLoading ||
@@ -549,6 +558,7 @@ export function App() {
     }, 700);
     return () => window.clearInterval(id);
   }, [
+    tabVisible,
     showRadar,
     isRadarPlaying,
     radarFramesLoading,
@@ -563,13 +573,13 @@ export function App() {
       setUnit(nextUnit);
       setExportFilter((prev) => convertExportFilterUnit(prev, unit, nextUnit));
     },
-    [unit],
+    [unit, setUnit],
   );
 
-  const handleSelectState = useCallback((code: string | null) => {
+  const handleSelectState = useCallback((code: string | null, city?: string) => {
     setFocusedAlertId(null);
     setSelectedCode(code);
-    setSelectedCity(code ? (STATE_BY_CODE[code]?.primaryCity ?? '') : '');
+    setSelectedCity(code ? (city ?? STATE_BY_CODE[code]?.primaryCity ?? '') : '');
   }, []);
 
   const detailUrl = useMemo(() => {
@@ -681,8 +691,7 @@ export function App() {
     }));
   }, []);
 
-  const handleCloseTempConditions = () => {
-    setTempConditionsOpen(false);
+  const reconcileTempMapFilter = () => {
     const hasThreshold = exportFilter.tempConditions.some(
       (c) => parseTempThreshold(c.value) !== null,
     );
@@ -693,10 +702,20 @@ export function App() {
     }
   };
 
-  const handleOpenTempConditionsFromExport = useCallback(() => {
+  const handleCloseTempConditions = () => {
+    setTempConditionsOpen(false);
+    reconcileTempMapFilter();
+  };
+
+  const handleCloseExport = () => {
+    setExportOpen(false);
+    reconcileTempMapFilter();
+  };
+
+  const handleOpenTempConditionsFromExport = () => {
     setExportOpen(false);
     setTempConditionsOpen(true);
-  }, []);
+  };
 
   const handleToggleTempMapFilter = () => {
     if (tempMapFilterEnabled) {
@@ -831,8 +850,13 @@ export function App() {
       timeZoneMode,
     ],
   );
-  const isMapForecastView = Boolean(filteredMapView?.forecastDetails);
-  const mapDisplayStates = filteredMapView ? filteredMapView.states : (dataset?.states ?? {});
+  const useUnfilteredForExport =
+    exportOpen && tempMapFilterEnabled && (exportScope !== 'custom' || exportFilter.mode === 'states');
+  const isMapForecastView = Boolean(!useUnfilteredForExport && filteredMapView?.forecastDetails);
+  const mapDisplayStates =
+    !useUnfilteredForExport && filteredMapView
+      ? filteredMapView.states
+      : (dataset?.states ?? EMPTY_STATES);
   const mapUseTimeline = isMapForecastView ? false : useTimeline;
   const mapReferenceTimestamp = isMapForecastView
     ? (filteredMapView?.forecastDetails?.previewSlot?.date ?? activeReferenceTimestamp)
@@ -844,7 +868,8 @@ export function App() {
     detailedStateMode && selectedCode && stateCitiesWeather?.code === selectedCode
       ? stateCitiesWeather
       : null;
-  const selectedAlerts = mode === 'live' && selectedCode ? alertsData?.byState[selectedCode] ?? [] : [];
+  const selectedAlerts =
+    mode === 'live' && selectedCode ? (alertsData?.byState[selectedCode] ?? EMPTY_ALERTS) : EMPTY_ALERTS;
 
   const statePhenomena = useMemo(
     () =>
@@ -881,7 +906,12 @@ export function App() {
 
   const datasetMode = dataset?.mode;
   useEffect(() => {
-    if (typeof window === 'undefined' || pendingUrlTimelineRef.current !== null || datasetMode !== mode) {
+    if (
+      typeof window === 'undefined' ||
+      isTimelinePlaying ||
+      pendingUrlTimelineRef.current !== null ||
+      datasetMode !== mode
+    ) {
       return;
     }
     const nextSearch = serializeUrlState({
@@ -903,9 +933,14 @@ export function App() {
     });
     if (window.location.search !== nextSearch) {
       const nextUrl = `${window.location.pathname}${nextSearch}${window.location.hash}`;
-      window.history.replaceState(null, '', nextUrl);
+      try {
+        window.history.replaceState(null, '', nextUrl);
+      } catch {
+        // Ignore browser history rate-limit or sandbox errors
+      }
     }
   }, [
+    isTimelinePlaying,
     datasetMode,
     mode,
     startDate,
@@ -965,10 +1000,15 @@ export function App() {
       return loadDataset({ targetMode: 'live', silent: true });
     };
 
+    const getLiveAgeMs = () => {
+      const ms = parseIsoMs(liveDataset.fetchedAt);
+      return ms !== null ? Math.max(0, Date.now() - ms) : 0;
+    };
+
     const onOnline = () => {
-      if (!isStale) return;
+      if (!isStale && getLiveAgeMs() < LIVE_BACKGROUND_REFRESH_MS) return;
       if (Date.now() - lastAutoAttemptMsRef.current < MIN_VISIBILITY_RETRY_GAP_MS) return;
-      void triggerSilentRefresh(true);
+      void triggerSilentRefresh(isStale);
     };
     window.addEventListener('online', onOnline);
 
@@ -979,10 +1019,7 @@ export function App() {
       };
     }
 
-    const liveAgeMs = (() => {
-      const ms = parseIsoMs(liveDataset.fetchedAt);
-      return ms !== null ? Math.max(0, Date.now() - ms) : 0;
-    })();
+    const liveAgeMs = getLiveAgeMs();
 
     let nextAttempt = staleRetryAttempt;
     if (resumeRefreshNeededRef.current) {
@@ -1062,9 +1099,14 @@ export function App() {
           : datasetMatch.cached
             ? 'Live Open-Meteo • Cached'
             : 'Live Open-Meteo • Fresh'
-    : mode === 'live'
-      ? 'Loading live 50-state weather...'
-      : 'Loading 50-state archive...';
+    : isLoading
+      ? mode === 'live'
+        ? 'Loading live 50-state weather...'
+        : 'Loading 50-state archive...'
+      : mode === 'live'
+        ? 'Live weather unavailable'
+        : 'Historical archive unavailable';
+  const selectedSnapshot = selectedCode ? dataset?.states[selectedCode] : undefined;
 
   return (
     <div className="relative h-full w-full overflow-hidden bg-[var(--bg-canvas)] text-[var(--text-primary)] print:h-auto print:overflow-visible print:bg-white print:text-slate-900">
@@ -1276,6 +1318,9 @@ export function App() {
                   start: startDate,
                   end: endDate,
                   presetId: activePresetId,
+                  defaultFrame: activePresetId
+                    ? HISTORICAL_PRESETS.find((p) => p.id === activePresetId)?.defaultFrameIndex
+                    : undefined,
                 })
               }
               className="rounded-xl bg-slate-900 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-slate-800 dark:bg-sky-500 dark:text-slate-950"
@@ -1286,10 +1331,10 @@ export function App() {
         )}
       </main>
 
-      {selectedCode && selectedMeta && dataset?.states[selectedCode] && (
+      {dataset && selectedCode && selectedMeta && selectedSnapshot && (
         <StateDrawer
           meta={selectedMeta}
-          snapshot={dataset.states[selectedCode]!}
+          snapshot={selectedSnapshot}
           detail={activeDetail}
           detailError={detailError}
           alerts={selectedAlerts}
@@ -1415,7 +1460,7 @@ export function App() {
 
       <ExportModal
         open={exportOpen}
-        onClose={() => setExportOpen(false)}
+        onClose={handleCloseExport}
         scope={exportScope}
         onScopeChange={setExportScope}
         format={exportFormat}

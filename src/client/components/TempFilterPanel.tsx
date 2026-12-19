@@ -439,7 +439,6 @@ export function TempFilterPanel({
               <input
                 type="number"
                 step="1"
-                inputMode="numeric"
                 value={cond.value}
                 onChange={(e) => updateCondition(cond.id, { value: e.target.value })}
                 placeholder={

@@ -25,7 +25,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import { computeTempAnomalyF } from '../../shared/climateNormals';
+import { CLIMATE_NORMALS_PERIOD, computeTempAnomalyF } from '../../shared/climateNormals';
 import { TOP_CITIES_BY_STATE } from '../../shared/topCities';
 import type {
   MetricLayer,
@@ -255,7 +255,7 @@ function AlertsSection({
         {alerts.map((al) => {
           const expanded = expandedAlertId === al.id;
           const isFocused = matchedFocusedId === al.id;
-          const style = ALERT_SEVERITY_STYLES[al.severity];
+          const style = ALERT_SEVERITY_STYLES[al.severity] ?? ALERT_SEVERITY_STYLES.Unknown;
           return (
             <div
               key={al.id}
@@ -660,6 +660,7 @@ export function StateDrawer({
   return (
     <aside
       ref={asideRef}
+      aria-label={`${meta.name} weather details`}
       style={
         isMoved
           ? { transform: `translate3d(${dragOffset.x}px, ${dragOffset.y}px, 0)` }
@@ -738,7 +739,6 @@ export function StateDrawer({
                 aria-label="Select city"
                 value={activeCityValue}
                 onChange={(e) => onSelectCity(e.target.value)}
-                onPointerDown={(e) => e.stopPropagation()}
                 className="max-w-full appearance-none rounded-lg border border-slate-200/80 bg-slate-50/90 py-1 pr-6 pl-2 text-xs font-medium text-slate-800 transition hover:border-slate-300 focus:border-sky-500 focus:outline-none dark:border-slate-700/80 dark:bg-slate-800/80 dark:text-slate-100 dark:hover:border-slate-600"
               >
                 {cityOptions.map((cityName) => (
@@ -759,7 +759,6 @@ export function StateDrawer({
             <button
               type="button"
               onClick={() => handleToggleTop10(false)}
-              onPointerDown={(e) => e.stopPropagation()}
               aria-expanded={detailedStateMode}
               aria-label={top10ToggleTitle}
               title={top10ToggleTitle}
@@ -800,7 +799,6 @@ export function StateDrawer({
             <button
               type="button"
               onClick={() => onSelectCity(meta.primaryCity)}
-              onPointerDown={(e) => e.stopPropagation()}
               className="cursor-pointer font-medium text-sky-600 hover:underline dark:text-sky-400"
             >
               {meta.primaryCity}
@@ -829,7 +827,7 @@ export function StateDrawer({
                   {heroAnomalyF !== null &&
                     (metric === 'temperatureAnomaly' || Math.abs(heroAnomalyF) >= 3) && (
                       <span
-                        title="Compared against 1991–2020 NOAA NCEI state primary-city normal"
+                        title={`Compared against ${CLIMATE_NORMALS_PERIOD.replace('-', '–')} NOAA NCEI state primary-city normal`}
                         className={`ml-1.5 inline-block rounded px-1.5 py-0.5 tabular-nums text-[10px] font-semibold ${tempAnomalyBadgeClass(heroAnomalyF)}`}
                       >
                         {formatTempDelta(heroAnomalyF, unit)} vs normal

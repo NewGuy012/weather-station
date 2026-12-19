@@ -43,7 +43,7 @@ import {
 import { formatMatchedChecks } from '../utils/forecastSearch';
 import { resolveStateSlice } from '../utils/scales';
 import { formatTimestampLabel } from '../utils/time';
-import { useDismiss } from '../utils/useDismiss';
+import { ModalShell } from './ModalShell';
 import {
   TempFilterPanel,
   filterPillClass as pillClass,
@@ -488,8 +488,12 @@ function ExportPreviewCard({
   );
 }
 
-export function ExportModal({
-  open,
+export function ExportModal(props: ExportModalProps) {
+  if (!props.open || !props.dataset) return null;
+  return <ExportModalContent {...props} dataset={props.dataset} />;
+}
+
+function ExportModalContent({
   onClose,
   scope,
   onScopeChange,
@@ -510,14 +514,11 @@ export function ExportModal({
   referenceNow,
   mapContainerRef,
   onOpenTempConditions,
-}: ExportModalProps) {
+}: ExportModalProps & { dataset: WeatherDatasetResponse }) {
   const [pngBusy, setPngBusy] = useState(false);
   const [pngError, setPngError] = useState<string | null>(null);
-  const resolvedNow = useMemo(
-    () => referenceNow ?? new Date(),
-    [referenceNow, open, forecast?.fetchedAt],
-  );
-  useDismiss(open, onClose);
+  const [openedAt] = useState(() => new Date());
+  const resolvedNow = referenceNow ?? openedAt;
 
   const setFormat = (next: ExportFormat) => {
     setPngError(null);
@@ -529,37 +530,30 @@ export function ExportModal({
     onFilterChange(next);
   };
 
-  const allSortedStates = useMemo(
-    () => (dataset ? getSortedStates(dataset.states) : []),
-    [dataset],
-  );
+  const allSortedStates = useMemo(() => getSortedStates(dataset.states), [dataset]);
 
   const context = useMemo(
     () =>
-      dataset
-        ? resolveExportContext(
-            dataset,
-            scope,
-            filter,
-            detail,
-            alerts,
-            unit,
-            timelineIndex,
-            useTimeline,
-            forecast,
-            timeZoneMode,
-            resolvedNow,
-          )
-        : null,
+      resolveExportContext(
+        dataset,
+        scope,
+        filter,
+        detail,
+        alerts,
+        unit,
+        timelineIndex,
+        useTimeline,
+        forecast,
+        timeZoneMode,
+        resolvedNow,
+      ),
     [dataset, scope, filter, detail, alerts, unit, timelineIndex, useTimeline, forecast, timeZoneMode, resolvedNow],
   );
 
   const tempRange = useMemo(
-    () => (dataset ? getStatesTempRange(dataset.states, unit, timelineIndex, useTimeline) : null),
+    () => getStatesTempRange(dataset.states, unit, timelineIndex, useTimeline),
     [dataset, unit, timelineIndex, useTimeline],
   );
-
-  if (!open || !dataset || !context) return null;
 
   const {
     activeScope,
@@ -643,7 +637,16 @@ export function ExportModal({
           JSON.stringify(
             showState && detail
               ? detail
-              : buildFilteredDatasetPayload(dataset, selection, filter, unit, forecast, timeZoneMode, resolvedNow),
+              : buildFilteredDatasetPayload(
+                  dataset,
+                  selection,
+                  filter,
+                  unit,
+                  forecast,
+                  timeZoneMode,
+                  resolvedNow,
+                  forecastDetails,
+                ),
             null,
             2,
           ),
@@ -672,38 +675,55 @@ export function ExportModal({
             ? `High-res 1950×1330 map PNG (non-matching states dimmed) • ${filenames.png}`
             : `High-res 1950×1330 map PNG • ${filenames.png}`);
 
+  const totalStatesCount =
+    isForecastSearch && forecastDetails
+      ? Object.keys(forecastDetails.forecast.states).length
+      : allSortedStates.length;
+
   return (
-    <div
-      className="no-print fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-xs"
-      onClick={onClose}
-    >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="export-modal-title"
-        className="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-700 dark:bg-slate-900"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex items-center justify-between border-b border-slate-100 px-5 py-3.5 dark:border-slate-800">
-          <div>
-            <h2 id="export-modal-title" className="text-base font-semibold text-slate-900 dark:text-white">
-              Export Weather Report
-            </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              {showState && detail
-                ? `Detailed weather briefing for ${detail.name} (${detail.code}) — choose an export format`
-                : 'Choose scope, optional state or temperature filters, and export format'}
-            </p>
-          </div>
+    <ModalShell
+      titleId="export-modal-title"
+      title={
+        <h2 id="export-modal-title" className="text-base font-semibold text-slate-900 dark:text-white">
+          Export Weather Report
+        </h2>
+      }
+      subtitle={
+        showState && detail
+          ? `Detailed weather briefing for ${detail.name} (${detail.code}) — choose an export format`
+          : 'Choose scope, optional state or temperature filters, and export format'
+      }
+      closeLabel="Close export modal"
+      onClose={onClose}
+      maxWidthClass="max-w-3xl"
+      backdropClass="bg-slate-950/50 p-4"
+      footerLeft={
+        <span title={footerHint} className="flex min-w-0 flex-1 items-center gap-1.5 text-[11px] text-slate-400">
+          <Download size={12} className="shrink-0" />
+          <span className={`truncate ${pngError ? 'text-rose-500' : ''}`}>{footerHint}</span>
+        </span>
+      }
+      footerRight={
+        <>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close export modal"
-            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800"
+            className="cursor-pointer rounded-xl px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
           >
-            <X size={16} />
+            Close
           </button>
-        </div>
+          <button
+            type="button"
+            disabled={primaryDisabled}
+            onClick={handlePrimaryExport}
+            className="flex cursor-pointer items-center gap-1.5 rounded-xl bg-slate-900 px-4 py-1.5 text-xs font-semibold text-white hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-45 dark:bg-sky-500 dark:text-slate-950 dark:hover:bg-sky-400"
+          >
+            <ActiveIcon size={14} />
+            <span>{format === 'png' && pngBusy ? 'Saving PNG...' : 'Export'}</span>
+          </button>
+        </>
+      }
+    >
 
         <div className="space-y-2.5 border-b border-slate-100 px-5 py-3 dark:border-slate-800">
           {showState && detail ? (
@@ -834,11 +854,7 @@ export function ExportModal({
                 <TempFilterPanel
                   filter={filter}
                   matchedCount={selection.states.length}
-                  totalCount={
-                    isForecastSearch && forecastDetails
-                      ? Object.keys(forecastDetails.forecast.states).length
-                      : allSortedStates.length
-                  }
+                  totalCount={totalStatesCount}
                   unit={unit}
                   tempRange={tempRange}
                   forecast={forecast}
@@ -864,11 +880,7 @@ export function ExportModal({
             selection={selection}
             forecastDetails={isForecastSearch ? forecastDetails : null}
             stateAlerts={stateAlerts}
-            totalStatesCount={
-              isForecastSearch && forecastDetails
-                ? Object.keys(forecastDetails.forecast.states).length
-                : allSortedStates.length
-            }
+            totalStatesCount={totalStatesCount}
             previewTitle={previewTitle}
             pngTitle={pngTitle}
             pngFilename={filenames.png}
@@ -879,32 +891,6 @@ export function ExportModal({
             isDark={isDark}
           />
         </div>
-
-        <div className="flex shrink-0 items-center justify-between gap-3 border-t border-slate-100 px-5 py-3 dark:border-slate-800">
-          <span title={footerHint} className="flex min-w-0 flex-1 items-center gap-1.5 text-[11px] text-slate-400">
-            <Download size={12} className="shrink-0" />
-            <span className={`truncate ${pngError ? 'text-rose-500' : ''}`}>{footerHint}</span>
-          </span>
-          <div className="ml-auto flex shrink-0 items-center gap-2">
-            <button
-              type="button"
-              onClick={onClose}
-              className="cursor-pointer rounded-xl px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
-            >
-              Close
-            </button>
-            <button
-              type="button"
-              disabled={primaryDisabled}
-              onClick={handlePrimaryExport}
-              className="flex cursor-pointer items-center gap-1.5 rounded-xl bg-slate-900 px-4 py-1.5 text-xs font-semibold text-white hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-45 dark:bg-sky-500 dark:text-slate-950 dark:hover:bg-sky-400"
-            >
-              <ActiveIcon size={14} />
-              <span>{format === 'png' && pngBusy ? 'Saving PNG...' : 'Export'}</span>
-            </button>
-          </div>
-        </div>
-      </div>
-    </div>
+    </ModalShell>
   );
 }

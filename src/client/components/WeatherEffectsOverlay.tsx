@@ -452,6 +452,20 @@ export function WeatherEffectsOverlay({
 
     const reducedMotion = Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
 
+    const initLightning = (zone: ActiveRenderZone) => ({
+      cooldown: reducedMotion ? 0 : 0.25 + Math.random() * 2.2,
+      strikeElapsed: reducedMotion ? 0.06 : -1,
+      strikeDuration: 0.42,
+      segments: reducedMotion
+        ? generateLightningSegments(
+            zone.cloudAnchors[0]![0],
+            zone.cloudAnchors[0]![1],
+            clamp(zone.height * 0.48, 18, 48),
+            4,
+          )
+        : [],
+    });
+
     const syncZoneRuntime = (zone: ActiveRenderZone): ZoneRuntime => {
       let rt = runtimeMapRef.current.get(zone.key);
       const targetCount = targetParticleCount(zone);
@@ -461,19 +475,7 @@ export function WeatherEffectsOverlay({
           alpha: reducedMotion ? 1 : 0.05,
           particles: Array.from({ length: targetCount }, () => createParticle(zone, true)),
           splashes: [],
-          lightning: {
-            cooldown: reducedMotion ? 0 : 0.25 + Math.random() * 2.2,
-            strikeElapsed: reducedMotion ? 0.06 : -1,
-            strikeDuration: 0.42,
-            segments: reducedMotion
-              ? generateLightningSegments(
-                  zone.cloudAnchors[0]![0],
-                  zone.cloudAnchors[0]![1],
-                  clamp(zone.height * 0.48, 18, 48),
-                  4,
-                )
-              : [],
-          },
+          lightning: initLightning(zone),
         };
         runtimeMapRef.current.set(zone.key, rt);
         return rt;
@@ -482,8 +484,7 @@ export function WeatherEffectsOverlay({
       if (rt.phenomenon !== zone.statePhenomenon.phenomenon) {
         rt.phenomenon = zone.statePhenomenon.phenomenon;
         rt.splashes = [];
-        rt.lightning.strikeElapsed = -1;
-        rt.lightning.cooldown = 0.2 + Math.random() * 1.4;
+        rt.lightning = initLightning(zone);
       }
 
       while (rt.particles.length < targetCount) {

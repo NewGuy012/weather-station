@@ -343,9 +343,10 @@ export function BroadcastDock({
               <div className="flex items-center gap-2">
                 <input
                   type="range"
+                  aria-label="Radar frame timeline"
                   min={0}
                   max={radarFrames.length - 1}
-                  value={radarFrameIndex}
+                  value={Math.min(radarFrameIndex, radarFrames.length - 1)}
                   onChange={(e) => onRadarFrameChange(Number(e.target.value))}
                   className="h-1.5 flex-1 cursor-pointer accent-sky-500"
                 />
@@ -436,9 +437,10 @@ export function BroadcastDock({
 
               <input
                 type="range"
+                aria-label={isLive ? 'Forecast timeline' : 'Historical archive timeline'}
                 min={0}
                 max={timelineHours.length - 1}
-                value={timelineIndex}
+                value={Math.min(timelineIndex, timelineHours.length - 1)}
                 onChange={(e) => onTimelineChange(Number(e.target.value))}
                 className="h-1.5 min-w-0 flex-1 cursor-pointer accent-slate-900 dark:accent-sky-400"
               />

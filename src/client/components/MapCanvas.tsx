@@ -26,6 +26,7 @@ import {
   DEFAULT_ZOOM,
   INITIAL_MAP_VIEW,
   type MapViewState,
+  type PlacedRect,
   type StageSize,
   ZOOM_BUTTON_STEP,
   clampPan,
@@ -39,6 +40,7 @@ import {
   isViewModified,
   layoutCityMarkerOffsets,
   panByOffset,
+  rectOverlapArea,
   zoomViewState,
 } from '../utils/mapViewport';
 import {
@@ -63,27 +65,6 @@ import {
 
 const EMPTY_ALERTS: Record<string, WeatherAlert[]> = {};
 const ZOOMED_CITY_LABEL_MIN_ZOOM = 1.65;
-
-interface ScreenRect {
-  left: number;
-  top: number;
-  right: number;
-  bottom: number;
-}
-
-function overlapsAnyRect(rect: ScreenRect, existing: readonly ScreenRect[]): boolean {
-  for (const prev of existing) {
-    if (
-      rect.left < prev.right &&
-      rect.right > prev.left &&
-      rect.top < prev.bottom &&
-      rect.bottom > prev.top
-    ) {
-      return true;
-    }
-  }
-  return false;
-}
 
 const ALERT_SEVERITY_STYLE: Record<string, { fill: string; stroke: string; pulse?: boolean }> =
   toNullProto({
@@ -242,6 +223,7 @@ export function MapCanvas({
   const stageElRef = useRef<HTMLDivElement | null>(null);
   const spacePanAnchorRef = useRef<{ x: number; y: number } | null>(null);
   const suppressClickRef = useRef(false);
+  const suppressClickTimerRef = useRef<number | null>(null);
   const spaceHeldRef = useRef(spaceHeld);
   spaceHeldRef.current = spaceHeld;
   const viewRef = useRef(view);
@@ -351,7 +333,11 @@ export function MapCanvas({
       if (canceled) {
         suppressClickRef.current = false;
       } else if (shouldSuppress) {
-        window.setTimeout(() => {
+        if (suppressClickTimerRef.current !== null) {
+          window.clearTimeout(suppressClickTimerRef.current);
+        }
+        suppressClickTimerRef.current = window.setTimeout(() => {
+          suppressClickTimerRef.current = null;
           suppressClickRef.current = false;
         }, 0);
       }
@@ -360,12 +346,25 @@ export function MapCanvas({
   const dragActiveRef = useRef(dragActive);
   dragActiveRef.current = dragActive;
 
+  useEffect(
+    () => () => {
+      if (suppressClickTimerRef.current !== null) {
+        window.clearTimeout(suppressClickTimerRef.current);
+      }
+    },
+    [],
+  );
+
   const handlePointerDown = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
       const isMiddleButton = e.button === 1;
       if (!isMiddleButton && e.button !== 0) return;
       if (isInteractiveTarget(e.target)) return;
 
+      if (suppressClickTimerRef.current !== null) {
+        window.clearTimeout(suppressClickTimerRef.current);
+        suppressClickTimerRef.current = null;
+      }
       const startedInPanMode = spaceHeldRef.current || isMiddleButton;
       if (startedInPanMode) {
         e.preventDefault();
@@ -620,7 +619,7 @@ export function MapCanvas({
     if (view.zoom < ZOOMED_CITY_LABEL_MIN_ZOOM) return [];
 
     const z = view.zoom;
-    const placed: ScreenRect[] = [];
+    const placed: PlacedRect[] = [];
     for (const item of geometries) {
       if (!stateVisuals[item.meta.code]) continue;
       if (detailedStateMode && item.meta.code === selectedCode) continue;
@@ -682,13 +681,13 @@ export function MapCanvas({
         const oy = dir * (boxH / 2 + 6);
         const sx = px * z;
         const sy = py * z + oy;
-        const rect: ScreenRect = {
+        const rect: PlacedRect = {
           left: sx - boxW / 2 - 2,
           top: sy - boxH / 2 - 2,
           right: sx + boxW / 2 + 2,
           bottom: sy + boxH / 2 + 2,
         };
-        if (!overlapsAnyRect(rect, placed)) {
+        if (!placed.some((prev) => rectOverlapArea(rect, prev) > 0)) {
           placed.push(rect);
           chosenOy = oy;
           showLabel = true;
@@ -978,6 +977,16 @@ export function MapCanvas({
                     </text>
                     {hasPrecipDot && (
                       <circle cx={-19} cy={-5.5} r={2.3} fill="#38bdf8" stroke="#ffffff" strokeWidth={0.8} />
+                    )}
+                    {hasAlerts && (
+                      <circle
+                        cx={19.5}
+                        cy={showBadge ? 6.5 : -6.5}
+                        r={2.5}
+                        fill="#ef4444"
+                        stroke="#ffffff"
+                        strokeWidth={0.8}
+                      />
                     )}
                     {showBadge && (
                       <g transform="translate(23, -6) scale(0.46)">

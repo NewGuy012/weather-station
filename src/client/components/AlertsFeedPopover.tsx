@@ -90,7 +90,7 @@ export function AlertsFeedPopover({
           </div>
         ) : (
           visibleAlerts.map((al) => {
-            const style = ALERT_SEVERITY_STYLES[al.severity];
+            const style = ALERT_SEVERITY_STYLES[al.severity] ?? ALERT_SEVERITY_STYLES.Unknown;
             const shownStates = al.states.slice(0, 3);
             const extraStates = al.states.length - shownStates.length;
             return (
