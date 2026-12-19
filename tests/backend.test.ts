@@ -299,6 +299,7 @@ describe('Providers & Shared Utilities', () => {
       try {
         let inFlightNow = 0;
         let maxInFlight = 0;
+        let aqBatchCalls = 0;
         const batchCurrentFields: string[] = [];
         const batchDailyFields: string[] = [];
         globalThis.fetch = (async (input: RequestInfo | URL) => {
@@ -308,7 +309,11 @@ describe('Providers & Shared Utilities', () => {
             const urlObj = new URL(String(input));
             const lats = (urlObj.searchParams.get('latitude') ?? '').split(',').filter(Boolean);
             await Promise.resolve();
-            if (urlObj.hostname === 'air-quality-api.open-meteo.com' || lats.length === 16) {
+            if (urlObj.hostname === 'air-quality-api.open-meteo.com') {
+              aqBatchCalls += 1;
+              return new Response('fail', { status: 400 });
+            }
+            if (lats.length === 16) {
               return new Response('fail', { status: 400 });
             }
             batchCurrentFields.push(urlObj.searchParams.get('current') ?? '');
@@ -330,6 +335,7 @@ describe('Providers & Shared Utilities', () => {
         expect(merged.states[US_STATES[0]!.code]?.current.temperatureF).toBe(71);
         expect(merged.states[US_STATES[49]!.code]?.current.temperatureF).toBe(56);
         expect(merged.warnings).toEqual(['partial-data', 'aq-unavailable']);
+        expect(aqBatchCalls).toBe(2);
         expect(maxInFlight).toBeLessThanOrEqual(4);
         expect(batchCurrentFields[0]).not.toContain('dew_point_2m');
         expect(batchCurrentFields[0]).not.toContain('surface_pressure');

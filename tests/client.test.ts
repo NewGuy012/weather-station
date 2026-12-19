@@ -1,8 +1,9 @@
 import { describe, expect, test } from 'bun:test';
 import { type ComponentProps, createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { App, shouldApplySilentRefresh } from '../src/client/App';
+import { App, getColdLoadRetryDelayMs, shouldApplySilentRefresh } from '../src/client/App';
 import {
+  ApiRequestError,
   MAX_STALE_AUTO_RETRIES,
   STALE_RETRY_DELAYS_MS,
   fetchCachedApiJson,
@@ -523,6 +524,10 @@ describe('Viewport, Geometry, URL State & Client Helpers', () => {
     expect(getStaleRetryDelayMs(1)).toBe(60_000);
     expect(getStaleRetryDelayMs(2)).toBe(120_000);
     expect(getStaleRetryDelayMs(MAX_STALE_AUTO_RETRIES)).toBe(120_000);
+    expect(getColdLoadRetryDelayMs(new ApiRequestError('rate limited', 503, 30_000))).toBeNull();
+    expect(getColdLoadRetryDelayMs(new ApiRequestError('rate limited', 503, 3_000))).toBe(3_000);
+    expect(getColdLoadRetryDelayMs(new ApiRequestError('timeout', 504))).toBe(1_500);
+    expect(getColdLoadRetryDelayMs(new ApiRequestError('bad', 400))).toBeNull();
 
     const freshSnap = { ...dataset, fetchedAt: '2026-12-01T18:00:00Z', stale: undefined, warnings: undefined };
     const staleSameTime: WeatherDatasetResponse = { ...freshSnap, stale: true, warnings: ['stale-cache'] };
@@ -534,10 +539,15 @@ describe('Viewport, Geometry, URL State & Client Helpers', () => {
 
     const origFetch = globalThis.fetch;
     const calls: Array<{ url: string; cache?: RequestCache }> = [];
-    let replyMode: 'fresh' | 'stale' | 'bad-json' = 'fresh';
+    let replyMode: 'fresh' | 'stale' | 'bad-json' | 'rate-limit' = 'fresh';
     globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
       calls.push({ url: String(input), cache: init?.cache });
       if (replyMode === 'bad-json') return Promise.resolve(new Response('<html>502</html>', { status: 200 }));
+      if (replyMode === 'rate-limit') {
+        return Promise.resolve(
+          Response.json({ error: 'rate limited' }, { status: 503, headers: { 'Retry-After': '12' } }),
+        );
+      }
       if (replyMode === 'stale') {
         return Promise.resolve(
           Response.json({ ok: true, stale: true, warnings: ['stale-cache'] }, { headers: { 'Cache-Control': 'no-store' } }),
@@ -563,6 +573,13 @@ describe('Viewport, Geometry, URL State & Client Helpers', () => {
 
       replyMode = 'bad-json';
       await expect(fetchCachedApiJson('/api/test-bad-json', { ttlMs: 60_000 })).rejects.toThrow(/Invalid JSON/);
+
+      replyMode = 'rate-limit';
+      await expect(fetchCachedApiJson('/api/test-rate-limit', { ttlMs: 60_000 })).rejects.toMatchObject({
+        name: 'ApiRequestError',
+        status: 503,
+        retryAfterMs: 12_000,
+      });
 
       // Concurrent uncached callers share one in-flight fetch; aborting one rejects only that caller
       replyMode = 'fresh';

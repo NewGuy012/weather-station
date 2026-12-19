@@ -371,17 +371,23 @@ describe('API Router & Security', () => {
           return Promise.resolve(Response.json({ error: true, reason: 'rate limit' }));
         }) as unknown as typeof fetch;
 
-        expect((await handleApiRequest(new Request('http://localhost/api/states?mode=live'), cache))?.status).toBe(502);
+        expect((await handleApiRequest(new Request('http://localhost/api/states?mode=live'), cache))?.status).toBe(503);
         expect(redirectModes.length).toBeGreaterThan(0);
         expect(redirectModes.every((m) => m === 'manual')).toBe(true);
         expect(await cache.getJson('live:states')).toBeNull();
 
         const callsBeforeCooldownCheck = redirectModes.length;
-        const cooled502Res = await handleApiRequest(new Request('http://localhost/api/states?mode=live'), cache);
-        expect(cooled502Res?.status).toBe(502);
-        expect(Number(cooled502Res?.headers.get('Retry-After'))).toBeGreaterThan(0);
+        const cooled503Res = await handleApiRequest(new Request('http://localhost/api/states?mode=live'), cache);
+        expect(cooled503Res?.status).toBe(503);
+        expect(((await cooled503Res?.json()) as { error: string }).error).toContain('rate-limited');
+        expect(Number(cooled503Res?.headers.get('Retry-After'))).toBeGreaterThan(0);
         expect(redirectModes.length).toBe(callsBeforeCooldownCheck);
         clearApiCooldowns();
+
+        globalThis.fetch = (() => Promise.reject(new DOMException('timed out', 'TimeoutError'))) as unknown as typeof fetch;
+        const timeoutRes = await handleApiRequest(new Request('http://localhost/api/states?mode=live'), cache);
+        expect(timeoutRes?.status).toBe(504);
+        expect(((await timeoutRes?.json()) as { error: string }).error).toContain('timed out');
 
         globalThis.fetch = ((_input: RequestInfo | URL, init?: RequestInit) => {
           expect(init?.redirect).toBe('manual');
@@ -423,6 +429,62 @@ describe('API Router & Security', () => {
         expect(histAkRes?.status).toBe(404);
         expect(histRadarCalls).toBe(0);
       } finally {
+        clearApiCooldowns();
+        globalThis.fetch = origFetch;
+      }
+    });
+  });
+
+  test('does not share in-flight promises across requests so stalled requests cannot poison retries', async () => {
+    clearWorkerMemoryCache();
+    clearApiCooldowns();
+    const cache = new WorkerWeatherCache();
+    const origFetch = globalThis.fetch;
+    const releaseStalled: Array<() => void> = [];
+    let markFirstStarted!: () => void;
+    const firstStarted = new Promise<void>((resolve) => {
+      markFirstStarted = resolve;
+    });
+    let attempt = 0;
+
+    globalThis.fetch = ((input: RequestInfo | URL) => {
+      const reqUrl = new URL(typeof input === 'string' ? input : input.toString());
+      if (attempt === 0) {
+        markFirstStarted();
+        return new Promise<Response>((resolve) => {
+          releaseStalled.push(() => resolve(new Response('aborted', { status: 400 })));
+        });
+      }
+      if (reqUrl.hostname === 'air-quality-api.open-meteo.com') {
+        return Promise.resolve(Response.json({ error: true, reason: 'skip aq' }, { status: 400 }));
+      }
+      const count = (reqUrl.searchParams.get('latitude') ?? '').split(',').filter(Boolean).length;
+      return Promise.resolve(
+        Response.json(
+          Array.from({ length: count }, () => ({
+            latitude: 34.05,
+            longitude: -118.24,
+            current: { time: '2026-12-01T18:00', temperature_2m: 67 },
+            hourly: { time: ['2026-12-01T18:00'], temperature_2m: [67] },
+            daily: { time: ['2026-12-01'], temperature_2m_max: [70], temperature_2m_min: [55] },
+          })),
+        ),
+      );
+    }) as unknown as typeof fetch;
+
+    await withMutedConsole(async () => {
+      try {
+        const stalledReq = handleApiRequest(new Request('http://localhost/api/states?mode=live'), cache);
+        await firstStarted;
+        expect(releaseStalled.length).toBeGreaterThan(0);
+
+        attempt = 1;
+        const retryRes = await handleApiRequest(new Request('http://localhost/api/states?mode=live'), cache);
+        expect(retryRes?.status).toBe(200);
+        for (const release of releaseStalled) release();
+        await stalledReq;
+      } finally {
+        for (const release of releaseStalled) release();
         clearApiCooldowns();
         globalThis.fetch = origFetch;
       }
@@ -570,7 +632,7 @@ describe('Cloudflare Worker Entrypoint & Cache', () => {
         await Promise.allSettled(waitUntilOps);
         waitUntilOps.length = 0;
 
-        expect(kvPuts.some((p) => p.key === 'json:live:states' && p.expirationTtl === 22_500)).toBe(true);
+        expect(kvPuts.some((p) => p.key === 'json:live:states' && p.expirationTtl === 87_300)).toBe(true);
         const callsAfterLive = upstreamCalls;
 
         clearWorkerMemoryCache();
@@ -594,7 +656,7 @@ describe('Cloudflare Worker Entrypoint & Cache', () => {
         expect(Object.keys(fcJson.states)).toHaveLength(50);
         await Promise.allSettled(waitUntilOps);
         waitUntilOps.length = 0;
-        expect(kvPuts.some((p) => p.key === 'json:live:forecast:states' && p.expirationTtl === 22_500)).toBe(true);
+        expect(kvPuts.some((p) => p.key === 'json:live:forecast:states' && p.expirationTtl === 87_300)).toBe(true);
 
         const fcHead = await workerApp.fetch(
           new Request('http://localhost/api/forecast/states', { method: 'HEAD' }),

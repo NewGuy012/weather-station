@@ -14,6 +14,17 @@ export const MAX_STALE_AUTO_RETRIES = 6;
 const apiClientCache = new Map<string, { data: unknown; fetchedAt: number; ttlMs: number | null }>();
 const inFlightRequests = new Map<string, Promise<unknown>>();
 
+export class ApiRequestError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+    readonly retryAfterMs?: number,
+  ) {
+    super(message);
+    this.name = 'ApiRequestError';
+  }
+}
+
 export function isAbortError(err: unknown): boolean {
   return err instanceof DOMException && err.name === 'AbortError';
 }
@@ -99,7 +110,10 @@ async function fetchAndCacheJson<T>(
   });
   if (!res.ok) {
     const err = (await res.json().catch(() => ({}))) as { error?: string };
-    throw new Error(err.error ?? `Request failed (${res.status})`);
+    const retrySec = Number(res.headers.get('Retry-After'));
+    const retryAfterMs =
+      Number.isFinite(retrySec) && retrySec > 0 ? Math.round(retrySec * 1000) : undefined;
+    throw new ApiRequestError(err.error ?? `Request failed (${res.status})`, res.status, retryAfterMs);
   }
   let data: T;
   try {

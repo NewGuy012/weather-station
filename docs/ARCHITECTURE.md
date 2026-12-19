@@ -31,13 +31,13 @@ flowchart LR
 
 ## API, Caching & Resilience
 
-To absorb public rate limits and Worker connection caps without API keys, requests flow through four cache tiers, in-flight coalescing, and per-key rate-limit cooldowns:
+To absorb public rate limits and Worker connection caps without API keys, requests flow through four cache tiers and per-key rate-limit cooldowns (with request-scoped server fetches to stay isolate-safe under Cloudflare Workers, and in-flight deduplication in the browser):
 
 | Tier | Location | Scope & Retention |
 | :--- | :--- | :--- |
 | **Browser** | `src/client/utils/apiClient.ts` | Up to 30 in-memory entries + in-flight deduplication; honors `Cache-Control` `max-age` |
 | **L1 Memory** | `src/worker/cache.ts` | 32 JSON entries and up to 16 MB of radar PNG blobs per Worker isolate |
-| **L2 Edge** | `caches.default` | Regional POP cache; keeps live weather through expiry + 6h grace (7d for historical) |
+| **L2 Edge** | `caches.default` | Regional POP cache; keeps live weather through expiry + 24h grace (7d for historical) |
 | **L3 KV** | `WEATHER_CACHE` binding | Durable storage across cold starts for `live:states`, `live:forecast:states`, and presets |
 
 ### Endpoints (`src/server/api.ts`)
@@ -45,8 +45,8 @@ To absorb public rate limits and Worker connection caps without API keys, reques
 | Endpoint | Purpose | Cache Policy |
 | :--- | :--- | :--- |
 | `GET /api/health` | Health probe | `no-store` |
-| `GET /api/states` | 50-state snapshot & timeline (`Now → +72h` or archive; default preset reads `seedHistorical.json`) | Live: 15m (+6h grace, KV); Archive: immutable |
-| `GET /api/forecast/states` | 50-state 5-day daily summaries for Temperature Conditions | Live: 15m (+6h grace, KV) |
+| `GET /api/states` | 50-state snapshot & timeline (`Now → +72h` or archive; default preset reads `seedHistorical.json`) | Live: 15m (+24h grace, KV); Archive: immutable |
+| `GET /api/forecast/states` | 50-state 5-day daily summaries for Temperature Conditions | Live: 15m (+24h grace, KV) |
 | `GET /api/state/:code` | Hourly + daily forecast/archive (+ optional NWS alerts) for one state/city | Live: 15m; Archive: immutable |
 | `GET /api/state/:code/cities` | Snapshot + timeline for the top 10 cities in `:code` | Live: 15m; Archive: immutable |
 | `GET /api/alerts` | Active US NWS alerts by state + sanitized GeoJSON polygons | 5m TTL, no stale grace |
@@ -55,7 +55,7 @@ To absorb public rate limits and Worker connection caps without API keys, reques
 
 **Key safeguards:**
 - **Chunked waves:** `openMeteo.ts` fetches 50 states in chunks of 17 (max 2 concurrent per wave) and backfills partial failures from cache (`partial-data` warning).
-- **Graceful fallback:** On upstream failure or HTTP `429`, the router enforces bounded cooldowns and serves stale cache within the 6h grace window when available.
+- **Graceful fallback:** On upstream failure or HTTP `429`, the router enforces bounded cooldowns, classifies rate limits (`503` + `Retry-After`) and timeouts (`504`), fast-fails optional AQ (`4s` live batch timeout, skipped on later waves after failure), and serves stale cache within the 24h grace window when available.
 - **Hardened I/O & headers:** Upstream fetches refuse redirects (`redirect: 'manual'`), cap response bytes, and sanitize NWS GeoJSON depth (`MAX_GEO_DEPTH = 4`). Responses enforce strict CSP, `nosniff`, `X-Frame-Options: DENY`, and HSTS (`dist/client/_headers` emitted at build time).
 
 ## Frontend & Map Rendering

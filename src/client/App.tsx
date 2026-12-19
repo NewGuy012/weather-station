@@ -23,6 +23,7 @@ import { clamp, isStaleResponse, parseIsoMs } from '../shared/units';
 import { classifyStatesPhenomena, hasActiveMapFx } from '../shared/weatherPhenomena';
 import {
   ALERTS_CLIENT_TTL_MS,
+  ApiRequestError,
   LIVE_CLIENT_TTL_MS,
   MAX_STALE_AUTO_RETRIES,
   RADAR_FRAMES_CLIENT_TTL_MS,
@@ -93,6 +94,33 @@ function useStoredState<T>(
 
 const LIVE_BACKGROUND_REFRESH_MS = 15 * 60_000;
 const MIN_VISIBILITY_RETRY_GAP_MS = 10_000;
+const COLD_RETRY_DELAY_MS = 1_500;
+const MAX_COLD_RETRY_AFTER_MS = 5_000;
+
+export function getColdLoadRetryDelayMs(err: unknown): number | null {
+  if (isAbortError(err)) return null;
+  if (err instanceof ApiRequestError) {
+    if (err.status >= 400 && err.status < 500) return null;
+    if (err.status === 503 && (err.retryAfterMs ?? 0) > MAX_COLD_RETRY_AFTER_MS) return null;
+    if (err.retryAfterMs !== undefined) return Math.min(MAX_COLD_RETRY_AFTER_MS, err.retryAfterMs);
+  }
+  return COLD_RETRY_DELAY_MS;
+}
+
+function waitWithAbort(ms: number, signal: AbortSignal): Promise<boolean> {
+  if (signal.aborted) return Promise.resolve(false);
+  return new Promise((resolve) => {
+    const id = window.setTimeout(() => {
+      signal.removeEventListener('abort', onAbort);
+      resolve(true);
+    }, ms);
+    const onAbort = () => {
+      window.clearTimeout(id);
+      resolve(false);
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+  });
+}
 
 export function shouldApplySilentRefresh(
   prev: WeatherDatasetResponse | null,
@@ -325,10 +353,27 @@ export function App() {
                 })
             : null;
 
-        const json = await fetchCachedApiJson<WeatherDatasetResponse>(
-          `/api/states?${params.toString()}`,
-          { signal: controller.signal, ttlMs, forceRefresh: opts.refresh },
-        );
+        const datasetUrl = `/api/states?${params.toString()}`;
+        let json: WeatherDatasetResponse;
+        try {
+          json = await fetchCachedApiJson<WeatherDatasetResponse>(datasetUrl, {
+            signal: controller.signal,
+            ttlMs,
+            forceRefresh: opts.refresh,
+          });
+        } catch (err) {
+          const retryDelayMs =
+            opts.targetMode === 'live' && !opts.silent && !opts.refresh && !datasetRef.current
+              ? getColdLoadRetryDelayMs(err)
+              : null;
+          if (retryDelayMs === null || !(await waitWithAbort(retryDelayMs, controller.signal))) {
+            throw err;
+          }
+          json = await fetchCachedApiJson<WeatherDatasetResponse>(datasetUrl, {
+            signal: controller.signal,
+            ttlMs,
+          });
+        }
         if (controller.signal.aborted) return;
 
         const prevDataset = datasetRef.current;

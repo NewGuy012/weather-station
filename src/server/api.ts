@@ -21,7 +21,13 @@ import type {
 import { clamp } from '../shared/units';
 import type { WorkerWeatherCache } from '../worker/cache';
 import seedHistorical from './data/seedHistorical.json';
-import { RateLimitError, getUpstreamRetryDelayMs, isRateLimitError, logUpstreamWarning } from './providers/http';
+import {
+  RateLimitError,
+  getUpstreamRetryDelayMs,
+  isRateLimitError,
+  isTimeoutError,
+  logUpstreamWarning,
+} from './providers/http';
 import { fetchActiveNwsAlerts } from './providers/nws';
 import {
   fetchAllStatesForecast,
@@ -36,7 +42,7 @@ import { fetchLiveRadarFrames, fetchRadarImagePng } from './providers/radar';
 const LIVE_WEATHER_TTL_MS = 15 * 60_000;
 const PARTIAL_LIVE_TTL_MS = 2 * 60_000;
 const ALERTS_TTL_MS = 5 * 60_000;
-const WEATHER_STALE_GRACE_MS = 6 * 60 * 60_000;
+const WEATHER_STALE_GRACE_MS = 24 * 60 * 60_000;
 const NO_STALE_GRACE_MS = 0;
 const RADAR_FRAMES_TTL_MS = 3 * 60_000;
 const RADAR_FALLBACK_TTL_MS = 30_000;
@@ -60,7 +66,6 @@ interface UpstreamCooldownEntry {
   rateLimited: boolean;
 }
 
-const inFlight = new Map<string, Promise<unknown>>();
 const upstreamCooldowns = new Map<string, UpstreamCooldownEntry>();
 
 export function clearApiCooldowns(): void {
@@ -179,16 +184,6 @@ function resolveHistoricalRange(url: URL):
   const endDate = endParam ?? startParam ?? DEFAULT_HISTORICAL_PRESET.endDate;
   const err = validateArchiveDateRange(startDate, endDate);
   return err ? { ok: false, error: jsonError(400, err) } : { ok: true, startDate, endDate };
-}
-
-function coalesce<T>(key: string, fn: () => Promise<T>): Promise<T> {
-  const existing = inFlight.get(key) as Promise<T> | undefined;
-  if (existing) return existing;
-  const promise = fn().finally(() => {
-    inFlight.delete(key);
-  });
-  inFlight.set(key, promise);
-  return promise;
 }
 
 interface CachePolicy<T> {
@@ -317,29 +312,32 @@ async function getOrCache<T>(
   }
 
   try {
-    const fresh = await coalesce(key, async () => {
-      const val = await fetcher(hit?.value);
-      const resolvedTtl = typeof policy.ttlMs === 'function' ? policy.ttlMs(val) : policy.ttlMs;
-      const writeTime = Date.now();
-      const degraded = hasDegradedWarning((val as { warnings?: DataWarning[] } | null)?.warnings);
-      await cache.setJson(
-        key,
-        val,
-        resolvedTtl,
-        writeTime,
-        policy.staleGraceMs,
-        policy.kv
-          ? {
-              persistKv: true,
-              minWriteIntervalMs: policy.kv.minWriteIntervalMs,
-              degraded,
-            }
-          : undefined,
-      );
-      return { val, expiresAt: resolvedTtl === null ? null : writeTime + resolvedTtl };
-    });
+    // Keep fetches request-scoped; sharing promises across Worker requests triggers handle_cross_request_promise_resolution errors
+    const val = await fetcher(hit?.value);
+    const resolvedTtl = typeof policy.ttlMs === 'function' ? policy.ttlMs(val) : policy.ttlMs;
+    const writeTime = Date.now();
+    const degraded = hasDegradedWarning((val as { warnings?: DataWarning[] } | null)?.warnings);
+    await cache.setJson(
+      key,
+      val,
+      resolvedTtl,
+      writeTime,
+      policy.staleGraceMs,
+      policy.kv
+        ? {
+            persistKv: true,
+            minWriteIntervalMs: policy.kv.minWriteIntervalMs,
+            degraded,
+          }
+        : undefined,
+    );
     upstreamCooldowns.delete(key);
-    return { value: fresh.val, fromCache: false, stale: false, expiresAt: fresh.expiresAt };
+    return {
+      value: val,
+      fromCache: false,
+      stale: false,
+      expiresAt: resolvedTtl === null ? null : writeTime + resolvedTtl,
+    };
   } catch (err) {
     const failNow = Date.now();
     if (hit && allowStale) {
@@ -670,13 +668,10 @@ async function dispatchApi(
         return pngResponse(hit.data, hit.contentType, 'hit', mode);
       }
 
-      const png = await coalesce(key, async () => {
-        const bytes = await fetchRadarImagePng({ mode, region, timestamp: ts });
-        if (bytes) {
-          await cache.setBlob(key, bytes, 'image/png', mode === 'live' ? LIVE_RADAR_IMAGE_TTL_MS : null);
-        }
-        return bytes;
-      });
+      const png = await fetchRadarImagePng({ mode, region, timestamp: ts });
+      if (png) {
+        await cache.setBlob(key, png, 'image/png', mode === 'live' ? LIVE_RADAR_IMAGE_TTL_MS : null);
+      }
 
       if (!png) {
         return jsonError(404, 'Radar frame unavailable for region/timestamp');
@@ -686,19 +681,29 @@ async function dispatchApi(
 
     return jsonError(404, 'Unknown endpoint');
   } catch (err) {
+    const rateLimited = isRateLimitError(err);
+    const timedOut = !rateLimited && isTimeoutError(err);
+    const kind = rateLimited ? 'rate_limit' : timedOut ? 'timeout' : 'upstream_error';
     console.error(
       JSON.stringify({
         level: 'error',
         event: 'api_error',
         path,
+        kind,
         reason: err instanceof Error ? err.message : String(err),
       }),
     );
-    const retryAfterMs = isRateLimitError(err) ? getUpstreamRetryDelayMs(err) : undefined;
+    const retryAfterMs = rateLimited ? getUpstreamRetryDelayMs(err) : undefined;
     const extraHeaders =
       retryAfterMs !== undefined && retryAfterMs > 0
         ? { 'Retry-After': String(Math.max(1, Math.ceil(retryAfterMs / 1000))) }
         : undefined;
+    if (rateLimited) {
+      return jsonError(503, 'Weather service is temporarily rate-limited — retry shortly', extraHeaders);
+    }
+    if (timedOut) {
+      return jsonError(504, 'Upstream weather service timed out — please retry', extraHeaders);
+    }
     return jsonError(502, 'Upstream weather service unavailable', extraHeaders);
   }
 }

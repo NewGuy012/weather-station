@@ -50,6 +50,16 @@ export function isRateLimitError(err: unknown): boolean {
   );
 }
 
+export function isTimeoutError(err: unknown): boolean {
+  return Boolean(
+    findInErrorChain(err, (cur) => {
+      const name =
+        cur && typeof cur === 'object' && 'name' in cur ? (cur as { name?: unknown }).name : undefined;
+      return name === 'TimeoutError' || name === 'AbortError' ? true : undefined;
+    }),
+  );
+}
+
 export function getUpstreamRetryDelayMs(err: unknown): number | undefined {
   return findInErrorChain(err, (cur) =>
     cur instanceof RateLimitError && cur.retryAfterMs !== undefined ? cur.retryAfterMs : undefined,

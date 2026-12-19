@@ -685,7 +685,10 @@ async function fetchOpenMeteoPair<W, A>(opts: {
   dailyFields: string[] | ((useArchive: boolean) => string[]);
   forecastDays: number;
   weatherTimeoutMs?: number;
+  weatherRetries?: number;
   aqTimeoutMs?: number;
+  aqRetries?: number;
+  skipAq?: boolean;
 }): Promise<{
   weather: W;
   aq: A | null;
@@ -723,7 +726,8 @@ async function fetchOpenMeteoPair<W, A>(opts: {
     params.set('forecast_days', String(opts.forecastDays));
   }
 
-  const canQueryAq = !opts.isHistorical || startDate >= AQ_ARCHIVE_START;
+  const wantAq = !opts.isHistorical || startDate >= AQ_ARCHIVE_START;
+  const canQueryAq = wantAq && !opts.skipAq;
   const aqParams = new URLSearchParams({
     latitude: opts.latitude,
     longitude: opts.longitude,
@@ -739,15 +743,17 @@ async function fetchOpenMeteoPair<W, A>(opts: {
 
   let aqRequestFailed = false;
   const [weather, aq] = await Promise.all([
-    fetchJson<W>(`${baseUrl}?${params.toString()}`, opts.weatherTimeoutMs),
+    fetchJson<W>(`${baseUrl}?${params.toString()}`, opts.weatherTimeoutMs, opts.weatherRetries),
     canQueryAq
-      ? fetchJson<A>(`${AIR_QUALITY_BASE}?${aqParams.toString()}`, opts.aqTimeoutMs, 1).catch(
-          (err) => {
-            aqRequestFailed = true;
-            logUpstreamWarning('Open-Meteo-AQ', err instanceof Error ? err.message : String(err));
-            return null;
-          },
-        )
+      ? fetchJson<A>(
+          `${AIR_QUALITY_BASE}?${aqParams.toString()}`,
+          opts.aqTimeoutMs,
+          opts.aqRetries ?? 1,
+        ).catch((err) => {
+          aqRequestFailed = true;
+          logUpstreamWarning('Open-Meteo-AQ', err instanceof Error ? err.message : String(err));
+          return null;
+        })
       : Promise.resolve(null),
   ]);
 
@@ -759,7 +765,7 @@ async function fetchOpenMeteoPair<W, A>(opts: {
   return {
     weather,
     aq: aqInvalid ? null : aq,
-    aqUnavailable: canQueryAq && (aqRequestFailed || aqInvalid),
+    aqUnavailable: wantAq && (Boolean(opts.skipAq) || aqRequestFailed || aqInvalid),
     startDate,
     endDate,
   };
@@ -800,6 +806,7 @@ async function fetchBatchedWeatherAndAq(
     startDate?: string;
     endDate?: string;
     precision?: number;
+    skipAq?: boolean;
   },
 ): Promise<{
   locations: OpenMeteoLocationPayload[];
@@ -828,8 +835,11 @@ async function fetchBatchedWeatherAndAq(
       ? DAILY_BATCH_FIELDS
       : [...DAILY_BATCH_FIELDS, 'precipitation_probability_max', 'uv_index_max'],
     forecastDays: 3,
-    weatherTimeoutMs: isHistorical ? 25_000 : 18_000,
-    aqTimeoutMs: isHistorical ? 15_000 : 8_000,
+    weatherTimeoutMs: isHistorical ? 18_000 : 12_000,
+    weatherRetries: 1,
+    aqTimeoutMs: isHistorical ? 8_000 : 4_000,
+    aqRetries: 0,
+    skipAq: opts.skipAq,
   });
 
   const locations = validateOpenMeteoBatchPayload(weather, coords.length);
@@ -931,14 +941,19 @@ async function fetchChunkedStatesBatch(opts: {
   defaultFrameIndex?: number;
   previousStates?: Record<string, StateWeatherSnapshot>;
 }): Promise<WeatherDatasetResponse> {
+  let skipRemainingAq = false;
   const { goodChunks: rawChunks, hasRejectedChunk } = await executeChunkedStateWaves(
-    (chunk) =>
-      fetchBatchedWeatherAndAq(chunk, {
+    async (chunk) => {
+      const batch = await fetchBatchedWeatherAndAq(chunk, {
         mode: opts.mode,
         startDate: opts.startDate,
         endDate: opts.endDate,
         precision: 2,
-      }),
+        skipAq: skipRemainingAq,
+      });
+      if (batch.aqUnavailable) skipRemainingAq = true;
+      return batch;
+    },
     'Open-Meteo-batch',
   );
 
@@ -1094,7 +1109,8 @@ async function fetchForecastChunk(chunk: StateMeta[]): Promise<OpenMeteoLocation
   });
   const raw = await fetchJson<OpenMeteoLocationPayload | OpenMeteoLocationPayload[]>(
     `${FORECAST_BASE}?${params.toString()}`,
-    18_000,
+    12_000,
+    1,
   );
   return validateOpenMeteoBatchPayload(raw, chunk.length);
 }
@@ -1293,6 +1309,8 @@ export async function fetchStateDetail(opts: {
       'wind_speed_10m_max',
     ],
     forecastDays: 3,
+    aqTimeoutMs: 6_000,
+    aqRetries: 0,
   });
 
   return buildStateDetailFromPayloads(weatherData, aqData, {
