@@ -39,7 +39,7 @@ export function MapTempConditionsBar({
   return (
     <div
       aria-label="Active temperature conditions map filter"
-      className="no-print pointer-events-none fixed inset-x-3 top-28 z-30 flex flex-col items-center gap-2 md:top-20 md:pl-48 lg:pl-0"
+      className="print:hidden pointer-events-none fixed inset-x-3 top-28 z-30 flex flex-col items-center gap-2 md:top-20 md:pl-48 lg:pl-0"
     >
       <div className="pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-1.5 rounded-2xl border border-slate-200/85 bg-white/90 p-1 text-xs shadow-sm backdrop-blur-md dark:border-slate-700/70 dark:bg-slate-900/90">
         <button

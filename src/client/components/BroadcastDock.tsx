@@ -114,7 +114,7 @@ export function BroadcastDock({
         : 'Archive Sweep';
 
     return (
-      <div className="no-print pointer-events-none fixed inset-x-0 bottom-3 z-20 flex justify-center px-3">
+      <div className="print:hidden pointer-events-none fixed inset-x-0 bottom-3 z-20 flex justify-center px-3">
         <button
           type="button"
           onClick={handleToggleExpanded}
@@ -203,7 +203,7 @@ export function BroadcastDock({
   );
 
   return (
-    <div className="no-print pointer-events-none fixed inset-x-0 bottom-3 z-20 flex justify-center px-3">
+    <div className="print:hidden pointer-events-none fixed inset-x-0 bottom-3 z-20 flex justify-center px-3">
       <div className="pointer-events-auto flex w-full max-w-[540px] flex-col gap-2 rounded-2xl border border-slate-200/80 bg-white/90 px-3.5 py-2.5 shadow-lg backdrop-blur-md dark:border-slate-700/60 dark:bg-slate-900/90">
         {showWeatherFx && (
           <div

@@ -666,7 +666,7 @@ export function StateDrawer({
           ? { transform: `translate3d(${dragOffset.x}px, ${dragOffset.y}px, 0)` }
           : undefined
       }
-      className={`no-print fixed top-28 right-3 z-30 flex max-h-[calc(100vh-8rem)] w-[calc(100vw-1.5rem)] flex-col overflow-hidden rounded-2xl border border-slate-200/80 bg-white/95 shadow-2xl backdrop-blur-lg sm:w-[min(26.25rem,calc(100vw-1.5rem))] md:top-20 md:max-h-[calc(100vh-6rem)] dark:border-slate-700/70 dark:bg-slate-900/95 ${
+      className={`print:hidden fixed top-28 right-3 z-30 flex max-h-[calc(100vh-8rem)] w-[calc(100vw-1.5rem)] flex-col overflow-hidden rounded-2xl border border-slate-200/80 bg-white/95 shadow-2xl backdrop-blur-lg sm:w-[min(26.25rem,calc(100vw-1.5rem))] md:top-20 md:max-h-[calc(100vh-6rem)] dark:border-slate-700/70 dark:bg-slate-900/95 ${
         isDragging ? 'select-none ring-1 ring-sky-500/25' : ''
       }`}
     >

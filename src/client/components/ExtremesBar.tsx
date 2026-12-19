@@ -250,7 +250,7 @@ export function ExtremesBar({
   return (
     <div
       aria-label="National weather extremes"
-      className={`no-print pointer-events-auto fixed left-3 z-20 flex flex-col gap-0.5 rounded-2xl border border-slate-200/80 bg-white/85 p-1.5 text-[11px] shadow-sm backdrop-blur-md sm:min-w-44 md:top-20 dark:border-slate-700/60 dark:bg-slate-900/85 ${
+      className={`print:hidden pointer-events-auto fixed left-3 z-20 flex flex-col gap-0.5 rounded-2xl border border-slate-200/80 bg-white/85 p-1.5 text-[11px] shadow-sm backdrop-blur-md sm:min-w-44 md:top-20 dark:border-slate-700/60 dark:bg-slate-900/85 ${
         offsetForFilterBanner ? 'top-44' : 'top-28'
       }`}
     >

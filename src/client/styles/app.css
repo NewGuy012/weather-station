@@ -1,5 +1,4 @@
 @import "tailwindcss";
-@import "./print.css";
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
@@ -213,9 +212,15 @@ body,
   animation: ws-blizzard-blow 0.8s linear infinite;
 }
 
-.ws-anim-snow {
+.ws-anim-snow,
+.ws-anim-sun,
+.ws-anim-vortex,
+.ws-anim-glint {
   transform-box: fill-box;
   transform-origin: center;
+}
+
+.ws-anim-snow {
   animation: ws-snow-drift 2.3s ease-in-out infinite;
 }
 
@@ -236,20 +241,14 @@ body,
 }
 
 .ws-anim-sun {
-  transform-box: fill-box;
-  transform-origin: center;
   animation: ws-sun-spin 14s linear infinite;
 }
 
 .ws-anim-vortex {
-  transform-box: fill-box;
-  transform-origin: center;
   animation: ws-sun-spin 2.8s linear infinite reverse;
 }
 
 .ws-anim-glint {
-  transform-box: fill-box;
-  transform-origin: center;
   animation: ws-glint-pulse 1.8s ease-in-out infinite;
 }
 
@@ -295,5 +294,38 @@ body,
   .ws-alert-pulse,
   [class*="ws-anim-"] {
     animation: none !important;
+  }
+}
+
+@media print {
+  @page {
+    size: letter portrait;
+    margin: 0.4in;
+  }
+
+  html,
+  body,
+  #root {
+    width: auto !important;
+    height: auto !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+    color: #0f172a !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  table {
+    border-collapse: collapse;
+    width: 100%;
+  }
+
+  thead {
+    display: table-header-group;
+  }
+
+  tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
   }
 }

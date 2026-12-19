@@ -88,7 +88,7 @@ export const PrintSheet = memo(function PrintSheet({
   const detailTotalPrecipMm = showState && detail ? Math.max(0, detail.current.precipitationTotalMm ?? 0) : 0;
 
   return (
-    <div className="print-only bg-white text-slate-900">
+    <div className="hidden print:block bg-white text-slate-900">
       <div className="flex items-end justify-between gap-4 border-b-2 border-slate-900 pb-2.5">
         <div className="min-w-0">
           <div className="text-[9.5px] font-semibold tracking-widest text-slate-500 uppercase">
@@ -132,7 +132,7 @@ export const PrintSheet = memo(function PrintSheet({
 
       {showState && detail ? (
         <div className="mt-3 space-y-3">
-          <div className="print-card grid grid-cols-4 gap-3 rounded-lg border border-slate-300 p-3">
+          <div className="print:break-inside-avoid grid grid-cols-4 gap-3 rounded-lg border border-slate-300 p-3">
             <div className="min-w-0">
               <div className="text-[10px] text-slate-500 uppercase">Temperature</div>
               <div className="text-2xl font-bold tabular-nums">
@@ -189,7 +189,7 @@ export const PrintSheet = memo(function PrintSheet({
           </div>
 
           {stateAlerts.length > 0 && (
-            <div className="print-card rounded-lg border border-rose-400 bg-rose-50 p-3">
+            <div className="print:break-inside-avoid rounded-lg border border-rose-400 bg-rose-50 p-3">
               <div className="text-xs font-bold text-rose-800 uppercase">
                 Active NWS Alerts ({stateAlerts.length})
               </div>

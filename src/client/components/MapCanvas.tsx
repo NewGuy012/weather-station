@@ -1202,7 +1202,7 @@ export function MapCanvas({
 
       {(viewModified || showCitiesLoading) && (
         <div
-          className={`no-print pointer-events-none fixed left-1/2 z-20 flex max-w-[calc(100vw-1.5rem)] -translate-x-1/2 flex-col items-center gap-2 ${
+          className={`pointer-events-none fixed left-1/2 z-20 flex max-w-[calc(100vw-1.5rem)] -translate-x-1/2 flex-col items-center gap-2 ${
             offsetForTopBanner ? 'top-40 md:top-32' : 'top-28 md:top-20'
           }`}
         >

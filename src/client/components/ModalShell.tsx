@@ -70,7 +70,7 @@ export function ModalShell({
 
   return (
     <div
-      className={`no-print fixed inset-0 z-50 flex items-center justify-center backdrop-blur-xs ${backdropClass}`}
+      className={`print:hidden fixed inset-0 z-50 flex items-center justify-center backdrop-blur-xs ${backdropClass}`}
       onClick={onClose}
     >
       <div

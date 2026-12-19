@@ -309,7 +309,7 @@ export function MetricToolbar({
   ];
 
   return (
-    <div className="no-print pointer-events-none fixed bottom-24 left-3 z-20 flex w-[244px] flex-col items-start xl:bottom-3">
+    <div className="print:hidden pointer-events-none fixed bottom-24 left-3 z-20 flex w-[244px] flex-col items-start xl:bottom-3">
       <div
         ref={metricCardRef}
         aria-label="Map layers"
