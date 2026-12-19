@@ -213,7 +213,7 @@ function sanitizeRing(raw: unknown): LonLat[] | null {
 }
 
 function sphericalPolygonArea(rings: LonLat[][]): number {
-  return geoArea({ type: 'Polygon', coordinates: rings } as GeoPermissibleObjects);
+  return geoArea({ type: 'Polygon', coordinates: rings });
 }
 
 /** Rewind RFC 7946 CCW polygon rings to CW exterior so d3-geo doesn't invert them to 4π sr. */
@@ -248,7 +248,7 @@ function normalizeGeoGeometryForD3(geom: unknown, depth = 0): GeoPermissibleObje
 
   if (g.type === 'Polygon') {
     const rings = rewindPolygonRingsForD3(g.coordinates);
-    return rings ? ({ type: 'Polygon', coordinates: rings } as GeoPermissibleObjects) : null;
+    return rings ? { type: 'Polygon', coordinates: rings } : null;
   }
 
   if (g.type === 'MultiPolygon') {
@@ -256,9 +256,7 @@ function normalizeGeoGeometryForD3(geom: unknown, depth = 0): GeoPermissibleObje
     const polys = g.coordinates
       .map(rewindPolygonRingsForD3)
       .filter((poly): poly is LonLat[][] => poly !== null);
-    return polys.length > 0
-      ? ({ type: 'MultiPolygon', coordinates: polys } as GeoPermissibleObjects)
-      : null;
+    return polys.length > 0 ? { type: 'MultiPolygon', coordinates: polys } : null;
   }
 
   if (g.type === 'GeometryCollection') {

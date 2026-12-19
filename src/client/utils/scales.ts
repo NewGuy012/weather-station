@@ -11,9 +11,9 @@ import type {
 import {
   clamp,
   convertTemp,
-  convertTempDelta,
   convertWind,
   formatPrecipDisplay,
+  formatPrecipProb,
   formatTemp,
   formatTempDelta,
   formatUv,
@@ -109,7 +109,7 @@ const fmtNull = (val: number | null, fn: (n: number) => string): string =>
   val === null || !Number.isFinite(val) ? '—' : fn(val);
 
 const fmtPrecipMm = (v: number | null, u: TempUnit): string =>
-  v === null || !Number.isFinite(v) ? '—' : formatPrecipDisplay(v, u);
+  fmtNull(v, (n) => formatPrecipDisplay(n, u));
 
 const PRECIP_SCALES: Record<PrecipView, ScaleSpec> = {
   rate: {
@@ -137,7 +137,7 @@ const PRECIP_SCALES: Record<PrecipView, ScaleSpec> = {
     label: 'Precip Chance',
     unitLabel: () => '%',
     stops: PRECIP_CHANCE_STOPS,
-    formatMapValue: (v) => fmtNull(v, (n) => `${Math.round(n)}%`),
+    formatMapValue: (v) => formatPrecipProb(v) ?? '—',
     formatStopLabel: (v) => `${Math.round(v)}%`,
     extract: (s, c) => s.precipitationProb ?? c.precipitationProbMax ?? null,
   },
@@ -169,10 +169,7 @@ const METRIC_SCALES: Record<MetricLayer, ScaleSpec> = {
     unitLabel: (u) => `Δ°${u}`,
     stops: TEMP_ANOMALY_STOPS,
     formatMapValue: (v, u) => fmtNull(v, (n) => formatTempDelta(n, u)),
-    formatStopLabel: (v, u, s) => {
-      const d = convertTempDelta(v, u);
-      return `${d > 0 ? `+${d}` : d}°${s}`;
-    },
+    formatStopLabel: (v, u, s) => `${formatTempDelta(v, u)}${s}`,
     extract: (s) => s.tempAnomalyF,
   },
   precipitation: PRECIP_SCALES.rate,
@@ -190,7 +187,7 @@ const METRIC_SCALES: Record<MetricLayer, ScaleSpec> = {
     label: 'Relative Humidity',
     unitLabel: () => '%',
     stops: HUMIDITY_STOPS,
-    formatMapValue: (v) => fmtNull(v, (n) => `${Math.round(n)}%`),
+    formatMapValue: (v) => formatPrecipProb(v) ?? '—',
     formatStopLabel: (v, _u, s) => `${Math.round(v)}%${s}`,
     extract: (s) => s.humidity,
   },
@@ -465,7 +462,7 @@ export function interpolateColor(
   calmZero = false,
 ): string {
   const neutral = isDark ? 'rgb(30, 41, 59)' : 'rgb(226, 232, 240)';
-  if (value === null || !Number.isFinite(value)) return neutral;
+  if (stops.length === 0 || value === null || !Number.isFinite(value)) return neutral;
 
   if (value <= (stops[0]?.value ?? 0)) {
     if (calmZero) {

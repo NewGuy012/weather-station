@@ -5,7 +5,7 @@ import type {
   TempUnit,
   TimeZoneMode,
 } from '../../shared/types';
-import { convertTemp } from '../../shared/units';
+import { convertTemp, toNullProto } from '../../shared/units';
 import {
   type ForecastDayOffset,
   type ForecastTempMetric,
@@ -45,12 +45,8 @@ export interface ResolvedForecastDaySlot {
 export interface ForecastConditionCheck {
   conditionId: string;
   dayOffset: ForecastDayOffset;
-  date: string;
   dayShortLabel: string;
   tempMetric: ForecastTempMetric;
-  operator: TempConditionOperator;
-  threshold: number;
-  observedTempF: number | null;
   observedTemp: number | null;
   matched: boolean;
 }
@@ -61,7 +57,7 @@ export interface ForecastSearchMatch {
   checks: ForecastConditionCheck[];
 }
 
-export interface ParsedForecastCondition {
+interface ParsedForecastCondition {
   dayOffset: ForecastDayOffset;
   date: string;
   tempMetric: ForecastTempMetric;
@@ -337,7 +333,7 @@ export function evaluateForecastSearch(
   const matches: ForecastSearchMatch[] = [];
 
   for (const state of sortedStates) {
-    const dayByDate: Record<string, ForecastDaySummary> = Object.create(null);
+    const dayByDate: Record<string, ForecastDaySummary> = toNullProto({});
     for (const day of state.days) {
       dayByDate[day.date] = day;
     }
@@ -353,12 +349,8 @@ export function evaluateForecastSearch(
       return {
         conditionId: cond.id,
         dayOffset: slot.offset,
-        date: slot.date,
         dayShortLabel: slot.shortLabel,
         tempMetric: cond.tempMetric,
-        operator: cond.operator,
-        threshold,
-        observedTempF,
         observedTemp,
         matched,
       };

@@ -1,4 +1,4 @@
-import { clamp } from '../../shared/units';
+import { clamp, round1 } from '../../shared/units';
 
 export const MIN_ZOOM = 0.5;
 export const DEFAULT_ZOOM = 1;
@@ -45,12 +45,14 @@ export function clampZoom(zoom: number): number {
 export function clampPan(pan: PanOffset, zoom: number, stageSize: StageSize): PanOffset {
   const safeWidth = stageSize.width > 0 ? stageSize.width : 1000;
   const safeHeight = stageSize.height > 0 ? stageSize.height : 625;
-  const maxX = Math.max(180, safeWidth * 0.55 * zoom);
-  const maxY = Math.max(120, safeHeight * 0.55 * zoom);
-  return {
-    x: clamp(Math.round(pan.x * 10) / 10, -maxX, maxX),
-    y: clamp(Math.round(pan.y * 10) / 10, -maxY, maxY),
-  };
+  const safeZoom = Number.isFinite(zoom) ? zoom : DEFAULT_ZOOM;
+  const safeX = Number.isFinite(pan.x) ? pan.x : 0;
+  const safeY = Number.isFinite(pan.y) ? pan.y : 0;
+  const maxX = Math.max(180, safeWidth * 0.55 * safeZoom);
+  const maxY = Math.max(120, safeHeight * 0.55 * safeZoom);
+  const x = clamp(round1(safeX), -maxX, maxX);
+  const y = clamp(round1(safeY), -maxY, maxY);
+  return { x: x === 0 ? 0 : x, y: y === 0 ? 0 : y };
 }
 
 /** Frame a state's SVG bounding box inside the viewport (respecting optional right drawer inset). */
@@ -224,14 +226,14 @@ interface CityMarkerLayoutInput {
   boxHeight: number;
 }
 
-interface PlacedRect {
+export interface PlacedRect {
   left: number;
   top: number;
   right: number;
   bottom: number;
 }
 
-function rectOverlapArea(a: PlacedRect, b: PlacedRect): number {
+export function rectOverlapArea(a: PlacedRect, b: PlacedRect): number {
   const dx = Math.min(a.right, b.right) - Math.max(a.left, b.left);
   const dy = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
   return dx > 0 && dy > 0 ? dx * dy : 0;

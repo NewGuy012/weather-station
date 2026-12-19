@@ -164,8 +164,8 @@ export function serializeUrlState(state: ShareableViewState): string {
   }
 
   const normalizedCode = state.selectedCode?.trim().toUpperCase();
-  if (normalizedCode && STATE_BY_CODE[normalizedCode]) {
-    const meta = STATE_BY_CODE[normalizedCode]!;
+  const meta = normalizedCode ? STATE_BY_CODE[normalizedCode] : undefined;
+  if (meta) {
     params.set('state', meta.code);
     if (state.selectedCity) {
       const city = findStateCity(meta.code, state.selectedCity);
@@ -206,7 +206,7 @@ export function serializeUrlState(state: ShareableViewState): string {
       ? state.liveForecastActive
       : matchedPreset?.defaultFrameIndex === undefined ||
         state.timelineIndex !== matchedPreset.defaultFrameIndex;
-  if (shouldIncludeFrame) {
+  if (shouldIncludeFrame && Number.isFinite(state.timelineIndex)) {
     params.set('t', String(Math.max(0, Math.round(state.timelineIndex))));
   }
 

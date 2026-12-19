@@ -109,7 +109,7 @@ export function convertConditionsUnit<T extends { value: string }>(
   if (fromUnit === toUnit) return [...conditions];
   return conditions.map((cond) => ({
     ...cond,
-    value: convertTempThresholdInput(cond.value, fromUnit, toUnit),
+    value: convertTempThresholdInput(cond.value, toUnit),
   }));
 }
 
@@ -129,12 +129,7 @@ export function parseTempThreshold(raw: string): number | null {
   return Number.isFinite(val) ? val : null;
 }
 
-function convertTempThresholdInput(
-  raw: string,
-  fromUnit: TempUnit,
-  toUnit: TempUnit,
-): string {
-  if (fromUnit === toUnit) return raw;
+function convertTempThresholdInput(raw: string, toUnit: TempUnit): string {
   const parsed = parseTempThreshold(raw);
   if (parsed === null) return raw;
   const converted = toUnit === 'C' ? fToC(parsed) : cToF(parsed);

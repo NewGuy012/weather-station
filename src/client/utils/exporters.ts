@@ -719,11 +719,33 @@ export function buildFilteredDatasetPayload(
   forecast: StatesForecastResponse | null = null,
   timeZoneMode: TimeZoneMode = 'local',
   localNow = new Date(),
+  precomputedForecastDetails?: ResolvedForecastExportDetails | null,
 ): FilteredDatasetPayload {
   if (!selection.isFiltered) return dataset;
 
-  const details = resolveForecastExportDetails(filter, forecast, unit, timeZoneMode, localNow);
-  if (details) {
+  if (filter.mode === 'temperature' && filter.tempSource === 'forecast') {
+    const details =
+      precomputedForecastDetails !== undefined
+        ? precomputedForecastDetails
+        : resolveForecastExportDetails(filter, forecast, unit, timeZoneMode, localNow);
+    if (!details) {
+      return {
+        source: 'open-meteo-forecast',
+        fetchedAt: forecast?.fetchedAt ?? dataset.fetchedAt,
+        forecastDate: null,
+        forecastLabel: null,
+        dates: forecast?.dates ?? [],
+        states: {},
+        exportFilter: {
+          mode: 'temperature',
+          tempSource: 'forecast',
+          summary: selection.filterSummary,
+          matchedCount: 0,
+          totalStates: forecast ? Object.keys(forecast.states).length : 0,
+          selectedCodes: [],
+        },
+      };
+    }
     const states: Record<string, StateForecastSnapshot> = {};
     for (const row of details.rows) {
       states[row.state.code] = row.state;

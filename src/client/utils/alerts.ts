@@ -1,5 +1,5 @@
 import type { WeatherAlert } from '../../shared/types';
-import { compareWeatherAlerts } from '../../shared/units';
+import { compareWeatherAlerts, toNullProto } from '../../shared/units';
 
 interface AlertSeverityStyle {
   row: string;
@@ -17,7 +17,7 @@ const LOW_SEVERITY_ALERT_STYLE: Omit<AlertSeverityStyle, 'dot'> = {
   divider: 'border-rose-300/35 dark:border-rose-400/15',
 };
 
-export const ALERT_SEVERITY_STYLES: Record<WeatherAlert['severity'], AlertSeverityStyle> = {
+export const ALERT_SEVERITY_STYLES: Record<WeatherAlert['severity'], AlertSeverityStyle> = toNullProto({
   Extreme: {
     row: 'bg-rose-500/8 hover:bg-rose-500/14 dark:bg-rose-400/10 dark:hover:bg-rose-400/15',
     expandedRow:
@@ -44,7 +44,7 @@ export const ALERT_SEVERITY_STYLES: Record<WeatherAlert['severity'], AlertSeveri
   },
   Minor: { ...LOW_SEVERITY_ALERT_STYLE, dot: 'bg-amber-400 dark:bg-amber-300' },
   Unknown: { ...LOW_SEVERITY_ALERT_STYLE, dot: 'bg-slate-400' },
-};
+});
 
 export function isHighSeverityAlert(alert: Pick<WeatherAlert, 'severity'>): boolean {
   return alert.severity === 'Extreme' || alert.severity === 'Severe';

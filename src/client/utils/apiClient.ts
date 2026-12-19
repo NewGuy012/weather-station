@@ -8,11 +8,16 @@ export const RADAR_FRAMES_CLIENT_TTL_MS = 2 * 60_000;
 const RADAR_FALLBACK_CLIENT_TTL_MS = 30_000;
 const DEGRADED_CLIENT_TTL_MS = 60_000;
 const MAX_CLIENT_CACHE_ENTRIES = 30;
+const IMMUTABLE_ARCHIVE_MAX_AGE_MS = 86_400_000;
+const SHARED_FETCH_TIMEOUT_MS = 30_000;
+const MAX_REQUEST_GEN_ENTRIES = 64;
 export const STALE_RETRY_DELAYS_MS = [30_000, 60_000, 120_000] as const;
 export const MAX_STALE_AUTO_RETRIES = 6;
 
 const apiClientCache = new Map<string, { data: unknown; fetchedAt: number; ttlMs: number | null }>();
 const inFlightRequests = new Map<string, Promise<unknown>>();
+const minAllowedCacheGen = new Map<string, number>();
+let requestSeq = 0;
 
 export class ApiRequestError extends Error {
   constructor(
@@ -66,9 +71,24 @@ export function resolveClientTtl(
       ? (data as { stale?: boolean; fallback?: boolean; warnings?: unknown[] })
       : null;
   if (isStaleResponse(d)) return 0;
-  if (ttlMs === null) return null;
 
   const warnings = Array.isArray(d?.warnings) ? d.warnings : [];
+  if (ttlMs === null) {
+    if (d?.fallback || warnings.includes('radar-fallback')) {
+      return serverMaxAgeMs !== null
+        ? Math.min(RADAR_FALLBACK_CLIENT_TTL_MS, serverMaxAgeMs)
+        : RADAR_FALLBACK_CLIENT_TTL_MS;
+    }
+    if (warnings.length > 0) {
+      return serverMaxAgeMs !== null
+        ? Math.min(DEGRADED_CLIENT_TTL_MS, serverMaxAgeMs)
+        : DEGRADED_CLIENT_TTL_MS;
+    }
+    return serverMaxAgeMs !== null && serverMaxAgeMs < IMMUTABLE_ARCHIVE_MAX_AGE_MS
+      ? serverMaxAgeMs
+      : null;
+  }
+
   let resolved = ttlMs;
   if (d?.fallback || warnings.includes('radar-fallback')) {
     resolved = Math.min(resolved, RADAR_FALLBACK_CLIENT_TTL_MS);
@@ -89,9 +109,9 @@ function awaitWithSignal<T>(promise: Promise<T>, signal?: AbortSignal): Promise<
         signal.removeEventListener('abort', onAbort);
         resolve(val);
       },
-      (err) => {
+      (err: unknown) => {
         signal.removeEventListener('abort', onAbort);
-        reject(err);
+        reject(err instanceof Error ? err : new Error(String(err)));
       },
     );
   });
@@ -103,9 +123,14 @@ async function fetchAndCacheJson<T>(
   forceRefresh: boolean,
   signal?: AbortSignal,
 ): Promise<T> {
+  const gen = ++requestSeq;
+  if (forceRefresh) {
+    setBoundedLru(minAllowedCacheGen, url, gen, MAX_REQUEST_GEN_ENTRIES);
+  }
   const reqUrl = forceRefresh ? `${url}${url.includes('?') ? '&' : '?'}refresh=1` : url;
+  const fetchSignal = signal ?? AbortSignal.timeout(SHARED_FETCH_TIMEOUT_MS);
   const res = await fetch(reqUrl, {
-    ...(signal ? { signal } : {}),
+    signal: fetchSignal,
     ...(forceRefresh ? { cache: 'no-store' as RequestCache } : {}),
   });
   if (!res.ok) {
@@ -121,16 +146,19 @@ async function fetchAndCacheJson<T>(
   } catch {
     throw new Error('Invalid JSON response from server');
   }
-  const resolvedTtl = resolveClientTtl(ttlMs, data, res.headers.get('Cache-Control'));
-  if (resolvedTtl === 0) {
-    apiClientCache.delete(url);
-  } else {
-    setBoundedLru(
-      apiClientCache,
-      url,
-      { data, fetchedAt: Date.now(), ttlMs: resolvedTtl },
-      MAX_CLIENT_CACHE_ENTRIES,
-    );
+  if (gen >= (minAllowedCacheGen.get(url) ?? 0)) {
+    setBoundedLru(minAllowedCacheGen, url, gen, MAX_REQUEST_GEN_ENTRIES);
+    const resolvedTtl = resolveClientTtl(ttlMs, data, res.headers.get('Cache-Control'));
+    if (resolvedTtl === 0) {
+      apiClientCache.delete(url);
+    } else {
+      setBoundedLru(
+        apiClientCache,
+        url,
+        { data, fetchedAt: Date.now(), ttlMs: resolvedTtl },
+        MAX_CLIENT_CACHE_ENTRIES,
+      );
+    }
   }
   return data;
 }

@@ -41,8 +41,9 @@ function formatDateOrTime(
   localTimeZone?: string,
 ): string {
   if (!iso) return '—';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso;
+  const ms = parseIsoMs(iso);
+  if (ms === null) return iso;
+  const d = new Date(ms);
 
   const isUtc = timeZoneMode === 'utc';
   const key = `${includeDate ? 'd' : 't'}:${timeZoneMode}:${localTimeZone ?? ''}`;
@@ -154,6 +155,20 @@ export function formatRelativeHoursOffset(
   return diffHours > 0 ? `+${diffHours}h` : `${diffHours}h`;
 }
 
+function formatLocalHourKey(ms: number, tz: string): string | null {
+  const parts = partsMap(new Date(ms), `hourKey:${tz}`, {
+    timeZone: tz,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    hourCycle: 'h23',
+  });
+  if (!parts.year || !parts.month || !parts.day || !parts.hour) return null;
+  const hour = parts.hour === '24' ? '00' : parts.hour;
+  return `${parts.year}-${parts.month}-${parts.day}T${hour}`;
+}
+
 /** Map a UTC timeline timestamp onto an hourly series expressed in a location timezone. */
 export function findMatchingHourlyIndex(
   hourly: ReadonlyArray<{ time: string }>,
@@ -165,20 +180,19 @@ export function findMatchingHourlyIndex(
   if (ms === null) return null;
 
   const tz = hourly[0]?.time.endsWith('Z') ? 'UTC' : locationTimeZone || 'UTC';
-  const parts = partsMap(new Date(ms), `hourKey:${tz}`, {
-    timeZone: tz,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    hourCycle: 'h23',
-  });
-  if (!parts.year || !parts.month || !parts.day || !parts.hour) return null;
-  const hour = parts.hour === '24' ? '00' : parts.hour;
-  const localHourKey = `${parts.year}-${parts.month}-${parts.day}T${hour}`;
+  const localHourKey = formatLocalHourKey(ms, tz);
+  if (!localHourKey) return null;
 
-  const exact = hourly.findIndex((pt) => pt.time.startsWith(localHourKey));
-  if (exact >= 0) return exact;
+  const isRepeatedFallBackHour =
+    tz !== 'UTC' && formatLocalHourKey(ms - 3_600_000, tz) === localHourKey;
+  if (isRepeatedFallBackHour) {
+    for (let i = hourly.length - 1; i >= 0; i--) {
+      if (hourly[i]!.time.startsWith(localHourKey)) return i;
+    }
+  } else {
+    const exact = hourly.findIndex((pt) => pt.time.startsWith(localHourKey));
+    if (exact >= 0) return exact;
+  }
 
   const firstKey = hourly[0]!.time.slice(0, 13);
   const lastKey = hourly[hourly.length - 1]!.time.slice(0, 13);

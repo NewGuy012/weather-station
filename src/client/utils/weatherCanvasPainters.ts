@@ -259,13 +259,14 @@ export function drawLightningBolt(
   if (alpha <= 0.02 || segments.length === 0) return;
 
   ctx.save();
+  const baseAlpha = ctx.globalAlpha;
   if (isDark) {
     ctx.globalCompositeOperation = 'lighter';
   }
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
 
-  ctx.globalAlpha *= alpha * 0.65;
+  ctx.globalAlpha = baseAlpha * alpha * 0.65;
   ctx.strokeStyle = palette.lightningGlow;
   ctx.beginPath();
   for (const s of segments) {
@@ -275,7 +276,7 @@ export function drawLightningBolt(
   ctx.lineWidth = 4.2 * scale;
   ctx.stroke();
 
-  ctx.globalAlpha = Math.min(1, alpha);
+  ctx.globalAlpha = baseAlpha * Math.min(1, alpha);
   ctx.strokeStyle = palette.lightningCore;
   ctx.beginPath();
   for (const s of segments) {

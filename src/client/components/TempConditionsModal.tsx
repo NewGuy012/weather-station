@@ -821,7 +821,7 @@ export function TempConditionsModal({
                           const showCheckPills =
                             isForecast &&
                             (checks.length > 1 ||
-                              (checks[0] && activePreviewSlot && checks[0].date !== activePreviewSlot.date));
+                              (checks[0] && activePreviewSlot && checks[0].dayOffset !== activePreviewSlot.offset));
 
                           return (
                             <tr
