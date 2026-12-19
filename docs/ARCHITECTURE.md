@@ -91,15 +91,15 @@ flowchart TB
 ## Development & Quick Reference
 
 ```bash
-bun install        # Install dependencies (Bun >=1.4)
+bun install        # Install dependencies (Bun >=1.5)
 bun run dev        # Start dev server with HMR at http://127.0.0.1:3000
 bun test           # Run all 4 test suites (api, backend, client, exportAndSearch)
-bun run typecheck  # Typecheck client, Worker, and Bun scripts (tsc -b)
-bun run check      # Full build (including _headers) + wrangler deploy --dry-run
+bun check          # Typecheck client, Worker, and Bun scripts
+bun run verify     # Full build (including _headers) + wrangler deploy --dry-run
 bun run deploy     # Deploy static assets and Worker to Cloudflare
 ```
 
-*(Other scripts in `package.json`: `build`, `preview`, `seed`, and `normals`.)*
+*(Other scripts in `package.json`: `build`, `typecheck`, `preview`, `seed`, and `normals`. Built-in Bun tools `bun lint` and `bun fmt` also work directly.)*
 
 ### Where to Edit
 
