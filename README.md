@@ -21,12 +21,12 @@ Interactive 50-state US weather atlas with live forecasts, archives back to 1940
 
 ## Features
 
-- **50-State Weather Layers** — Map temperature, feels-like, **Temp vs Normal**, precipitation (rate, total, chance), wind, humidity, AQI, and UV.
-- **Live & Historical Modes** — View live observations, active NWS alerts, and a 72h forecast sweep, or explore historical archives back to 1940.
-- **Radar, Wind & Weather FX** — Overlay animated Doppler radar, wind flow lines, and procedural weather effects with timeline playback.
-- **State & City Drilldown** — Click any state for hourly charts and daily forecasts, or toggle **Top 10** to view its 10 largest cities.
-- **Temperature Conditions** — Filter all 50 states with `OR`/`AND` rules across current snapshots or multi-day forecast highs, lows, and averages.
-- **Exports & Customization** — Export PDF briefings, map PNGs, CSV, or JSON, and switch units (`°F`/`°C`), light/dark themes, and colormaps.
+- 🗺️ **50-State Weather Layers** — Map temperature, feels-like, **Temp vs Normal**, precipitation (rate, total, chance), wind, humidity, AQI, and UV.
+- 📅 **Live & Historical Modes** — View live observations, active NWS alerts, and a 72h forecast sweep, or explore historical archives back to 1940.
+- 📡 **Radar, Wind & Weather FX** — Overlay animated Doppler radar, wind flow lines, and procedural weather effects with timeline playback.
+- 📍 **State & City Drilldown** — Click any state for hourly charts and daily forecasts, or toggle **Top 10** to view its 10 largest cities.
+- 🌡️ **Temperature Conditions** — Filter all 50 states with `OR`/`AND` rules across current snapshots or multi-day forecast highs, lows, and averages.
+- 📤 **Exports & Customization** — Export PDF briefings, map PNGs, CSV, or JSON, and switch units (`°F`/`°C`), light/dark themes, and colormaps.
 
 <details>
 <summary>Keyboard shortcuts</summary>
