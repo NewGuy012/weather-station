@@ -1,11 +1,21 @@
 import { setBoundedLru, touchLru } from '../shared/lru';
 
-interface CacheHit<T> {
-  value: T;
+interface CacheMeta {
   createdAt: number;
   expiresAt: number | null;
   staleUntil: number | null;
   stale?: boolean;
+  degraded?: boolean;
+  cachedBaked?: boolean;
+}
+
+interface CacheHit<T> extends CacheMeta {
+  value: T;
+  rawJson?: string;
+}
+
+interface RawCacheHit extends CacheMeta {
+  rawJson: string;
 }
 
 interface BlobCacheHit {
@@ -16,13 +26,19 @@ interface BlobCacheHit {
 
 interface MemoryEntry<T> {
   value: T;
+  rawJson?: string;
+  byteLength: number;
   contentType?: string;
+  degraded?: boolean;
+  cachedBaked?: boolean;
   createdAt: number;
   expiresAt: number | null;
   staleUntil: number | null;
 }
 
 const MAX_MEMORY_ENTRIES = 32;
+// 16 MB UTF-16 JSON + 16 MB blobs stays well within Cloudflare Workers' 128 MB free-tier isolate limit
+const MAX_JSON_MEMORY_BYTES = 16 * 1024 * 1024;
 const MAX_BLOB_MEMORY_BYTES = 16 * 1024 * 1024;
 const HISTORICAL_EDGE_TTL_SECONDS = 7 * 24 * 60 * 60;
 const KV_MIN_TTL_SECONDS = 60;
@@ -42,6 +58,8 @@ interface KvEnvelope<T> {
   c: number;
   e: number | null;
   s: number | null;
+  d?: 1;
+  b?: 1;
 }
 
 export interface KvCacheNamespace {
@@ -57,38 +75,70 @@ interface KvJsonSetOptions {
   persistKv?: boolean;
   minWriteIntervalMs?: number;
   degraded?: boolean;
+  cachedBaked?: boolean;
+  rawJson?: string;
 }
 
 const memoryJsonCache = new Map<string, MemoryEntry<unknown>>();
 const memoryBlobCache = new Map<string, MemoryEntry<Uint8Array>>();
 const kvWriteHistory = new Map<string, KvWriteRecord>();
 const kvReadCheckedAt = new Map<string, number>();
+let memoryJsonBytes = 0;
 let memoryBlobBytes = 0;
 let kvWriteBackoffUntil = 0;
 
-const setBoundedJson = (key: string, entry: MemoryEntry<unknown>) =>
-  setBoundedLru(memoryJsonCache, key, entry, MAX_MEMORY_ENTRIES);
-
-function setBoundedBlob(key: string, entry: MemoryEntry<Uint8Array>): void {
-  const existing = memoryBlobCache.get(key);
-  if (entry.value.byteLength > MAX_BLOB_MEMORY_BYTES) {
+function setBoundedSized<T>(
+  map: Map<string, MemoryEntry<T>>,
+  key: string,
+  entry: MemoryEntry<T>,
+  maxBytes: number,
+  getBytes: () => number,
+  setBytes: (next: number) => void,
+): void {
+  const existing = map.get(key);
+  if (entry.byteLength > maxBytes) {
     if (existing) {
-      memoryBlobCache.delete(key);
-      memoryBlobBytes = Math.max(0, memoryBlobBytes - existing.value.byteLength);
+      map.delete(key);
+      setBytes(Math.max(0, getBytes() - existing.byteLength));
     }
     return;
   }
-  setBoundedLru(memoryBlobCache, key, entry, MAX_MEMORY_ENTRIES, (old) => {
-    memoryBlobBytes = Math.max(0, memoryBlobBytes - old.value.byteLength);
+  setBoundedLru(map, key, entry, MAX_MEMORY_ENTRIES, (old) => {
+    setBytes(Math.max(0, getBytes() - old.byteLength));
   });
-  memoryBlobBytes += entry.value.byteLength;
-  while (memoryBlobBytes > MAX_BLOB_MEMORY_BYTES) {
-    const oldest = memoryBlobCache.entries().next().value;
+  let total = getBytes() + entry.byteLength;
+  while (total > maxBytes) {
+    const oldest = map.entries().next().value;
     if (!oldest) break;
-    memoryBlobCache.delete(oldest[0]);
-    memoryBlobBytes = Math.max(0, memoryBlobBytes - oldest[1].value.byteLength);
+    map.delete(oldest[0]);
+    total = Math.max(0, total - oldest[1].byteLength);
   }
+  setBytes(total);
 }
+
+const setBoundedJson = (key: string, entry: MemoryEntry<unknown>) =>
+  setBoundedSized(
+    memoryJsonCache,
+    key,
+    entry,
+    MAX_JSON_MEMORY_BYTES,
+    () => memoryJsonBytes,
+    (n) => {
+      memoryJsonBytes = n;
+    },
+  );
+
+const setBoundedBlob = (key: string, entry: MemoryEntry<Uint8Array>) =>
+  setBoundedSized(
+    memoryBlobCache,
+    key,
+    entry,
+    MAX_BLOB_MEMORY_BYTES,
+    () => memoryBlobBytes,
+    (n) => {
+      memoryBlobBytes = n;
+    },
+  );
 
 function getDefaultEdgeCache(): Cache | null {
   if (typeof caches === 'undefined') return null;
@@ -113,6 +163,7 @@ export function clearWorkerMemoryCache(): void {
   memoryBlobCache.clear();
   kvWriteHistory.clear();
   kvReadCheckedAt.clear();
+  memoryJsonBytes = 0;
   memoryBlobBytes = 0;
   kvWriteBackoffUntil = 0;
 }
@@ -156,16 +207,6 @@ function isValidKvEnvelope<T>(raw: unknown): raw is KvEnvelope<T> {
   );
 }
 
-function toCacheHit<T>(entry: MemoryEntry<T>, stale: boolean): CacheHit<T> {
-  return {
-    value: entry.value,
-    createdAt: entry.createdAt,
-    expiresAt: entry.expiresAt,
-    staleUntil: entry.staleUntil,
-    stale,
-  };
-}
-
 function resolveCacheWindow(
   ttlMs: number | null,
   now: number,
@@ -180,6 +221,45 @@ function resolveCacheWindow(
     expiresAt,
     staleUntil: expiresAt + resolvedGraceMs,
     retentionSeconds: Math.max(1, Math.ceil((ttlMs + resolvedGraceMs) / 1000)),
+  };
+}
+
+function ensureParsedValue<T>(entry: MemoryEntry<unknown>): T {
+  if (entry.value === undefined && entry.rawJson !== undefined) {
+    entry.value = JSON.parse(entry.rawJson);
+  }
+  return entry.value as T;
+}
+
+function ensureRawJson(entry: MemoryEntry<unknown>): string {
+  if (entry.rawJson === undefined) {
+    entry.rawJson = JSON.stringify(entry.value);
+  }
+  return entry.rawJson;
+}
+
+function toCacheHit<T>(entry: MemoryEntry<unknown>, stale: boolean): CacheHit<T> {
+  return {
+    value: ensureParsedValue<T>(entry),
+    rawJson: entry.rawJson,
+    createdAt: entry.createdAt,
+    expiresAt: entry.expiresAt,
+    staleUntil: entry.staleUntil,
+    stale,
+    degraded: entry.degraded,
+    cachedBaked: entry.cachedBaked,
+  };
+}
+
+function toRawCacheHit(entry: MemoryEntry<unknown>, stale: boolean): RawCacheHit {
+  return {
+    rawJson: ensureRawJson(entry),
+    createdAt: entry.createdAt,
+    expiresAt: entry.expiresAt,
+    staleUntil: entry.staleUntil,
+    stale,
+    degraded: entry.degraded,
+    cachedBaked: entry.cachedBaked,
   };
 }
 
@@ -210,6 +290,8 @@ export class WorkerWeatherCache {
     createdAt: number;
     expiresAt: number | null;
     staleUntil: number | null;
+    degraded?: boolean;
+    cachedBaked?: boolean;
   }): Promise<void> {
     const edgeCache = getDefaultEdgeCache();
     if (!edgeCache) return;
@@ -219,12 +301,10 @@ export class WorkerWeatherCache {
       'Cache-Control': `public, max-age=${Math.max(1, opts.maxAgeSeconds)}`,
       'X-Cache-Created-At': String(opts.createdAt),
     });
-    if (opts.expiresAt !== null) {
-      headers.set('X-Cache-Expires-At', String(opts.expiresAt));
-    }
-    if (opts.staleUntil !== null) {
-      headers.set('X-Cache-Stale-Until', String(opts.staleUntil));
-    }
+    if (opts.expiresAt !== null) headers.set('X-Cache-Expires-At', String(opts.expiresAt));
+    if (opts.staleUntil !== null) headers.set('X-Cache-Stale-Until', String(opts.staleUntil));
+    if (opts.degraded) headers.set('X-Cache-Degraded', '1');
+    if (opts.cachedBaked) headers.set('X-Cache-Baked', '1');
 
     const putOp = edgeCache
       .put(makeCacheRequest(opts.kind, opts.key), new Response(opts.body, { headers }))
@@ -238,7 +318,13 @@ export class WorkerWeatherCache {
     storeMemory: (key: string, entry: MemoryEntry<T>) => void,
     onDeleteMemory: ((entry: MemoryEntry<T>) => void) | undefined,
     key: string,
-    decode: (res: Response) => Promise<T>,
+    decode: (res: Response) => Promise<{
+      value: T;
+      rawJson?: string;
+      byteLength: number;
+      degraded?: boolean;
+      cachedBaked?: boolean;
+    }>,
     now: number,
     includeStale = false,
   ): Promise<{ entry: MemoryEntry<T>; stale: boolean } | null> {
@@ -287,11 +373,17 @@ export class WorkerWeatherCache {
         return staleMemHit ? { entry: staleMemHit, stale: true } : null;
       }
 
+      const decoded = await decode(res);
       const entry: MemoryEntry<T> = {
-        value: await decode(res),
+        value: decoded.value,
+        ...(decoded.rawJson !== undefined ? { rawJson: decoded.rawJson } : {}),
+        byteLength: decoded.byteLength,
         ...(kind === 'blob'
           ? { contentType: res.headers.get('Content-Type') ?? 'application/octet-stream' }
-          : {}),
+          : {
+              ...(decoded.degraded ? { degraded: true } : {}),
+              ...(decoded.cachedBaked ? { cachedBaked: true } : {}),
+            }),
         createdAt,
         expiresAt,
         staleUntil,
@@ -309,19 +401,27 @@ export class WorkerWeatherCache {
     key: string,
     value: T,
     contentType: string,
-    body: BodyInit | (() => BodyInit),
+    body: BodyInit,
+    byteLength: number,
     ttlMs: number | null,
     now: number,
-    staleGraceMs?: number,
+    meta?: { staleGraceMs?: number; rawJson?: string; degraded?: boolean; cachedBaked?: boolean },
   ): Promise<void> {
     const { expiresAt, staleUntil, retentionSeconds } = resolveCacheWindow(
       ttlMs,
       now,
-      kind === 'json' ? staleGraceMs : 0,
+      kind === 'json' ? meta?.staleGraceMs : 0,
     );
     storeMemory(key, {
       value,
-      ...(kind === 'blob' ? { contentType } : {}),
+      ...(meta?.rawJson !== undefined ? { rawJson: meta.rawJson } : {}),
+      byteLength,
+      ...(kind === 'blob'
+        ? { contentType }
+        : {
+            ...(meta?.degraded ? { degraded: true } : {}),
+            ...(meta?.cachedBaked ? { cachedBaked: true } : {}),
+          }),
       createdAt: now,
       expiresAt,
       staleUntil,
@@ -330,17 +430,61 @@ export class WorkerWeatherCache {
     const edgeCache = getDefaultEdgeCache();
     if (!edgeCache) return;
 
-    // Retain expired JSON at the edge within the configured stale grace window
     await this.putEdgeEntry({
       kind,
       key,
       contentType,
-      body: typeof body === 'function' ? body() : body,
+      body,
       maxAgeSeconds: retentionSeconds,
       createdAt: now,
       expiresAt,
       staleUntil,
+      degraded: meta?.degraded,
+      cachedBaked: meta?.cachedBaked,
     });
+  }
+
+  private async lookupJsonEntry(
+    key: string,
+    now: number,
+    includeStale: boolean,
+    opts?: KvJsonGetOptions,
+  ): Promise<{ entry: MemoryEntry<unknown>; stale: boolean } | null> {
+    const hit = await this.getEntry<unknown>(
+      'json',
+      memoryJsonCache,
+      setBoundedJson,
+      (e) => {
+        memoryJsonBytes = Math.max(0, memoryJsonBytes - e.byteLength);
+      },
+      key,
+      async (r) => {
+        const rawJson = await r.text();
+        return {
+          value: undefined,
+          rawJson,
+          byteLength: rawJson.length * 2,
+          degraded: r.headers.get('X-Cache-Degraded') === '1',
+          cachedBaked: r.headers.get('X-Cache-Baked') === '1',
+        };
+      },
+      now,
+      includeStale,
+    );
+    if (hit && !hit.stale) {
+      return hit;
+    }
+
+    if (this.kv && opts?.useKv) {
+      const lastChecked = hit ? kvReadCheckedAt.get(key) : undefined;
+      if (lastChecked === undefined || now - lastChecked >= KV_READ_CACHE_TTL_MS) {
+        setBoundedLru(kvReadCheckedAt, key, now, MAX_MEMORY_ENTRIES);
+        const kvHit = await this.readFromKv(key, now, includeStale, hit);
+        if (kvHit) return kvHit;
+      }
+    }
+
+    return hit;
   }
 
   private async readFromKv<T>(
@@ -348,7 +492,7 @@ export class WorkerWeatherCache {
     now: number,
     includeStale: boolean,
     fallbackStaleHit: { entry: MemoryEntry<T>; stale: boolean } | null,
-  ): Promise<{ entry: MemoryEntry<T>; stale: boolean } | null> {
+  ): Promise<{ entry: MemoryEntry<unknown>; stale: boolean } | null> {
     if (!this.kv) return fallbackStaleHit;
 
     try {
@@ -369,8 +513,13 @@ export class WorkerWeatherCache {
       );
       if (!status) return fallbackStaleHit;
 
-      const entry: MemoryEntry<T> = {
+      const rawJson = JSON.stringify(raw.v);
+      const entry: MemoryEntry<unknown> = {
         value: raw.v,
+        rawJson,
+        byteLength: rawJson.length * 2,
+        ...(raw.d === 1 ? { degraded: true } : {}),
+        ...(raw.b === 1 ? { cachedBaked: true } : {}),
         createdAt: raw.c,
         expiresAt: raw.e,
         staleUntil,
@@ -386,11 +535,13 @@ export class WorkerWeatherCache {
           kind: 'json',
           key,
           contentType: JSON_CONTENT_TYPE,
-          body: JSON.stringify(raw.v),
+          body: rawJson,
           maxAgeSeconds: edgeMaxAge,
           createdAt: raw.c,
           expiresAt: raw.e,
           staleUntil,
+          degraded: raw.d === 1,
+          cachedBaked: raw.b === 1,
         });
       }
 
@@ -401,9 +552,9 @@ export class WorkerWeatherCache {
     }
   }
 
-  private async persistToKv<T>(
+  private async persistToKv(
     key: string,
-    value: T,
+    rawJson: string,
     ttlMs: number | null,
     now: number,
     staleGraceMs: number | undefined,
@@ -433,9 +584,10 @@ export class WorkerWeatherCache {
     const expirationTtl = Math.max(KV_MIN_TTL_SECONDS, retentionSeconds);
 
     setBoundedLru(kvWriteHistory, key, { writtenAt: now, degraded }, MAX_MEMORY_ENTRIES);
-    const envelope: KvEnvelope<T> = { v: value, c: now, e: expiresAt, s: staleUntil };
+    // Construct the envelope directly from the pre-serialized payload to avoid a second full stringify
+    const envelopeJson = `{"v":${rawJson},"c":${now},"e":${expiresAt},"s":${staleUntil}${degraded ? ',"d":1' : ''}${opts.cachedBaked ? ',"b":1' : ''}}`;
     const kvPutOp = this.kv
-      .put(`${KV_KEY_PREFIX}${key}`, JSON.stringify(envelope), { expirationTtl })
+      .put(`${KV_KEY_PREFIX}${key}`, envelopeJson, { expirationTtl })
       .catch((err) => {
         if (kvWriteHistory.get(key)?.writtenAt === now) {
           kvWriteHistory.delete(key);
@@ -452,30 +604,18 @@ export class WorkerWeatherCache {
     includeStale = false,
     opts?: KvJsonGetOptions,
   ): Promise<CacheHit<T> | null> {
-    const hit = await this.getEntry<T>(
-      'json',
-      memoryJsonCache as Map<string, MemoryEntry<T>>,
-      setBoundedJson,
-      undefined,
-      key,
-      (r) => r.json() as Promise<T>,
-      now,
-      includeStale,
-    );
-    if (hit && !hit.stale) {
-      return toCacheHit(hit.entry, false);
-    }
+    const hit = await this.lookupJsonEntry(key, now, includeStale, opts);
+    return hit ? toCacheHit<T>(hit.entry, hit.stale) : null;
+  }
 
-    if (this.kv && opts?.useKv) {
-      const lastChecked = hit ? kvReadCheckedAt.get(key) : undefined;
-      if (lastChecked === undefined || now - lastChecked >= KV_READ_CACHE_TTL_MS) {
-        setBoundedLru(kvReadCheckedAt, key, now, MAX_MEMORY_ENTRIES);
-        const kvHit = await this.readFromKv<T>(key, now, includeStale, hit);
-        if (kvHit) return toCacheHit(kvHit.entry, kvHit.stale);
-      }
-    }
-
-    return hit ? toCacheHit(hit.entry, hit.stale) : null;
+  async getJsonRaw(
+    key: string,
+    now = Date.now(),
+    includeStale = false,
+    opts?: KvJsonGetOptions,
+  ): Promise<RawCacheHit | null> {
+    const hit = await this.lookupJsonEntry(key, now, includeStale, opts);
+    return hit ? toRawCacheHit(hit.entry, hit.stale) : null;
   }
 
   async setJson<T>(
@@ -487,19 +627,26 @@ export class WorkerWeatherCache {
     opts?: KvJsonSetOptions,
   ): Promise<void> {
     kvReadCheckedAt.delete(key);
+    const rawJson = opts?.rawJson ?? JSON.stringify(value);
     await this.setEntry(
       'json',
       setBoundedJson,
       key,
       value,
       JSON_CONTENT_TYPE,
-      () => JSON.stringify(value),
+      rawJson,
+      rawJson.length * 2,
       ttlMs,
       now,
-      staleGraceMs,
+      {
+        staleGraceMs,
+        rawJson,
+        degraded: opts?.degraded,
+        cachedBaked: opts?.cachedBaked,
+      },
     );
     if (opts?.persistKv) {
-      await this.persistToKv(key, value, ttlMs, now, staleGraceMs, opts);
+      await this.persistToKv(key, rawJson, ttlMs, now, staleGraceMs, opts);
     }
   }
 
@@ -509,10 +656,13 @@ export class WorkerWeatherCache {
       memoryBlobCache,
       setBoundedBlob,
       (e) => {
-        memoryBlobBytes = Math.max(0, memoryBlobBytes - e.value.byteLength);
+        memoryBlobBytes = Math.max(0, memoryBlobBytes - e.byteLength);
       },
       key,
-      async (r) => new Uint8Array(await r.arrayBuffer()),
+      async (r) => {
+        const data = new Uint8Array(await r.arrayBuffer());
+        return { value: data, byteLength: data.byteLength };
+      },
       now,
     );
     if (!hit) return null;
@@ -531,14 +681,26 @@ export class WorkerWeatherCache {
     now = Date.now(),
   ): Promise<void> {
     if (data.byteLength > MAX_BLOB_MEMORY_BYTES) {
-      const existing = memoryBlobCache.get(key);
-      if (existing) {
-        memoryBlobCache.delete(key);
-        memoryBlobBytes = Math.max(0, memoryBlobBytes - existing.value.byteLength);
-      }
+      setBoundedBlob(key, {
+        value: data,
+        byteLength: data.byteLength,
+        contentType,
+        createdAt: now,
+        expiresAt: null,
+        staleUntil: null,
+      });
       return;
     }
-    const copy = new Uint8Array(data);
-    await this.setEntry('blob', setBoundedBlob, key, copy, contentType, copy, ttlMs, now);
+    await this.setEntry(
+      'blob',
+      setBoundedBlob,
+      key,
+      data,
+      contentType,
+      data as Uint8Array<ArrayBuffer>,
+      data.byteLength,
+      ttlMs,
+      now,
+    );
   }
 }

@@ -2,7 +2,6 @@ import { clamp } from '../../shared/units';
 
 const DEFAULT_RETRIES = 2;
 const MAX_RETRY_AFTER_MS = 2000;
-const TEXT_DECODER = new TextDecoder();
 let defaultRetryBaseMs = 250;
 
 export function setRetryBaseDelayMs(ms: number): void {
@@ -89,7 +88,11 @@ export function logUpstreamWarning(
   );
 }
 
-export async function readBoundedBytes(res: Response, maxBytes: number): Promise<Uint8Array> {
+async function consumeBoundedBody(
+  res: Response,
+  maxBytes: number,
+  onChunk: (chunk: Uint8Array) => void,
+): Promise<number> {
   const declaredLen = Number(res.headers.get('content-length'));
   if (Number.isFinite(declaredLen) && declaredLen > maxBytes) {
     await res.body?.cancel().catch(() => {});
@@ -101,11 +104,11 @@ export async function readBoundedBytes(res: Response, maxBytes: number): Promise
     if (buf.byteLength > maxBytes) {
       throw new NonRetryableError(`Upstream payload exceeds ${maxBytes} bytes`);
     }
-    return buf;
+    if (buf.byteLength > 0) onChunk(buf);
+    return buf.byteLength;
   }
 
   const reader = res.body.getReader();
-  const chunks: Uint8Array[] = [];
   let total = 0;
   try {
     while (true) {
@@ -117,12 +120,18 @@ export async function readBoundedBytes(res: Response, maxBytes: number): Promise
         await reader.cancel().catch(() => {});
         throw new NonRetryableError(`Upstream payload exceeds ${maxBytes} bytes`);
       }
-      chunks.push(value);
+      onChunk(value);
     }
   } finally {
     reader.releaseLock();
   }
+  return total;
+}
 
+export async function readBoundedBytes(res: Response, maxBytes: number): Promise<Uint8Array> {
+  const chunks: Uint8Array[] = [];
+  const total = await consumeBoundedBody(res, maxBytes, (chunk) => chunks.push(chunk));
+  if (chunks.length === 1) return chunks[0]!;
   const out = new Uint8Array(total);
   let offset = 0;
   for (const chunk of chunks) {
@@ -255,13 +264,22 @@ export async function fetchNoRedirect(url: string, opts: FetchRetryOptions): Pro
   );
 }
 
+async function readBoundedText(res: Response, maxBytes: number): Promise<string> {
+  const decoder = new TextDecoder();
+  let text = '';
+  await consumeBoundedBody(res, maxBytes, (chunk) => {
+    text += decoder.decode(chunk, { stream: true });
+  });
+  return text + decoder.decode();
+}
+
 export async function fetchBoundedText(
   url: string,
   opts: FetchRetryOptions & { maxBytes: number },
 ): Promise<string> {
   return retryWithBackoff(opts, async (attempt, maxRetries) => {
     const res = await fetchValidatedResponse(url, opts, attempt, maxRetries, false);
-    return TEXT_DECODER.decode(await readBoundedBytes(res, opts.maxBytes));
+    return readBoundedText(res, opts.maxBytes);
   });
 }
 

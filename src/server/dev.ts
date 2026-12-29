@@ -2,7 +2,7 @@ import { lstat } from 'node:fs/promises';
 import path from 'node:path';
 import homepage from '../../index.html';
 import { API_SECURITY_HEADERS, ASSET_SECURITY_HEADERS } from './api';
-import worker from '../worker/index';
+import worker, { SEED_ASSET_PATH, type WorkerEnv } from '../worker/index';
 
 const isProd = process.env.NODE_ENV === 'production';
 const rawPort = process.env.PORT !== undefined ? Number(process.env.PORT) : 3000;
@@ -19,6 +19,7 @@ function textResponse(status: number, body: string, extraHeaders?: HeadersInit):
 
 function assetCacheControl(relPath: string): string {
   if (relPath === '/index.html') return 'no-store, max-age=0';
+  if (relPath === SEED_ASSET_PATH) return 'public, max-age=86400';
   if (relPath.startsWith('/chunk-') || relPath.startsWith('/favicon-')) {
     return 'public, max-age=31536000, immutable';
   }
@@ -71,6 +72,21 @@ export async function serveBuiltAsset(pathname: string, method: string): Promise
 }
 
 if (import.meta.main) {
+  const seedFilePath = path.resolve(process.cwd(), 'src/server/data/seedHistorical.json');
+  const devEnv: WorkerEnv = {
+    ASSETS: {
+      async fetch(input) {
+        const { pathname } = new URL(input instanceof Request ? input.url : String(input));
+        if (pathname !== SEED_ASSET_PATH) return new Response(null, { status: 404 });
+        const file = Bun.file(seedFilePath);
+        if (!(await file.exists())) return new Response(null, { status: 404 });
+        return new Response(file, {
+          headers: { 'Content-Type': 'application/json; charset=utf-8' },
+        });
+      },
+    },
+  };
+
   const server = Bun.serve({
     hostname,
     port,
@@ -83,7 +99,7 @@ if (import.meta.main) {
     async fetch(req) {
       const { pathname } = new URL(req.url);
       if (pathname.startsWith('/api/')) {
-        return worker.fetch(req);
+        return worker.fetch(req, devEnv);
       }
       if (req.method !== 'GET' && req.method !== 'HEAD') {
         return textResponse(405, 'Method Not Allowed', { Allow: 'GET, HEAD' });

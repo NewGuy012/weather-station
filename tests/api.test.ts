@@ -81,9 +81,11 @@ describe('API Router & Security', () => {
       'max-age=31536000; includeSubDomains',
     );
 
+    const seedOpts = { loadSeed: () => Promise.resolve(JSON.stringify(seedHistorical)) };
     const headRes = await handleApiRequest(
       new Request('http://localhost/api/states', { method: 'HEAD' }),
       cache,
+      seedOpts,
     );
     expect(headRes?.status).toBe(200);
     expect(await headRes?.text()).toBe('');
@@ -92,7 +94,11 @@ describe('API Router & Security', () => {
     expect(unknownRes?.status).toBe(404);
     expect(((await unknownRes?.json()) as { error: string }).error).toBe('Unknown endpoint');
 
-    const statesRes = await handleApiRequest(new Request('http://localhost/api/states'), cache);
+    const statesRes = await handleApiRequest(
+      new Request('http://localhost/api/states'),
+      cache,
+      seedOpts,
+    );
     const data = (await statesRes?.json()) as WeatherDatasetResponse;
     expect(statesRes?.status).toBe(200);
     expect(data.source).toBe('seed-archive');
