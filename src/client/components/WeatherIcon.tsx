@@ -25,15 +25,18 @@ function CloudShape({
   opacity?: number;
   className?: string;
 }) {
+  // Nest animated <g> inside positioned <g transform> so CSS keyframes compose instead of overwriting translate()
   return (
-    <g transform={transform} opacity={opacity} className={className}>
-      <path
-        d={CLOUD_PATH}
-        fill={fill}
-        stroke={stroke}
-        strokeWidth={strokeWidth}
-        strokeLinejoin="round"
-      />
+    <g transform={transform} opacity={opacity}>
+      <g className={className}>
+        <path
+          d={CLOUD_PATH}
+          fill={fill}
+          stroke={stroke}
+          strokeWidth={strokeWidth}
+          strokeLinejoin="round"
+        />
+      </g>
     </g>
   );
 }
@@ -74,7 +77,7 @@ export function WeatherGlyph({ phenomenon, animated = true }: WeatherGlyphProps)
     case 'partly-cloudy':
       return (
         <g>
-          <g className={anim('ws-anim-sun')} style={{ transformOrigin: '16.5px 7.5px' }}>
+          <g className={anim('ws-anim-sun')}>
             {[0, 60, 120, 180, 240, 300].map((deg) => (
               <line
                 key={deg}
@@ -281,30 +284,30 @@ export function WeatherGlyph({ phenomenon, animated = true }: WeatherGlyphProps)
             className={anim('ws-anim-cloud')}
           />
           {[8, 12, 16].map((x, idx) => (
-            <g
-              key={x}
-              transform={`translate(${x} 17.6)`}
-              className={anim('ws-anim-snow')}
-              style={animated ? { animationDelay: `${idx * 0.55}s` } : undefined}
-            >
-              <line
-                x1="-1.5"
-                y1="0"
-                x2="1.5"
-                y2="0"
-                stroke="#38bdf8"
-                strokeWidth="1.2"
-                strokeLinecap="round"
-              />
-              <line
-                x1="0"
-                y1="-1.5"
-                x2="0"
-                y2="1.5"
-                stroke="#38bdf8"
-                strokeWidth="1.2"
-                strokeLinecap="round"
-              />
+            <g key={x} transform={`translate(${x} 17.6)`}>
+              <g
+                className={anim('ws-anim-snow')}
+                style={animated ? { animationDelay: `${idx * 0.55}s` } : undefined}
+              >
+                <line
+                  x1="-1.5"
+                  y1="0"
+                  x2="1.5"
+                  y2="0"
+                  stroke="#38bdf8"
+                  strokeWidth="1.2"
+                  strokeLinecap="round"
+                />
+                <line
+                  x1="0"
+                  y1="-1.5"
+                  x2="0"
+                  y2="1.5"
+                  stroke="#38bdf8"
+                  strokeWidth="1.2"
+                  strokeLinecap="round"
+                />
+              </g>
             </g>
           ))}
         </g>

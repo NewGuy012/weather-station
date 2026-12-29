@@ -3,11 +3,17 @@ import usStates from '../data/usStates.json';
 import { STATE_BY_FIPS, US_STATES, findStateCity } from '../../shared/states';
 import type { GeoJsonFeature, StateMeta } from '../../shared/types';
 
-export const MAP_WIDTH = 975;
+export const MAP_WIDTH = 1040;
 export const MAP_HEIGHT = 610;
 
-export const usProjection = geoAlbersUsa().scale(1280).translate([488, 305]);
+// Shift translate X right by +60 so western Alaska stays strictly >= 0 across SVG & all Canvas overlays
+export const usProjection = geoAlbersUsa().scale(1280).translate([548, 305]);
 const usPathGen = geoPath(usProjection);
+
+export const MAP_INSETS = {
+  alaska: { x: 5, y: 454, width: 267, height: 152 },
+  hawaii: { x: 276, y: 517, width: 125, height: 89 },
+} as const;
 
 interface StateFeature {
   type: 'Feature';
@@ -85,6 +91,7 @@ interface StateGeometryItem {
 let cachedFeatures: StateFeature[] | null = null;
 let cachedGeometries: StateGeometryItem[] | null = null;
 let cachedUsClipPath: Path2D | null = null;
+let cachedStatePath2DMap: Map<string, Path2D> | null = null;
 
 export function getUsStateFeatures(): StateFeature[] {
   if (!cachedFeatures) cachedFeatures = decodeUsStateFeatures();
@@ -170,11 +177,22 @@ export function projectStateCity(code: string, cityName?: string | null): [numbe
   return proj ? [proj[0], proj[1]] : null;
 }
 
+export function getStatePath2DMap(): Map<string, Path2D> {
+  if (cachedStatePath2DMap) return cachedStatePath2DMap;
+  const map = new Map<string, Path2D>();
+  if (typeof Path2D === 'undefined') return map;
+  for (const g of getUsStateGeometries()) {
+    map.set(g.meta.code, new Path2D(g.pathD));
+  }
+  cachedStatePath2DMap = map;
+  return map;
+}
+
 export function getUsClipPath(): Path2D {
   if (cachedUsClipPath) return cachedUsClipPath;
   const combined = new Path2D();
-  for (const g of getUsStateGeometries()) {
-    combined.addPath(new Path2D(g.pathD));
+  for (const p of getStatePath2DMap().values()) {
+    combined.addPath(p);
   }
   cachedUsClipPath = combined;
   return combined;

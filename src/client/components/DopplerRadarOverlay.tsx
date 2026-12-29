@@ -3,10 +3,16 @@ import { setBoundedLru, touchLru } from '../../shared/lru';
 import { RADAR_BBOX_4326, type RadarRegion } from '../../shared/radar';
 import type { RadarFrame, WeatherMode } from '../../shared/types';
 import { clamp } from '../../shared/units';
-import { MAP_HEIGHT, MAP_WIDTH, getUsClipPath, usProjection } from '../utils/mapGeometry';
+import {
+  MAP_HEIGHT,
+  MAP_INSETS,
+  MAP_WIDTH,
+  getUsClipPath,
+  usProjection,
+} from '../utils/mapGeometry';
 
-// Work at 650x407 (~264k pixels) for <40ms one-time LUT build & <2ms frame reprojection
-const WORK_W = 650;
+// Work at ~694x407 (~282k pixels) for <40ms one-time LUT build & <2ms frame reprojection
+const WORK_W = Math.round((MAP_WIDTH / 975) * 650);
 const WORK_H = 407;
 const MAX_FRAME_CACHE = 24;
 
@@ -41,8 +47,10 @@ function getRadarLut(): RadarLut {
       const [lon, lat] = lonLat;
       if (!Number.isFinite(lon) || !Number.isFinite(lat)) continue;
 
-      const inAkInset = svgX < 214 && svgY > 454;
-      const inHiInset = svgX >= 214 && svgX <= 342 && svgY > 515;
+      const ak = MAP_INSETS.alaska;
+      const hi = MAP_INSETS.hawaii;
+      const inAkInset = svgX >= ak.x && svgX <= ak.x + ak.width && svgY >= ak.y;
+      const inHiInset = svgX >= hi.x && svgX <= hi.x + hi.width && svgY >= hi.y;
 
       let regionCode = 0;
       let region: RadarRegion = 'conus';
@@ -88,12 +96,12 @@ const scratchPool: Record<RadarRegion, WorkCanvas | null> = {
 function createWorkCanvas(w: number, h: number): WorkCanvas {
   if (typeof OffscreenCanvas !== 'undefined') {
     const canvas = new OffscreenCanvas(w, h);
-    return { canvas, ctx: canvas.getContext('2d') };
+    return { canvas, ctx: canvas.getContext('2d', { willReadFrequently: true }) };
   }
   const canvas = document.createElement('canvas');
   canvas.width = w;
   canvas.height = h;
-  return { canvas, ctx: canvas.getContext('2d') };
+  return { canvas, ctx: canvas.getContext('2d', { willReadFrequently: true }) };
 }
 
 function getScratchCanvas(region: RadarRegion, w: number, h: number): WorkCanvas {
@@ -204,7 +212,12 @@ export function DopplerRadarOverlay({
     if (!visible || framesRef.current.length === 0) {
       fetchControllerRef.current = null;
       activeKeyRef.current = null;
-      if (!visible) setImageLoading(false);
+      if (!visible) {
+        setImageLoading(false);
+        // Release GPU-backed ImageBitmaps while hidden (~25 MB VRAM saved)
+        for (const bmp of frameCacheRef.current.values()) bmp.close();
+        frameCacheRef.current.clear();
+      }
       return;
     }
 
@@ -380,6 +393,8 @@ export function DopplerRadarOverlay({
       ref={canvasRef}
       width={MAP_WIDTH}
       height={MAP_HEIGHT}
+      aria-hidden="true"
+      data-map-layer="overlay"
       style={{ opacity }}
       className="pointer-events-none absolute inset-0 h-full w-full transition-opacity duration-200"
     />

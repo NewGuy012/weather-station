@@ -16,6 +16,7 @@ import type {
 import { TRACE_PRECIP_MM, clamp, toNullProto } from '../../shared/units';
 import {
   MAP_HEIGHT,
+  MAP_INSETS,
   MAP_WIDTH,
   getUsStateGeometries,
   projectAlertFeaturePath,
@@ -806,12 +807,24 @@ export function MapCanvas({
               strokeDasharray="3 3"
               strokeWidth={0.9}
             >
-              <rect x={-55} y={454} width={267} height={152} rx={10} />
-              <rect x={216} y={517} width={125} height={89} rx={10} />
+              <rect
+                x={MAP_INSETS.alaska.x}
+                y={MAP_INSETS.alaska.y}
+                width={MAP_INSETS.alaska.width}
+                height={MAP_INSETS.alaska.height}
+                rx={10}
+              />
+              <rect
+                x={MAP_INSETS.hawaii.x}
+                y={MAP_INSETS.hawaii.y}
+                width={MAP_INSETS.hawaii.width}
+                height={MAP_INSETS.hawaii.height}
+                rx={10}
+              />
             </g>
             {[
-              { x: -45, y: 470, name: 'Alaska' },
-              { x: 226, y: 596, name: 'Hawaii' },
+              { x: MAP_INSETS.alaska.x + 10, y: MAP_INSETS.alaska.y + 16, name: 'Alaska' },
+              { x: MAP_INSETS.hawaii.x + 10, y: MAP_INSETS.hawaii.y + 79, name: 'Hawaii' },
             ].map((inset) => (
               <text
                 key={inset.name}

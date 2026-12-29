@@ -318,8 +318,8 @@ describe('Viewport, Geometry, URL State & Client Helpers', () => {
     expect(getZoomShortcutAction({ key: '=', metaKey: true })).toBeNull();
 
     const pngLayout = computePngMapLayout();
-    expect(pngLayout.viewBox).toBe('-64 0 1055 610');
-    expect(pngLayout.canvasX - pngLayout.svgX).toBeCloseTo(64 * pngLayout.scale, 6);
+    expect(pngLayout.viewBox).toBe(`0 0 ${MAP_WIDTH} ${MAP_HEIGHT}`);
+    expect(pngLayout.canvasX).toBeCloseTo(pngLayout.svgX, 6);
     expect(pngLayout.canvasW).toBeCloseTo(MAP_WIDTH * pngLayout.scale, 6);
     expect(pngLayout.canvasH).toBeCloseTo(MAP_HEIGHT * pngLayout.scale, 6);
 
@@ -1007,7 +1007,7 @@ describe('Weather Phenomena & FX', () => {
           showcase: true,
         }),
       ),
-    ).toContain('width="1950"');
+    ).toContain(`width="${MAP_WIDTH * 2}"`);
     expect(
       renderToStaticMarkup(
         createElement(MapCanvas, {

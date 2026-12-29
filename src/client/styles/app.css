@@ -4,11 +4,40 @@
 :root {
   --bg-canvas: #f5f7fa;
   --text-primary: #0f172a;
+  --top-bar-offset: 7rem;
+}
+
+@media (min-width: 768px) {
+  :root {
+    --top-bar-offset: 5rem;
+  }
+}
+
+/* Pre-hydration OS dark-mode fallback to avoid white flash while keeping script-src 'self' CSP */
+@media (prefers-color-scheme: dark) {
+  :root:not(.light) {
+    --bg-canvas: #090e1a;
+    --text-primary: #f8fafc;
+  }
 }
 
 .dark {
   --bg-canvas: #090e1a;
   --text-primary: #f8fafc;
+}
+
+@layer components {
+  .ws-glass {
+    @apply rounded-2xl border border-slate-200/80 bg-white/85 shadow-sm backdrop-blur-md dark:border-slate-700/60 dark:bg-slate-900/85;
+  }
+
+  .ws-popover {
+    @apply rounded-2xl border border-slate-200/90 bg-white/95 shadow-xl backdrop-blur-lg dark:border-slate-700/80 dark:bg-slate-900/95;
+  }
+
+  .ws-card {
+    @apply rounded-xl border border-slate-200/60 bg-slate-50/50 dark:border-slate-800/70 dark:bg-slate-800/30;
+  }
 }
 
 html,
@@ -290,9 +319,101 @@ body,
   animation: ws-spinner-arc 1.5s ease-in-out infinite;
 }
 
+/* Scoped DrawerWeatherBackdrop keyframes sized for the 320x76 header viewBox */
+@keyframes ws-bd-cloud-float {
+  0%,
+  100% {
+    transform: translateX(-8px);
+  }
+  50% {
+    transform: translateX(8px);
+  }
+}
+
+@keyframes ws-bd-rain-fall {
+  0% {
+    transform: translate(0px, -10px);
+    opacity: 0;
+  }
+  20% {
+    opacity: 1;
+  }
+  85% {
+    opacity: 0.9;
+  }
+  100% {
+    transform: translate(-10px, 44px);
+    opacity: 0;
+  }
+}
+
+@keyframes ws-bd-snow-drift {
+  0% {
+    transform: translate(-6px, -10px);
+    opacity: 0;
+  }
+  20% {
+    opacity: 1;
+  }
+  50% {
+    transform: translate(8px, 20px);
+  }
+  100% {
+    transform: translate(-4px, 50px);
+    opacity: 0;
+  }
+}
+
+@keyframes ws-bd-blizzard-blow {
+  0% {
+    transform: translate(-18px, -6px);
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.95;
+  }
+  100% {
+    transform: translate(26px, 28px);
+    opacity: 0;
+  }
+}
+
+@keyframes ws-bd-fog-slide {
+  0%,
+  100% {
+    transform: translateX(-16px);
+    opacity: 0.45;
+  }
+  50% {
+    transform: translateX(16px);
+    opacity: 0.9;
+  }
+}
+
+.ws-bd-cloud {
+  animation: ws-bd-cloud-float 6s ease-in-out infinite;
+}
+
+.ws-bd-rain {
+  animation: ws-bd-rain-fall 1.3s linear infinite;
+}
+
+.ws-bd-snow {
+  animation: ws-bd-snow-drift 3.4s ease-in-out infinite;
+}
+
+.ws-bd-blizzard {
+  animation: ws-bd-blizzard-blow 1.2s linear infinite;
+}
+
+.ws-bd-fog {
+  animation: ws-bd-fog-slide 5.5s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .ws-alert-pulse,
-  [class*='ws-anim-'] {
+  [class*='ws-anim-'],
+  [class*='ws-bd-'] {
     animation: none !important;
   }
 }

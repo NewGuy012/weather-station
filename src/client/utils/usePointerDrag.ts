@@ -29,15 +29,16 @@ export function usePointerDrag<T>(
   const start = useCallback((pointerId: number, startX: number, startY: number, meta: T) => {
     detachRef.current?.();
     sessionRef.current = { pointerId, startX, startY, moved: false, meta };
-    setActive(true);
 
     const handleMove = (e: PointerEvent) => {
       const s = sessionRef.current;
       if (!s || e.pointerId !== s.pointerId) return;
       const dx = e.clientX - s.startX;
       const dy = e.clientY - s.startY;
+      // Only trigger React active state once drag threshold is crossed so plain clicks cause zero extra renders
       if (!s.moved && Math.hypot(dx, dy) > DRAG_THRESHOLD_PX) {
         s.moved = true;
+        setActive(true);
       }
       moveRef.current(dx, dy, s);
     };
@@ -46,7 +47,7 @@ export function usePointerDrag<T>(
       if (e && (!s || e.pointerId !== s.pointerId)) return;
       detach();
       sessionRef.current = null;
-      setActive(false);
+      if (s?.moved) setActive(false);
       endRef.current?.(s, !e || e.type === 'pointercancel');
     };
     const handleCancel = () => finish(null);

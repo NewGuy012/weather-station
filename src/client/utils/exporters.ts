@@ -638,8 +638,8 @@ export function computePngMapLayout(
   outW = PNG_EXPORT_WIDTH,
   headerH = PNG_HEADER_HEIGHT,
   mapH = PNG_MAP_HEIGHT,
-  padLeft = 64,
-  padRight = 16,
+  padLeft = 0,
+  padRight = 0,
 ) {
   const vbX = -padLeft;
   const vbW = MAP_WIDTH + padLeft + padRight;

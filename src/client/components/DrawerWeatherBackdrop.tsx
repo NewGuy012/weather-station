@@ -68,7 +68,7 @@ export function DrawerWeatherBackdrop({ phenomenon }: DrawerWeatherBackdropProps
     >
       <svg
         viewBox="0 0 320 76"
-        preserveAspectRatio="none"
+        preserveAspectRatio="xMidYMid slice"
         className="h-full w-full opacity-75 dark:opacity-85"
       >
         {isStorm && (
@@ -91,7 +91,7 @@ export function DrawerWeatherBackdrop({ phenomenon }: DrawerWeatherBackdropProps
               y2={d.y + (phenomenon === 'drizzle' ? 7 : 12)}
               strokeWidth={phenomenon === 'drizzle' ? 1.1 : 1.4}
               strokeLinecap="round"
-              className={`ws-anim-rain ${
+              className={`ws-bd-rain ${
                 phenomenon === 'freezing-rain'
                   ? 'stroke-cyan-500/45 dark:stroke-cyan-300/45'
                   : 'stroke-sky-600/35 dark:stroke-sky-300/40'
@@ -121,7 +121,7 @@ export function DrawerWeatherBackdrop({ phenomenon }: DrawerWeatherBackdropProps
               cy={f.y}
               r={f.r}
               className={`${
-                phenomenon === 'blizzard' ? 'ws-anim-blizzard' : 'ws-anim-snow'
+                phenomenon === 'blizzard' ? 'ws-bd-blizzard' : 'ws-bd-snow'
               } fill-sky-600/30 dark:fill-white/45`}
               style={{ animationDelay: f.delay }}
             />
@@ -145,7 +145,7 @@ export function DrawerWeatherBackdrop({ phenomenon }: DrawerWeatherBackdropProps
               width="120"
               height="9"
               rx="4.5"
-              className="ws-anim-fog fill-slate-400/20 dark:fill-slate-300/15"
+              className="ws-bd-fog fill-slate-400/20 dark:fill-slate-300/15"
             />
             <rect
               x="164"
@@ -153,7 +153,7 @@ export function DrawerWeatherBackdrop({ phenomenon }: DrawerWeatherBackdropProps
               width="136"
               height="10"
               rx="5"
-              className="ws-anim-fog fill-slate-400/20 dark:fill-slate-300/15"
+              className="ws-bd-fog fill-slate-400/20 dark:fill-slate-300/15"
               style={{ animationDelay: '1.2s' }}
             />
           </g>
@@ -177,11 +177,22 @@ export function DrawerWeatherBackdrop({ phenomenon }: DrawerWeatherBackdropProps
           <g transform="translate(284 18)">
             <circle cx="0" cy="0" r="26" className="fill-amber-300/25 dark:fill-amber-400/15" />
             <circle cx="0" cy="0" r="14" className="fill-amber-400/25 dark:fill-amber-300/20" />
+            {phenomenon === 'heat' && (
+              <g className="ws-anim-heat">
+                <path
+                  d="M-36 30 q-3-6 0-12M-20 34 q-3-6 0-12M-4 30 q-3-6 0-12"
+                  fill="none"
+                  strokeWidth="1.6"
+                  strokeLinecap="round"
+                  className="stroke-orange-500/40 dark:stroke-orange-300/35"
+                />
+              </g>
+            )}
           </g>
         )}
 
         {(phenomenon === 'cloudy' || phenomenon === 'partly-cloudy') && (
-          <g className="ws-anim-cloud" opacity="0.35">
+          <g className="ws-bd-cloud" opacity="0.35">
             <ellipse
               cx="260"
               cy="22"

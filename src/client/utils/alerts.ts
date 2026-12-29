@@ -10,11 +10,11 @@ interface AlertSeverityStyle {
 }
 
 const LOW_SEVERITY_ALERT_STYLE: Omit<AlertSeverityStyle, 'dot'> = {
-  row: 'bg-rose-500/6 hover:bg-rose-500/10 dark:bg-rose-400/7 dark:hover:bg-rose-400/12',
+  row: 'bg-slate-500/6 hover:bg-slate-500/10 dark:bg-slate-400/7 dark:hover:bg-slate-400/12',
   expandedRow:
-    'bg-rose-500/10 dark:bg-rose-400/12 ring-1 ring-inset ring-rose-300/40 dark:ring-rose-400/20',
+    'bg-slate-500/10 dark:bg-slate-400/12 ring-1 ring-inset ring-slate-300/45 dark:ring-slate-400/25',
   badge: 'bg-slate-500/10 text-slate-600 dark:bg-slate-400/15 dark:text-slate-300',
-  divider: 'border-rose-300/35 dark:border-rose-400/15',
+  divider: 'border-slate-300/40 dark:border-slate-400/15',
 };
 
 export const ALERT_SEVERITY_STYLES: Record<WeatherAlert['severity'], AlertSeverityStyle> =
