@@ -87,6 +87,7 @@ interface WeatherEffectsOverlayProps {
   selectedCode?: string | null;
   stateCitiesWeather?: StateCitiesWeatherResponse | null;
   zoom?: number;
+  zoomRef?: { current: number };
 }
 
 interface StateRegionGeom {
@@ -329,6 +330,7 @@ export function WeatherEffectsOverlay({
   selectedCode = null,
   stateCitiesWeather = null,
   zoom = 1,
+  zoomRef,
 }: WeatherEffectsOverlayProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
@@ -427,8 +429,8 @@ export function WeatherEffectsOverlay({
     stateCitiesWeather,
   ]);
 
-  const configRef = useRef({ activeZones, isDark, zoom });
-  configRef.current = { activeZones, isDark, zoom };
+  const configRef = useRef({ activeZones, isDark, zoom, zoomRef });
+  configRef.current = { activeZones, isDark, zoom, zoomRef };
 
   const runtimeMapRef = useRef<Map<string, ZoneRuntime>>(new Map());
   const drawStaticRef = useRef<(() => void) | null>(null);
@@ -505,7 +507,8 @@ export function WeatherEffectsOverlay({
     };
 
     const drawFrame = (now: number, dt: number) => {
-      const { activeZones: zones, isDark: dark, zoom: mapZoom } = configRef.current;
+      const { activeZones: zones, isDark: dark, zoom: propZoom, zoomRef: zRef } = configRef.current;
+      const mapZoom = zRef ? zRef.current : propZoom;
       const palette = dark ? DARK_FX_PALETTE : LIGHT_FX_PALETTE;
       const zoomScale = 1 / Math.sqrt(Math.max(1, mapZoom));
       const timeSec = now / 1000;

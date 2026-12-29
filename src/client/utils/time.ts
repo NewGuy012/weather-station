@@ -56,9 +56,10 @@ function formatDateOrTime(
       : { timeZoneName: 'short', ...(localTimeZone ? { timeZone: localTimeZone } : {}) }),
   });
 
+  const hourVal = m.hour === '24' ? '00' : (m.hour ?? (isUtc ? '00' : '0'));
   const timeStr = isUtc
-    ? `${m.hour ?? '00'}:${m.minute ?? '00'} UTC`
-    : `${m.hour ?? '0'}:${m.minute ?? '00'}${m.dayPeriod ? ` ${m.dayPeriod}` : ''}${m.timeZoneName ? ` ${m.timeZoneName}` : ''}`;
+    ? `${hourVal}:${m.minute ?? '00'} UTC`
+    : `${hourVal}:${m.minute ?? '00'}${m.dayPeriod ? ` ${m.dayPeriod}` : ''}${m.timeZoneName ? ` ${m.timeZoneName}` : ''}`;
 
   return includeDate ? `${m.month ?? ''} ${m.day ?? ''}, ${timeStr}`.trim() : timeStr;
 }
@@ -79,14 +80,23 @@ export function formatTimeOnlyLabel(
   return formatDateOrTime(iso, false, timeZoneMode, localTimeZone);
 }
 
-export function formatHourShort(iso: string): string {
+export function parseIsoHour(iso: string): number | null {
   const raw = iso.slice(11, 13);
-  if (!/^\d{2}$/.test(raw)) return iso.slice(11, 16);
+  if (!/^\d{2}$/.test(raw)) return null;
   const h = Number(raw);
-  if (h > 23) return iso.slice(11, 16);
+  return h >= 0 && h <= 23 ? h : null;
+}
+
+export function formatHourShort(iso: string): string {
+  const h = parseIsoHour(iso);
+  if (h === null) return iso.slice(11, 16);
   if (h === 0) return '12a';
   if (h === 12) return '12p';
   return h > 12 ? `${h - 12}p` : `${h}a`;
+}
+
+export function formatMonthDayHour(iso: string): string {
+  return `${iso.slice(5, 10)} ${formatHourShort(iso)}`;
 }
 
 export function formatRelativeAge(iso: string | undefined, nowMs = Date.now()): string | null {

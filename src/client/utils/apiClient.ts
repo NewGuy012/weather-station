@@ -11,6 +11,7 @@ const MAX_CLIENT_CACHE_ENTRIES = 30;
 const IMMUTABLE_ARCHIVE_MAX_AGE_MS = 86_400_000;
 const SHARED_FETCH_TIMEOUT_MS = 30_000;
 const MAX_REQUEST_GEN_ENTRIES = 64;
+const DEGRADED_WARNINGS = new Set(['partial-data', 'aq-unavailable', 'alerts-unavailable']);
 export const STALE_RETRY_DELAYS_MS = [30_000, 60_000, 120_000] as const;
 export const MAX_STALE_AUTO_RETRIES = 6;
 
@@ -21,6 +22,12 @@ const apiClientCache = new Map<
 const inFlightRequests = new Map<string, Promise<unknown>>();
 const minAllowedCacheGen = new Map<string, number>();
 let requestSeq = 0;
+
+export function clearApiClientCache(): void {
+  apiClientCache.clear();
+  inFlightRequests.clear();
+  minAllowedCacheGen.clear();
+}
 
 export class ApiRequestError extends Error {
   constructor(
@@ -62,7 +69,7 @@ export function parseCacheControlMaxAgeMs(header: string | null | undefined): nu
 }
 
 export function resolveClientTtl(
-  ttlMs: number | null,
+  ttlMs: number | null | undefined,
   data: unknown,
   cacheControlHeader?: string | null,
 ): number | null {
@@ -76,29 +83,66 @@ export function resolveClientTtl(
   if (isStaleResponse(d)) return 0;
 
   const warnings = Array.isArray(d?.warnings) ? d.warnings : [];
-  if (ttlMs === null) {
-    if (d?.fallback || warnings.includes('radar-fallback')) {
-      return serverMaxAgeMs !== null
-        ? Math.min(RADAR_FALLBACK_CLIENT_TTL_MS, serverMaxAgeMs)
-        : RADAR_FALLBACK_CLIENT_TTL_MS;
-    }
-    if (warnings.length > 0) {
-      return serverMaxAgeMs !== null
-        ? Math.min(DEGRADED_CLIENT_TTL_MS, serverMaxAgeMs)
-        : DEGRADED_CLIENT_TTL_MS;
-    }
-    return serverMaxAgeMs !== null && serverMaxAgeMs < IMMUTABLE_ARCHIVE_MAX_AGE_MS
-      ? serverMaxAgeMs
+  const isFallback = Boolean(d?.fallback || warnings.includes('radar-fallback'));
+  const isDegraded = warnings.some((w) => typeof w === 'string' && DEGRADED_WARNINGS.has(w));
+  const cap = isFallback
+    ? RADAR_FALLBACK_CLIENT_TTL_MS
+    : isDegraded
+      ? DEGRADED_CLIENT_TTL_MS
       : null;
+
+  // Prefer server Cache-Control when present; fall back to caller ttlMs if header is absent
+  let resolved: number | null;
+  if (ttlMs === null || ttlMs === undefined) {
+    if (
+      serverMaxAgeMs !== null &&
+      (ttlMs === undefined || serverMaxAgeMs < IMMUTABLE_ARCHIVE_MAX_AGE_MS)
+    ) {
+      resolved = serverMaxAgeMs;
+    } else {
+      resolved = null;
+    }
+  } else {
+    resolved = serverMaxAgeMs !== null ? Math.min(ttlMs, serverMaxAgeMs) : ttlMs;
   }
 
-  let resolved = ttlMs;
-  if (d?.fallback || warnings.includes('radar-fallback')) {
-    resolved = Math.min(resolved, RADAR_FALLBACK_CLIENT_TTL_MS);
-  } else if (warnings.length > 0) {
-    resolved = Math.min(resolved, DEGRADED_CLIENT_TTL_MS);
+  if (cap !== null) {
+    return resolved !== null ? Math.min(resolved, cap) : cap;
   }
-  return serverMaxAgeMs !== null ? Math.min(resolved, serverMaxAgeMs) : resolved;
+  return resolved;
+}
+
+function createTimeoutCombinedSignal(signal?: AbortSignal): {
+  signal: AbortSignal;
+  cleanup: () => void;
+} {
+  if (!signal) {
+    return { signal: AbortSignal.timeout(SHARED_FETCH_TIMEOUT_MS), cleanup: () => {} };
+  }
+  if (typeof AbortSignal.any === 'function') {
+    return {
+      signal: AbortSignal.any([signal, AbortSignal.timeout(SHARED_FETCH_TIMEOUT_MS)]),
+      cleanup: () => {},
+    };
+  }
+  const controller = new AbortController();
+  const timerId = setTimeout(
+    () => controller.abort(new DOMException('Request timed out', 'TimeoutError')),
+    SHARED_FETCH_TIMEOUT_MS,
+  );
+  const onAbort = () => controller.abort(signal.reason);
+  if (signal.aborted) {
+    onAbort();
+  } else {
+    signal.addEventListener('abort', onAbort, { once: true });
+  }
+  return {
+    signal: controller.signal,
+    cleanup: () => {
+      clearTimeout(timerId);
+      signal.removeEventListener('abort', onAbort);
+    },
+  };
 }
 
 function awaitWithSignal<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
@@ -122,7 +166,7 @@ function awaitWithSignal<T>(promise: Promise<T>, signal?: AbortSignal): Promise<
 
 async function fetchAndCacheJson<T>(
   url: string,
-  ttlMs: number | null,
+  ttlMs: number | null | undefined,
   forceRefresh: boolean,
   signal?: AbortSignal,
 ): Promise<T> {
@@ -131,11 +175,16 @@ async function fetchAndCacheJson<T>(
     setBoundedLru(minAllowedCacheGen, url, gen, MAX_REQUEST_GEN_ENTRIES);
   }
   const reqUrl = forceRefresh ? `${url}${url.includes('?') ? '&' : '?'}refresh=1` : url;
-  const fetchSignal = signal ?? AbortSignal.timeout(SHARED_FETCH_TIMEOUT_MS);
-  const res = await fetch(reqUrl, {
-    signal: fetchSignal,
-    ...(forceRefresh ? { cache: 'no-store' as RequestCache } : {}),
-  });
+  const combined = createTimeoutCombinedSignal(signal);
+  let res: Response;
+  try {
+    res = await fetch(reqUrl, {
+      signal: combined.signal,
+      ...(forceRefresh ? { cache: 'no-store' as RequestCache } : {}),
+    });
+  } finally {
+    combined.cleanup();
+  }
   if (!res.ok) {
     const err = (await res.json().catch(() => ({}))) as { error?: string };
     const retrySec = Number(res.headers.get('Retry-After'));
@@ -174,7 +223,7 @@ export async function fetchCachedApiJson<T>(
   url: string,
   opts: { signal?: AbortSignal; ttlMs?: number | null; forceRefresh?: boolean } = {},
 ): Promise<T> {
-  const { signal, ttlMs = null, forceRefresh = false } = opts;
+  const { signal, ttlMs, forceRefresh = false } = opts;
   if (signal?.aborted) {
     return Promise.reject(new DOMException('Aborted', 'AbortError'));
   }
@@ -197,7 +246,7 @@ export async function fetchCachedApiJson<T>(
 export function useWeatherEndpoint<T>(
   url: string | null,
   opts: {
-    ttlMs: number | null;
+    ttlMs?: number | null;
     refreshTick: number;
     fallbackError: string;
     keepPrevious?: (prev: T) => boolean;
@@ -214,9 +263,10 @@ export function useWeatherEndpoint<T>(
 
   useEffect(() => {
     const forceRefresh = refreshTick !== handledTickRef.current;
+    // Consume refreshTick synchronously so aborting mid-flight on URL change doesn't leak ?refresh=1 to the next URL
+    handledTickRef.current = refreshTick;
 
     if (!url) {
-      handledTickRef.current = refreshTick;
       if (clearOnNull) setData(null);
       setLoading(false);
       setError(null);
@@ -225,7 +275,6 @@ export function useWeatherEndpoint<T>(
 
     const cached = !forceRefresh ? getCachedApiEntry<T>(url) : null;
     if (cached) {
-      handledTickRef.current = refreshTick;
       setData(cached);
       setLoading(false);
       setError(null);
@@ -248,7 +297,6 @@ export function useWeatherEndpoint<T>(
       })
       .finally(() => {
         if (!controller.signal.aborted) {
-          handledTickRef.current = refreshTick;
           setLoading(false);
         }
       });
