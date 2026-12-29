@@ -610,6 +610,7 @@ describe('Viewport, Geometry, URL State & Client Helpers', () => {
     const caSlice = resolveStateSlice(dataset.states.CA!, 38, true, {
       stateCode: 'CA',
       timestamp: dataset.timelineHours[38],
+      includeAnomaly: true,
     });
     expect(caSlice.precipitationTotalMm).toBeGreaterThan(15);
     expect(caSlice.tempAnomalyF).not.toBeNull();

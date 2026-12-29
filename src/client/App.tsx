@@ -1034,6 +1034,7 @@ export function App() {
           citiesLoading={citiesLoading}
           citiesError={citiesError}
           focusedAlertId={focusedAlertId}
+          dismissEnabled={activeModal === null}
         />
       )}
 

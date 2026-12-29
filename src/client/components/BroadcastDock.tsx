@@ -189,6 +189,8 @@ export function BroadcastDock({
     );
   }
 
+  const topSection = showWeatherFx ? 'fx' : showRadar ? 'radar' : 'timeline';
+  const timelineLabel = formatTimestampLabel(activeTimelineIso, timeZoneMode);
   const collapseBtn = (
     <button
       type="button"
@@ -204,7 +206,7 @@ export function BroadcastDock({
 
   return (
     <div className="print:hidden pointer-events-none fixed inset-x-0 bottom-3 z-20 flex justify-center px-3">
-      <div className="pointer-events-auto flex w-full max-w-[540px] flex-col gap-2 rounded-2xl border border-slate-200/80 bg-white/90 px-3.5 py-2.5 shadow-lg backdrop-blur-md dark:border-slate-700/60 dark:bg-slate-900/90">
+      <div className="ws-glass pointer-events-auto flex w-full max-w-[540px] flex-col gap-2 px-3.5 py-2.5 shadow-lg">
         {showWeatherFx && (
           <div
             className={`flex flex-wrap items-center justify-between gap-2 text-xs ${
@@ -242,7 +244,7 @@ export function BroadcastDock({
                   <span>FX Showcase</span>
                 </button>
               )}
-              {collapseBtn}
+              {topSection === 'fx' && collapseBtn}
             </div>
           </div>
         )}
@@ -332,7 +334,7 @@ export function BroadcastDock({
                       </label>
                     </>
                   )}
-                  {!showWeatherFx && collapseBtn}
+                  {topSection === 'radar' && collapseBtn}
                 </div>
               )}
             </div>
@@ -342,6 +344,7 @@ export function BroadcastDock({
                 <input
                   type="range"
                   aria-label="Radar frame timeline"
+                  aria-valuetext={radarLabel}
                   min={0}
                   max={radarFrames.length - 1}
                   value={Math.min(radarFrameIndex, radarFrames.length - 1)}
@@ -400,9 +403,9 @@ export function BroadcastDock({
                       {liveOffsetLabel}
                     </span>
                   )}
-                  <span>{formatTimestampLabel(activeTimelineIso, timeZoneMode)}</span>
+                  <span>{timelineLabel}</span>
                 </span>
-                {!showWeatherFx && !showRadar && collapseBtn}
+                {topSection === 'timeline' && collapseBtn}
               </div>
             </div>
 
@@ -441,6 +444,7 @@ export function BroadcastDock({
               <input
                 type="range"
                 aria-label={isLive ? 'Forecast timeline' : 'Historical archive timeline'}
+                aria-valuetext={timelineLabel}
                 min={0}
                 max={timelineHours.length - 1}
                 value={Math.min(timelineIndex, timelineHours.length - 1)}
@@ -451,6 +455,7 @@ export function BroadcastDock({
               <button
                 type="button"
                 onClick={onCycleTimelineSpeed}
+                aria-label={`Animation playback speed: ${timelineSpeed}x`}
                 title="Animation playback speed"
                 className="shrink-0 rounded-lg border border-slate-200 px-2 py-1 tabular-nums text-[11px] font-semibold text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
               >

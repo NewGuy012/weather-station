@@ -45,7 +45,16 @@ export function ModalShell({
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== 'Tab' || !dialog) return;
-      const focusables = Array.from(dialog.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR));
+      const focusables = Array.from(
+        dialog.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR),
+      ).filter((el) => {
+        if (el instanceof HTMLInputElement && el.type === 'radio' && !el.checked && el.name) {
+          return !dialog.querySelector<HTMLInputElement>(
+            `input[type="radio"][name="${CSS.escape(el.name)}"]:checked`,
+          );
+        }
+        return true;
+      });
       if (focusables.length === 0) {
         e.preventDefault();
         return;
@@ -53,10 +62,11 @@ export function ModalShell({
       const first = focusables[0]!;
       const last = focusables[focusables.length - 1]!;
       const active = document.activeElement;
-      if (e.shiftKey && (active === first || active === dialog)) {
+      const outside = !dialog.contains(active);
+      if (e.shiftKey && (outside || active === first || active === dialog)) {
         e.preventDefault();
         last.focus();
-      } else if (!e.shiftKey && active === last) {
+      } else if (!e.shiftKey && (outside || active === last)) {
         e.preventDefault();
         first.focus();
       }
@@ -65,7 +75,7 @@ export function ModalShell({
     document.addEventListener('keydown', onKeyDown);
     return () => {
       document.removeEventListener('keydown', onKeyDown);
-      prevFocused?.focus({ preventScroll: true });
+      if (prevFocused?.isConnected) prevFocused.focus({ preventScroll: true });
     };
   }, []);
 

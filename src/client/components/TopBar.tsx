@@ -15,7 +15,7 @@ import {
   Sun,
   Thermometer,
 } from './Icons';
-import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import { type ReactNode, memo, useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   HISTORICAL_PRESETS,
   MIN_ARCHIVE_DATE,
@@ -75,51 +75,113 @@ interface TopBarProps {
   onTimeZoneModeChange?: (tz: TimeZoneMode) => void;
 }
 
+export function GradientOptionItem({
+  selected,
+  gradient,
+  label,
+  subtitle,
+  onClick,
+  role,
+  swatchWidthClass = 'w-10',
+}: {
+  selected: boolean;
+  gradient: string;
+  label: string;
+  subtitle: string;
+  onClick: () => void;
+  role?: 'option';
+  swatchWidthClass?: string;
+}) {
+  return (
+    <button
+      type="button"
+      role={role}
+      aria-selected={role === 'option' ? selected : undefined}
+      aria-pressed={role === 'option' ? undefined : selected}
+      onClick={onClick}
+      className={`flex w-full items-center gap-2.5 rounded-xl px-2 py-1.5 text-left transition ${
+        selected
+          ? 'bg-sky-50 text-sky-900 ring-1 ring-sky-200 dark:bg-sky-500/15 dark:text-sky-200 dark:ring-sky-500/30'
+          : 'hover:bg-slate-100/80 dark:hover:bg-slate-800/70'
+      }`}
+    >
+      <span
+        className={`h-2.5 ${swatchWidthClass} shrink-0 rounded-full ring-1 ring-black/10 dark:ring-white/10`}
+        style={{ background: gradient }}
+      />
+      <div className="min-w-0 flex-1">
+        <div className="truncate text-xs leading-tight font-semibold text-slate-900 dark:text-white">
+          {label}
+        </div>
+        <div className="truncate text-[10px] text-slate-500 dark:text-slate-400">{subtitle}</div>
+      </div>
+      {selected && <Check size={13} className="shrink-0 text-sky-600 dark:text-sky-400" />}
+    </button>
+  );
+}
+
 function SegmentedSetting({
   label,
   fontClass = 'font-medium',
+  containerClass,
   options,
 }: {
-  label: string;
+  label?: string;
   fontClass?: string;
+  containerClass?: string;
   options: Array<{
     key: string;
     active: boolean;
     onClick: () => void;
     content: ReactNode;
     activeClass?: string;
+    ariaLabel?: string;
+    title?: string;
+    buttonClass?: string;
   }>;
 }) {
+  const buttons = (
+    <div
+      className={
+        containerClass ??
+        `grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-0.5 text-xs ${fontClass} dark:bg-slate-800`
+      }
+    >
+      {options.map((opt) => (
+        <button
+          key={opt.key}
+          type="button"
+          onClick={opt.onClick}
+          aria-pressed={opt.active}
+          aria-label={opt.ariaLabel}
+          title={opt.title}
+          className={
+            opt.buttonClass ??
+            `flex items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 transition ${
+              opt.active
+                ? (opt.activeClass ??
+                  'bg-white text-slate-900 shadow-xs dark:bg-slate-700 dark:text-white')
+                : 'text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200'
+            }`
+          }
+        >
+          {opt.content}
+        </button>
+      ))}
+    </div>
+  );
+  if (!label) return buttons;
   return (
     <div>
       <div className="mb-1.5 text-[10px] font-semibold tracking-wider text-slate-400 uppercase">
         {label}
       </div>
-      <div
-        className={`grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-0.5 text-xs ${fontClass} dark:bg-slate-800`}
-      >
-        {options.map((opt) => (
-          <button
-            key={opt.key}
-            type="button"
-            onClick={opt.onClick}
-            aria-pressed={opt.active}
-            className={`flex items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 transition ${
-              opt.active
-                ? (opt.activeClass ??
-                  'bg-white text-slate-900 shadow-xs dark:bg-slate-700 dark:text-white')
-                : 'text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200'
-            }`}
-          >
-            {opt.content}
-          </button>
-        ))}
-      </div>
+      {buttons}
     </div>
   );
 }
 
-export function TopBar({
+export const TopBar = memo(function TopBar({
   mode,
   onModeChange,
   unit,
@@ -157,10 +219,12 @@ export function TopBar({
   onTimeZoneModeChange,
 }: TopBarProps) {
   const [searchQuery, setSearchQuery] = useState('');
+  const [activeSearchIdx, setActiveSearchIdx] = useState(0);
   const [openMenu, setOpenMenu] = useState<'date' | 'search' | 'settings' | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [customStart, setCustomStart] = useState(startDate);
   const [customEnd, setCustomEnd] = useState(endDate);
+  const searchListId = useId();
   const searchInputRef = useRef<HTMLInputElement>(null);
   const searchRef = useRef<HTMLDivElement>(null);
   const dateMenuRef = useRef<HTMLDivElement>(null);
@@ -217,7 +281,7 @@ export function TopBar({
   }, [searchQuery, statesMeta]);
 
   const localTzAbbr = useMemo(() => getLocalTimeZoneAbbr(), []);
-  const maxArchiveDate = useMemo(() => isoDateDaysAgo(-2), []);
+  const maxArchiveDate = isoDateDaysAgo(-2);
   const customDateError = useMemo(
     () => validateArchiveDateRange(customStart, customEnd),
     [customStart, customEnd],
@@ -288,7 +352,7 @@ export function TopBar({
 
   return (
     <header className="print:hidden pointer-events-none fixed inset-x-0 top-3 z-[45] flex justify-center px-3">
-      <div className="pointer-events-auto flex w-full max-w-[86.25rem] flex-wrap items-center justify-between gap-x-1.5 rounded-2xl border border-slate-200/80 bg-white/85 px-2.5 py-2 shadow-sm backdrop-blur-md md:flex-nowrap lg:gap-x-2 lg:px-3 dark:border-slate-700/60 dark:bg-slate-900/85">
+      <div className="ws-glass pointer-events-auto flex w-full max-w-[86.25rem] flex-wrap items-center justify-between gap-x-1.5 px-2.5 py-2 md:flex-nowrap lg:gap-x-2 lg:px-3">
         <div className="order-1 flex shrink-0 items-center gap-2 md:min-w-0 md:flex-1 md:basis-0 md:shrink">
           <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-slate-900 text-white dark:bg-sky-500 dark:text-slate-950">
             <Compass size={17} />
@@ -318,7 +382,9 @@ export function TopBar({
                 <RefreshCw
                   size={10}
                   className={`shrink-0 ${
-                    isLoading ? 'animate-spin' : 'opacity-80 transition group-hover:rotate-45'
+                    isLoading
+                      ? 'motion-safe:animate-spin'
+                      : 'opacity-80 transition group-hover:rotate-45'
                   }`}
                 />
               </button>
@@ -338,39 +404,52 @@ export function TopBar({
         </div>
 
         <div className="order-4 mt-1.5 flex min-w-0 shrink-0 items-center gap-1.5 md:order-2 md:mt-0 lg:gap-2">
-          <div className="flex shrink-0 items-center rounded-xl bg-slate-100 p-0.5 dark:bg-slate-800">
-            <button
-              type="button"
-              onClick={() => onModeChange('live')}
-              aria-label="Live mode"
-              title="Live mode"
-              className={`flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium whitespace-nowrap transition ${
-                mode === 'live'
-                  ? 'bg-white text-sky-700 shadow-xs dark:bg-sky-500/20 dark:text-sky-300'
-                  : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
-              }`}
-            >
-              <Radio
-                size={13}
-                className={mode === 'live' ? 'motion-safe:animate-pulse text-emerald-500' : ''}
-              />
-              <span className="hidden min-[860px]:inline">Live</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => onModeChange('historical')}
-              aria-label="Historical mode"
-              title="Historical mode"
-              className={`flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium whitespace-nowrap transition ${
-                mode === 'historical'
-                  ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-700 dark:text-white'
-                  : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
-              }`}
-            >
-              <Calendar size={13} />
-              <span className="hidden min-[860px]:inline">Historical</span>
-            </button>
-          </div>
+          <SegmentedSetting
+            containerClass="flex shrink-0 items-center rounded-xl bg-slate-100 p-0.5 dark:bg-slate-800"
+            options={[
+              {
+                key: 'live',
+                active: mode === 'live',
+                onClick: () => onModeChange('live'),
+                ariaLabel: 'Live mode',
+                title: 'Live mode',
+                buttonClass: `flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium whitespace-nowrap transition ${
+                  mode === 'live'
+                    ? 'bg-white text-sky-700 shadow-xs dark:bg-sky-500/20 dark:text-sky-300'
+                    : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
+                }`,
+                content: (
+                  <>
+                    <Radio
+                      size={13}
+                      className={
+                        mode === 'live' ? 'motion-safe:animate-pulse text-emerald-500' : ''
+                      }
+                    />
+                    <span className="hidden min-[860px]:inline">Live</span>
+                  </>
+                ),
+              },
+              {
+                key: 'historical',
+                active: mode === 'historical',
+                onClick: () => onModeChange('historical'),
+                ariaLabel: 'Historical mode',
+                title: 'Historical mode',
+                buttonClass: `flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium whitespace-nowrap transition ${
+                  mode === 'historical'
+                    ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-700 dark:text-white'
+                    : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
+                }`,
+                content: (
+                  <>
+                    <Calendar size={13} />
+                    <span className="hidden min-[860px]:inline">Historical</span>
+                  </>
+                ),
+              },
+            ]}
+          />
 
           {mode === 'live' &&
             (onTimeZoneModeChange && liveLabel ? (
@@ -397,6 +476,8 @@ export function TopBar({
             <div ref={dateMenuRef} className="relative shrink-0">
               <button
                 type="button"
+                aria-expanded={openMenu === 'date'}
+                aria-haspopup="dialog"
                 onClick={() => setOpenMenu((m) => (m === 'date' ? null : 'date'))}
                 className="flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-1.5 py-1.5 text-xs font-medium whitespace-nowrap text-slate-700 hover:bg-slate-50 sm:px-2 lg:px-2.5 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-200 dark:hover:bg-slate-800"
               >
@@ -407,7 +488,11 @@ export function TopBar({
               </button>
 
               {openMenu === 'date' && (
-                <div className="absolute top-11 -left-16 z-50 w-[min(20rem,calc(100vw-2rem))] rounded-2xl border border-slate-200 bg-white p-3 shadow-xl sm:left-0 dark:border-slate-700 dark:bg-slate-900">
+                <div
+                  role="dialog"
+                  aria-label="Historical archive date range"
+                  className="ws-popover absolute top-11 left-0 z-50 w-[min(20rem,calc(100vw-2.5rem))] p-3"
+                >
                   <div className="text-[11px] font-semibold tracking-wider text-slate-400 uppercase">
                     Curated Archive Events
                   </div>
@@ -492,18 +577,41 @@ export function TopBar({
               <input
                 ref={searchInputRef}
                 type="text"
+                role="combobox"
                 aria-label="Find state or city"
+                aria-expanded={openMenu === 'search' && searchResults.length > 0}
+                aria-controls={searchListId}
+                aria-autocomplete="list"
+                aria-activedescendant={
+                  openMenu === 'search' && searchResults[activeSearchIdx]
+                    ? `${searchListId}-${searchResults[activeSearchIdx].state.code}`
+                    : undefined
+                }
                 value={searchQuery}
                 onFocus={() => setOpenMenu('search')}
                 onChange={(e) => {
                   setSearchQuery(e.target.value);
+                  setActiveSearchIdx(0);
                   setOpenMenu('search');
                 }}
                 onKeyDown={(e) => {
-                  if (e.key === 'Enter' && searchResults[0]) {
+                  if (e.key === 'ArrowDown' && searchResults.length > 0) {
                     e.preventDefault();
-                    onSelectState(searchResults[0].state.code, searchResults[0].matchedCity);
+                    setOpenMenu('search');
+                    setActiveSearchIdx((i) => (i + 1) % searchResults.length);
+                  } else if (e.key === 'ArrowUp' && searchResults.length > 0) {
+                    e.preventDefault();
+                    setOpenMenu('search');
+                    setActiveSearchIdx(
+                      (i) => (i - 1 + searchResults.length) % searchResults.length,
+                    );
+                  } else if (e.key === 'Enter') {
+                    const hit = searchResults[activeSearchIdx] ?? searchResults[0];
+                    if (!hit) return;
+                    e.preventDefault();
+                    onSelectState(hit.state.code, hit.matchedCity);
                     setSearchQuery('');
+                    setActiveSearchIdx(0);
                     setOpenMenu(null);
                   }
                 }}
@@ -517,36 +625,53 @@ export function TopBar({
 
             {openMenu === 'search' &&
               (searchResults.length > 0 || searchQuery.trim().length > 0) && (
-                <div className="absolute top-10 right-0 z-50 w-64 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl dark:border-slate-700 dark:bg-slate-900">
+                <div
+                  id={searchListId}
+                  role="listbox"
+                  aria-label="Matching states and cities"
+                  className="ws-popover absolute top-10 right-0 z-50 w-64 p-1.5"
+                >
                   {searchResults.length === 0 ? (
                     <div className="px-2.5 py-2 text-center text-xs text-slate-400">
                       No matching state or city
                     </div>
                   ) : (
-                    searchResults.map(({ state: s, matchedCity }) => (
-                      <button
-                        key={s.code}
-                        type="button"
-                        onClick={() => {
-                          onSelectState(s.code, matchedCity);
-                          setSearchQuery('');
-                          setOpenMenu(null);
-                        }}
-                        className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs hover:bg-slate-100 dark:hover:bg-slate-800"
-                      >
-                        <div>
-                          <span className="font-medium text-slate-900 dark:text-slate-100">
-                            {s.name}
+                    searchResults.map(({ state: s, matchedCity }, idx) => {
+                      const highlighted = idx === activeSearchIdx;
+                      return (
+                        <button
+                          key={s.code}
+                          id={`${searchListId}-${s.code}`}
+                          type="button"
+                          role="option"
+                          aria-selected={highlighted}
+                          onMouseEnter={() => setActiveSearchIdx(idx)}
+                          onClick={() => {
+                            onSelectState(s.code, matchedCity);
+                            setSearchQuery('');
+                            setActiveSearchIdx(0);
+                            setOpenMenu(null);
+                          }}
+                          className={`flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs ${
+                            highlighted
+                              ? 'bg-slate-100 dark:bg-slate-800'
+                              : 'hover:bg-slate-100 dark:hover:bg-slate-800'
+                          }`}
+                        >
+                          <div>
+                            <span className="font-medium text-slate-900 dark:text-slate-100">
+                              {s.name}
+                            </span>
+                            <span className="ml-1.5 text-[11px] text-slate-400">
+                              {matchedCity ?? s.primaryCity}
+                            </span>
+                          </div>
+                          <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-500 dark:bg-slate-800 dark:text-slate-400">
+                            {s.code}
                           </span>
-                          <span className="ml-1.5 text-[11px] text-slate-400">
-                            {matchedCity ?? s.primaryCity}
-                          </span>
-                        </div>
-                        <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-500 dark:bg-slate-800 dark:text-slate-400">
-                          {s.code}
-                        </span>
-                      </button>
-                    ))
+                        </button>
+                      );
+                    })
                   )}
                 </div>
               )}
@@ -639,7 +764,7 @@ export function TopBar({
       </div>
     </header>
   );
-}
+});
 
 interface SettingsMenuProps {
   mode: WeatherMode;
@@ -682,7 +807,7 @@ export function SettingsMenu({
     <div
       role="dialog"
       aria-label="Display, colormap, and refresh settings"
-      className="absolute top-11 right-0 z-50 w-72 max-h-[calc(100vh-5.5rem)] overflow-y-auto rounded-2xl border border-slate-200/90 bg-white/95 p-3 shadow-xl backdrop-blur-lg dark:border-slate-700/80 dark:bg-slate-900/95"
+      className="ws-popover absolute top-11 right-0 z-50 w-72 max-h-[calc(100vh-5.5rem)] overflow-y-auto p-3"
     >
       <div className="space-y-2.5">
         {mode === 'live' && (
@@ -695,7 +820,7 @@ export function SettingsMenu({
               title="Refresh live weather data"
               className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 transition hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
             >
-              <RefreshCw size={13} className={isLoading ? 'animate-spin' : ''} />
+              <RefreshCw size={13} className={isLoading ? 'motion-safe:animate-spin' : ''} />
               <span>{isLoading ? 'Refreshing Live Data...' : 'Refresh Live Data'}</span>
             </button>
           </div>
@@ -806,7 +931,6 @@ export function SettingsMenu({
 
             <div className="space-y-0.5">
               {COLORMAPS.map((opt) => {
-                const selected = opt.id === colormap;
                 const previewStops = resolveMetricStops(
                   metric,
                   opt.id,
@@ -814,35 +938,15 @@ export function SettingsMenu({
                   unit,
                   precipView,
                 );
-                const previewGradient = stopsToCssGradient(previewStops);
                 return (
-                  <button
+                  <GradientOptionItem
                     key={opt.id}
-                    type="button"
+                    selected={opt.id === colormap}
+                    gradient={stopsToCssGradient(previewStops)}
+                    label={opt.label}
+                    subtitle={opt.description}
                     onClick={() => onColormapChange(opt.id)}
-                    aria-pressed={selected}
-                    className={`flex w-full items-center gap-2.5 rounded-xl px-2 py-1.5 text-left transition ${
-                      selected
-                        ? 'bg-sky-50 text-sky-900 ring-1 ring-sky-200 dark:bg-sky-500/15 dark:text-sky-200 dark:ring-sky-500/30'
-                        : 'hover:bg-slate-100/80 dark:hover:bg-slate-800/70'
-                    }`}
-                  >
-                    <span
-                      className="h-2.5 w-10 shrink-0 rounded-full ring-1 ring-black/10 dark:ring-white/10"
-                      style={{ background: previewGradient }}
-                    />
-                    <div className="min-w-0 flex-1">
-                      <div className="text-xs leading-tight font-semibold text-slate-900 dark:text-white">
-                        {opt.label}
-                      </div>
-                      <div className="truncate text-[10px] text-slate-500 dark:text-slate-400">
-                        {opt.description}
-                      </div>
-                    </div>
-                    {selected && (
-                      <Check size={13} className="shrink-0 text-sky-600 dark:text-sky-400" />
-                    )}
-                  </button>
+                  />
                 );
               })}
             </div>

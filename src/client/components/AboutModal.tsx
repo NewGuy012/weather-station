@@ -1,5 +1,5 @@
 import { type ComponentType, useState } from 'react';
-import { CLIMATE_NORMALS_PERIOD } from '../../shared/climateNormals';
+import { CLIMATE_NORMALS_PERIOD_LABEL } from '../../shared/climateNormals';
 import { US_STATES } from '../../shared/states';
 import {
   ArrowUpRight,
@@ -12,8 +12,6 @@ import {
   Thermometer,
 } from './Icons';
 import { ModalShell } from './ModalShell';
-
-const NORMALS_PERIOD_LABEL = CLIMATE_NORMALS_PERIOD.replace('-', '–');
 
 interface AboutModalProps {
   open: boolean;
@@ -74,7 +72,7 @@ const DATA_SOURCES: readonly DataSourceEntry[] = [
     url: 'https://www.ncei.noaa.gov/products/land-based-station/us-climate-normals',
     licenseLabel: 'Public Domain',
     licenseTone: 'emerald',
-    summary: `${NORMALS_PERIOD_LABEL} monthly baselines used for Temp vs Normal anomalies. U.S. Government work (17 U.S.C. § 105).`,
+    summary: `${CLIMATE_NORMALS_PERIOD_LABEL} monthly baselines used for Temp vs Normal anomalies. U.S. Government work (17 U.S.C. § 105).`,
     Icon: Thermometer,
     iconClass: 'text-rose-500 dark:text-rose-400',
   },
@@ -91,11 +89,10 @@ const DATA_SOURCES: readonly DataSourceEntry[] = [
   },
 ];
 
-const SORTED_STATES = [...US_STATES].sort((a, b) => a.name.localeCompare(b.name));
-const PRIMARY_CITY_MID = Math.ceil(SORTED_STATES.length / 2);
+const PRIMARY_CITY_MID = Math.ceil(US_STATES.length / 2);
 const PRIMARY_CITY_COLUMNS = [
-  SORTED_STATES.slice(0, PRIMARY_CITY_MID),
-  SORTED_STATES.slice(PRIMARY_CITY_MID),
+  US_STATES.slice(0, PRIMARY_CITY_MID),
+  US_STATES.slice(PRIMARY_CITY_MID),
 ] as const;
 
 function LicenseBadge({ label, tone, href }: { label: string; tone: LicenseTone; href?: string }) {

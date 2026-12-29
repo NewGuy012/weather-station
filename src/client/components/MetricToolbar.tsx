@@ -1,5 +1,5 @@
-import { AlertTriangle, Check, ChevronDown, CloudRain, Radar, Thermometer, Wind } from './Icons';
-import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import { AlertTriangle, ChevronDown, CloudRain, Radar, Thermometer, Wind } from './Icons';
+import { type ReactNode, memo, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   ColormapId,
   MetricLayer,
@@ -18,6 +18,7 @@ import {
 } from '../utils/scales';
 import { useDismiss } from '../utils/useDismiss';
 import { AlertsFeedPopover } from './AlertsFeedPopover';
+import { GradientOptionItem } from './TopBar';
 
 interface MetricToolbarProps {
   metric: MetricLayer;
@@ -102,7 +103,7 @@ function TogglePill({ active, trackClass }: { active: boolean; trackClass: strin
   );
 }
 
-export function MetricToolbar({
+export const MetricToolbar = memo(function MetricToolbar({
   metric,
   onMetricChange,
   precipView = 'rate',
@@ -314,8 +315,9 @@ export function MetricToolbar({
     <div className="print:hidden pointer-events-none fixed bottom-24 left-3 z-20 flex w-[244px] flex-col items-start xl:bottom-3">
       <div
         ref={metricCardRef}
+        role="region"
         aria-label="Map layers"
-        className="pointer-events-auto relative flex w-full flex-col rounded-2xl border border-slate-200/80 bg-white/85 p-2 shadow-sm backdrop-blur-md dark:border-slate-700/60 dark:bg-slate-900/85"
+        className="ws-glass pointer-events-auto relative flex w-full flex-col p-2"
       >
         <div className="mb-1.5 border-b border-slate-200/70 px-2.5 pt-0.5 pb-1 text-center text-[10px] font-semibold tracking-wider text-slate-500 uppercase dark:border-slate-700/60 dark:text-slate-400">
           Map Layers
@@ -409,7 +411,32 @@ export function MetricToolbar({
             <div
               role="listbox"
               aria-label="Choose map weather metric"
-              className="absolute bottom-full left-0 z-40 mb-2 w-60 max-h-[calc(100vh-8rem)] overflow-y-auto rounded-2xl border border-slate-200/90 bg-white/95 p-2 shadow-xl backdrop-blur-lg sm:bottom-0 sm:left-full sm:mb-0 sm:ml-2 dark:border-slate-700/80 dark:bg-slate-900/95"
+              onKeyDown={(e) => {
+                if (
+                  e.key !== 'ArrowDown' &&
+                  e.key !== 'ArrowUp' &&
+                  e.key !== 'Home' &&
+                  e.key !== 'End'
+                ) {
+                  return;
+                }
+                const opts = Array.from(
+                  e.currentTarget.querySelectorAll<HTMLButtonElement>('[role="option"]'),
+                );
+                if (opts.length === 0) return;
+                e.preventDefault();
+                const cur = opts.indexOf(document.activeElement as HTMLButtonElement);
+                const next =
+                  e.key === 'Home'
+                    ? 0
+                    : e.key === 'End'
+                      ? opts.length - 1
+                      : e.key === 'ArrowDown'
+                        ? (cur + 1) % opts.length
+                        : (cur - 1 + opts.length) % opts.length;
+                opts[next]?.focus();
+              }}
+              className="ws-popover absolute bottom-full left-0 z-40 mb-2 w-60 max-h-[calc(100vh-8rem)] overflow-y-auto p-2 sm:bottom-0 sm:left-full sm:mb-0 sm:ml-2"
             >
               <div className="mb-1.5 flex items-center justify-between px-1">
                 <span className="text-[10px] font-semibold tracking-wider text-slate-400 uppercase">
@@ -425,7 +452,6 @@ export function MetricToolbar({
 
               <div className="space-y-0.5">
                 {METRIC_LIST.map((m) => {
-                  const selected = m.id === metric;
                   const itemPrecipView: PrecipView = m.id === 'precipitation' ? precipView : 'rate';
                   const previewStops = resolveMetricStops(
                     m.id,
@@ -434,39 +460,20 @@ export function MetricToolbar({
                     unit,
                     itemPrecipView,
                   );
-                  const previewGradient = stopsToCssGradient(previewStops);
                   return (
-                    <button
+                    <GradientOptionItem
                       key={m.id}
-                      type="button"
                       role="option"
-                      aria-selected={selected}
+                      selected={m.id === metric}
+                      gradient={stopsToCssGradient(previewStops)}
+                      label={m.label}
+                      subtitle={getMetricUnitLabel(m.id, unit, itemPrecipView)}
+                      swatchWidthClass="w-9"
                       onClick={() => {
                         onMetricChange(m.id);
                         setMetricMenuOpen(false);
                       }}
-                      className={`flex w-full items-center gap-2.5 rounded-xl px-2 py-1.5 text-left transition ${
-                        selected
-                          ? 'bg-sky-50 text-sky-900 ring-1 ring-sky-200 dark:bg-sky-500/15 dark:text-sky-200 dark:ring-sky-500/30'
-                          : 'hover:bg-slate-100/80 dark:hover:bg-slate-800/70'
-                      }`}
-                    >
-                      <span
-                        className="h-2.5 w-9 shrink-0 rounded-full ring-1 ring-black/10 dark:ring-white/10"
-                        style={{ background: previewGradient }}
-                      />
-                      <div className="min-w-0 flex-1">
-                        <div className="truncate text-xs leading-tight font-semibold text-slate-900 dark:text-white">
-                          {m.label}
-                        </div>
-                        <div className="text-[10px] text-slate-500 dark:text-slate-400">
-                          {getMetricUnitLabel(m.id, unit, itemPrecipView)}
-                        </div>
-                      </div>
-                      {selected && (
-                        <Check size={13} className="shrink-0 text-sky-600 dark:text-sky-400" />
-                      )}
-                    </button>
+                    />
                   );
                 })}
               </div>
@@ -562,4 +569,4 @@ export function MetricToolbar({
       </div>
     </div>
   );
-}
+});

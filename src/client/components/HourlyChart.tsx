@@ -1,6 +1,13 @@
-import { useId, useState } from 'react';
+import {
+  type KeyboardEvent as ReactKeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
+  useId,
+  useMemo,
+  useState,
+} from 'react';
 import type { HourlyPoint, TempUnit } from '../../shared/types';
 import {
+  MM_PER_INCH,
   TRACE_PRECIP_MM,
   clamp,
   fToC,
@@ -10,7 +17,7 @@ import {
   formatTemp,
 } from '../../shared/units';
 import { getWmoInfo } from '../../shared/wmoCodes';
-import { formatHourShort } from '../utils/time';
+import { formatHourShort, formatMonthDayHour, parseIsoHour } from '../utils/time';
 import { CloudRain } from './Icons';
 
 const MAX_CHART_POINTS = 36;
@@ -107,7 +114,7 @@ function formatPrecipTick(val: number, unit: TempUnit): string {
 }
 
 function computeNicePrecipScale(maxMm: number, unit: TempUnit): PrecipScale {
-  const factor = unit === 'C' ? 1 : 25.4;
+  const factor = unit === 'C' ? 1 : MM_PER_INCH;
   const tops = unit === 'C' ? PRECIP_MM_TOPS : PRECIP_IN_TOPS;
   const fallbackStep = unit === 'C' ? 20 : 2;
   const maxUnit = maxMm / factor;
@@ -135,8 +142,8 @@ function computeTimeTickIndices(points: HourlyPoint[]): number[] {
   let candidates: number[] = [];
   if (n >= 12) {
     for (let i = 0; i < n; i++) {
-      const hour = Number(points[i]!.time.slice(11, 13));
-      if (!Number.isNaN(hour) && hour % 6 === 0) {
+      const hour = parseIsoHour(points[i]!.time);
+      if (hour !== null && hour % 6 === 0) {
         candidates.push(i);
       }
     }
@@ -287,23 +294,21 @@ function PlotGuides({
   );
 }
 
-function PlotTimeLabelsAndHits({
+function PlotTimeLabels({
   coords,
   tickIndices,
   svgHeight,
-  onHover,
 }: {
   coords: CoordPoint[];
   tickIndices: number[];
   svgHeight: number;
-  onHover: (idx: number) => void;
 }) {
   return (
     <>
       {tickIndices.map((idx) => {
         const c = coords[idx];
         if (!c) return null;
-        const isMidnight = Number(c.point.time.slice(11, 13)) === 0;
+        const isMidnight = parseIsoHour(c.point.time) === 0;
         return (
           <text
             key={`lbl-${idx}`}
@@ -320,22 +325,6 @@ function PlotTimeLabelsAndHits({
           </text>
         );
       })}
-
-      {coords.map((c, idx) => {
-        const leftEdge = idx === 0 ? PLOT_LEFT : (coords[idx - 1]!.x + c.x) / 2;
-        const rightEdge = idx === coords.length - 1 ? PLOT_RIGHT : (c.x + coords[idx + 1]!.x) / 2;
-        return (
-          <rect
-            key={`hit-${idx}`}
-            x={leftEdge}
-            y={0}
-            width={Math.max(1, rightEdge - leftEdge)}
-            height={svgHeight}
-            fill="transparent"
-            onMouseEnter={() => onHover(idx)}
-          />
-        );
-      })}
     </>
   );
 }
@@ -350,7 +339,87 @@ export function HourlyChart({
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
   const gradId = useId();
 
-  if (hourly.length < 2) {
+  const tempPlotBottom = PAD_TOP + TEMP_PLOT_H;
+  const tempSvgHeight = tempPlotBottom + PAD_BOTTOM;
+  const precipPlotBottom = PAD_TOP + PRECIP_PLOT_H;
+  const precipSvgHeight = precipPlotBottom + PAD_BOTTOM;
+
+  const chart = useMemo(() => {
+    if (hourly.length < 2) return null;
+    let startIdx = 0;
+    if (hourly.length > maxPoints && activeIndex !== null && activeIndex >= 0) {
+      const clampedTarget = clamp(activeIndex, 0, hourly.length - 1);
+      startIdx = clamp(clampedTarget - Math.floor(maxPoints / 2), 0, hourly.length - maxPoints);
+    }
+    const points = hourly.slice(startIdx, startIdx + maxPoints);
+    const localActiveIdx =
+      activeIndex !== null && activeIndex >= startIdx && activeIndex < startIdx + points.length
+        ? activeIndex - startIdx
+        : null;
+
+    const temps = points.map((p) => (unit === 'C' ? fToC(p.temperatureF) : p.temperatureF));
+    const minT = Math.min(...temps);
+    const maxT = Math.max(...temps);
+    const tempScale = computeNiceTempScale(temps);
+    const tempSpan = Math.max(1, tempScale.max - tempScale.min);
+
+    const totalPrecipMm = points.reduce((sum, p) => sum + Math.max(0, p.precipitationMm), 0);
+    const maxPrecipMm = Math.max(0, ...points.map((p) => Math.max(0, p.precipitationMm)));
+    const maxProb = Math.max(0, ...points.map((p) => Math.max(0, p.precipitationProb ?? 0)));
+    const hasMeasurablePrecip = maxPrecipMm >= TRACE_PRECIP_MM;
+    const precipScale = computeNicePrecipScale(maxPrecipMm, unit);
+
+    const slotW = points.length > 1 ? DATA_W / (points.length - 1) : DATA_W;
+    const barWidth = clamp(slotW * 0.68, 3, 8);
+    const tickIndices = computeTimeTickIndices(points);
+
+    const coords: CoordPoint[] = points.map((p, i) => {
+      const x = DATA_LEFT + (i / (points.length - 1)) * DATA_W;
+      const tVal = temps[i] ?? tempScale.min;
+      const tempY = tempPlotBottom - ((tVal - tempScale.min) / tempSpan) * TEMP_PLOT_H;
+      const precipH =
+        p.precipitationMm >= TRACE_PRECIP_MM
+          ? Math.min(
+              PRECIP_PLOT_H,
+              Math.max(2.5, (p.precipitationMm / precipScale.maxMm) * PRECIP_PLOT_H),
+            )
+          : 0;
+      return { x, tempY, precipH, point: p };
+    });
+
+    const linePath = coords
+      .map((c, idx) => `${idx === 0 ? 'M' : 'L'} ${c.x.toFixed(1)} ${c.tempY.toFixed(1)}`)
+      .join(' ');
+    const areaPath = `${linePath} L ${coords[coords.length - 1]!.x.toFixed(1)} ${tempPlotBottom.toFixed(
+      1,
+    )} L ${coords[0]!.x.toFixed(1)} ${tempPlotBottom.toFixed(1)} Z`;
+
+    const roundedMinT = Math.round(minT);
+    const roundedMaxT = Math.round(maxT);
+    const tempRangeLabel =
+      roundedMinT === roundedMaxT
+        ? `${roundedMinT}°${unit}`
+        : `${roundedMinT}°–${roundedMaxT}°${unit}`;
+
+    return {
+      points,
+      localActiveIdx,
+      tempScale,
+      tempSpan,
+      totalPrecipMm,
+      maxProb,
+      hasMeasurablePrecip,
+      precipScale,
+      barWidth,
+      tickIndices,
+      coords,
+      linePath,
+      areaPath,
+      tempRangeLabel,
+    };
+  }, [hourly, maxPoints, activeIndex, unit, tempPlotBottom]);
+
+  if (!chart) {
     return (
       <div className="rounded-xl border border-slate-200/70 p-4 text-center text-xs text-slate-400 dark:border-slate-800">
         Hourly curve unavailable
@@ -358,84 +427,72 @@ export function HourlyChart({
     );
   }
 
-  let startIdx = 0;
-  if (hourly.length > maxPoints && activeIndex !== null && activeIndex >= 0) {
-    const clampedTarget = clamp(activeIndex, 0, hourly.length - 1);
-    startIdx = clamp(clampedTarget - Math.floor(maxPoints / 2), 0, hourly.length - maxPoints);
-  }
-  const points = hourly.slice(startIdx, startIdx + maxPoints);
-  const localActiveIdx =
-    activeIndex !== null && activeIndex >= startIdx && activeIndex < startIdx + points.length
-      ? activeIndex - startIdx
-      : null;
-
-  const temps = points.map((p) => (unit === 'C' ? fToC(p.temperatureF) : p.temperatureF));
-  const minT = Math.min(...temps);
-  const maxT = Math.max(...temps);
-  const tempScale = computeNiceTempScale(temps);
-  const tempSpan = Math.max(1, tempScale.max - tempScale.min);
-
-  const totalPrecipMm = points.reduce((sum, p) => sum + Math.max(0, p.precipitationMm), 0);
-  const maxPrecipMm = Math.max(0, ...points.map((p) => Math.max(0, p.precipitationMm)));
-  const maxProb = Math.max(0, ...points.map((p) => Math.max(0, p.precipitationProb ?? 0)));
-  const hasMeasurablePrecip = maxPrecipMm >= TRACE_PRECIP_MM;
-  const precipScale = computeNicePrecipScale(maxPrecipMm, unit);
-
-  const tempPlotBottom = PAD_TOP + TEMP_PLOT_H;
-  const tempSvgHeight = tempPlotBottom + PAD_BOTTOM;
-  const precipPlotBottom = PAD_TOP + PRECIP_PLOT_H;
-  const precipSvgHeight = precipPlotBottom + PAD_BOTTOM;
-
-  const slotW = points.length > 1 ? DATA_W / (points.length - 1) : DATA_W;
-  const barWidth = clamp(slotW * 0.68, 3, 8);
-  const tickIndices = computeTimeTickIndices(points);
-
-  const coords: CoordPoint[] = points.map((p, i) => {
-    const x = DATA_LEFT + (i / (points.length - 1)) * DATA_W;
-    const tVal = temps[i] ?? tempScale.min;
-    const tempY = tempPlotBottom - ((tVal - tempScale.min) / tempSpan) * TEMP_PLOT_H;
-    const precipH =
-      p.precipitationMm >= TRACE_PRECIP_MM
-        ? Math.min(
-            PRECIP_PLOT_H,
-            Math.max(2.5, (p.precipitationMm / precipScale.maxMm) * PRECIP_PLOT_H),
-          )
-        : 0;
-    return { x, tempY, precipH, point: p };
-  });
-
-  const linePath = coords
-    .map((c, idx) => `${idx === 0 ? 'M' : 'L'} ${c.x.toFixed(1)} ${c.tempY.toFixed(1)}`)
-    .join(' ');
-  const areaPath = `${linePath} L ${coords[coords.length - 1]!.x.toFixed(1)} ${tempPlotBottom.toFixed(
-    1,
-  )} L ${coords[0]!.x.toFixed(1)} ${tempPlotBottom.toFixed(1)} Z`;
+  const {
+    points,
+    localActiveIdx,
+    tempScale,
+    tempSpan,
+    totalPrecipMm,
+    maxProb,
+    hasMeasurablePrecip,
+    precipScale,
+    barWidth,
+    tickIndices,
+    coords,
+    linePath,
+    areaPath,
+    tempRangeLabel,
+  } = chart;
 
   const active = hoverIdx !== null ? (coords[hoverIdx] ?? null) : null;
   const timelineCoord = localActiveIdx !== null ? (coords[localActiveIdx] ?? null) : null;
   const activeProbLabel = active ? formatPrecipProb(active.point.precipitationProb) : null;
+  const scrubValue = hoverIdx ?? localActiveIdx ?? 0;
+  const scrubPoint = coords[scrubValue]?.point;
 
-  const roundedMinT = Math.round(minT);
-  const roundedMaxT = Math.round(maxT);
-  const tempRangeLabel =
-    roundedMinT === roundedMaxT
-      ? `${roundedMinT}°${unit}`
-      : `${roundedMinT}°–${roundedMaxT}°${unit}`;
+  const handlePointerScrub = (e: ReactPointerEvent<SVGSVGElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    if (rect.width <= 0) return;
+    const svgX = ((e.clientX - rect.left) / rect.width) * CHART_WIDTH;
+    const ratio = clamp((svgX - DATA_LEFT) / DATA_W, 0, 1);
+    setHoverIdx(Math.round(ratio * (points.length - 1)));
+  };
+
+  const handleKeyScrub = (e: ReactKeyboardEvent<SVGSVGElement>) => {
+    const base = hoverIdx ?? localActiveIdx ?? 0;
+    if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      setHoverIdx(clamp(base - 1, 0, points.length - 1));
+    } else if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      setHoverIdx(clamp(base + 1, 0, points.length - 1));
+    } else if (e.key === 'Home') {
+      e.preventDefault();
+      setHoverIdx(0);
+    } else if (e.key === 'End') {
+      e.preventDefault();
+      setHoverIdx(points.length - 1);
+    } else if (e.key === 'Escape' && hoverIdx !== null) {
+      e.preventDefault();
+      e.stopPropagation();
+      setHoverIdx(null);
+    }
+  };
 
   const precipCardClass = emphasizePrecip
     ? 'rounded-xl border border-sky-300/75 bg-sky-50/40 px-3 py-2.5 dark:border-sky-700/60 dark:bg-sky-950/20'
-    : 'rounded-xl border border-slate-200/60 bg-slate-50/50 px-3 py-2.5 dark:border-slate-800/70 dark:bg-slate-800/30';
+    : 'ws-card px-3 py-2.5';
 
   return (
     <div className="space-y-2.5">
-      <div className="rounded-xl border border-slate-200/60 bg-slate-50/50 px-3 py-2.5 dark:border-slate-800/70 dark:bg-slate-800/30">
+      <div className="ws-card px-3 py-2.5">
         <div className="mb-1 flex items-center justify-between gap-2 whitespace-nowrap text-[11px]">
           <span className="min-w-0 truncate font-medium text-slate-600 dark:text-slate-300">
             Hourly Temp <span className="font-normal text-slate-400">({points.length}h)</span>
           </span>
           {active ? (
             <span className="shrink-0 tabular-nums font-medium text-sky-600 dark:text-sky-400">
-              {active.point.time.slice(5, 10)} {formatHourShort(active.point.time)} ·{' '}
+              {formatMonthDayHour(active.point.time)} ·{' '}
               {formatTemp(active.point.temperatureF, unit, true)}
             </span>
           ) : (
@@ -446,11 +503,23 @@ export function HourlyChart({
         </div>
 
         <svg
-          role="img"
+          role="slider"
+          tabIndex={0}
           aria-label="Hourly temperature chart"
+          aria-valuemin={0}
+          aria-valuemax={points.length - 1}
+          aria-valuenow={scrubValue}
+          aria-valuetext={
+            scrubPoint
+              ? `${formatMonthDayHour(scrubPoint.time)}, ${formatTemp(scrubPoint.temperatureF, unit, true)}`
+              : undefined
+          }
           viewBox={`0 0 ${CHART_WIDTH} ${tempSvgHeight}`}
-          className="w-full overflow-visible select-none"
-          onMouseLeave={() => setHoverIdx(null)}
+          className="w-full touch-pan-y overflow-visible rounded focus:outline-none focus-visible:ring-1 focus-visible:ring-sky-500 select-none"
+          onPointerMove={handlePointerScrub}
+          onPointerDown={handlePointerScrub}
+          onPointerLeave={() => setHoverIdx(null)}
+          onKeyDown={handleKeyScrub}
         >
           <defs>
             <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
@@ -503,18 +572,13 @@ export function HourlyChart({
               cx={active.x}
               cy={active.tempY}
               r={3.5}
-              fill="#0284c7"
+              className="fill-sky-600 dark:fill-sky-400"
               stroke="#ffffff"
               strokeWidth={1.5}
             />
           )}
 
-          <PlotTimeLabelsAndHits
-            coords={coords}
-            tickIndices={tickIndices}
-            svgHeight={tempSvgHeight}
-            onHover={setHoverIdx}
-          />
+          <PlotTimeLabels coords={coords} tickIndices={tickIndices} svgHeight={tempSvgHeight} />
         </svg>
       </div>
 
@@ -529,7 +593,7 @@ export function HourlyChart({
           {hasMeasurablePrecip ? (
             active ? (
               <span className="shrink-0 tabular-nums font-medium text-blue-600 dark:text-sky-300">
-                {active.point.time.slice(5, 10)} {formatHourShort(active.point.time)} ·{' '}
+                {formatMonthDayHour(active.point.time)} ·{' '}
                 {formatPrecipRate(active.point.precipitationMm, unit)}
                 {activeProbLabel ? ` · ${activeProbLabel}` : ''}
               </span>
@@ -545,11 +609,23 @@ export function HourlyChart({
 
         {hasMeasurablePrecip ? (
           <svg
-            role="img"
+            role="slider"
+            tabIndex={0}
             aria-label="Hourly precipitation chart"
+            aria-valuemin={0}
+            aria-valuemax={points.length - 1}
+            aria-valuenow={scrubValue}
+            aria-valuetext={
+              scrubPoint
+                ? `${formatMonthDayHour(scrubPoint.time)}, ${formatPrecipRate(scrubPoint.precipitationMm, unit)}`
+                : undefined
+            }
             viewBox={`0 0 ${CHART_WIDTH} ${precipSvgHeight}`}
-            className="w-full overflow-visible select-none"
-            onMouseLeave={() => setHoverIdx(null)}
+            className="w-full touch-pan-y overflow-visible rounded focus:outline-none focus-visible:ring-1 focus-visible:ring-sky-500 select-none"
+            onPointerMove={handlePointerScrub}
+            onPointerDown={handlePointerScrub}
+            onPointerLeave={() => setHoverIdx(null)}
+            onKeyDown={handleKeyScrub}
           >
             <PlotHorizontalGrid
               rows={precipScale.ticks.map((tick) => ({
@@ -582,12 +658,7 @@ export function HourlyChart({
               ) : null,
             )}
 
-            <PlotTimeLabelsAndHits
-              coords={coords}
-              tickIndices={tickIndices}
-              svgHeight={precipSvgHeight}
-              onHover={setHoverIdx}
-            />
+            <PlotTimeLabels coords={coords} tickIndices={tickIndices} svgHeight={precipSvgHeight} />
           </svg>
         ) : (
           <div className="mt-1 flex items-center justify-between gap-2 text-[11px] text-slate-400">

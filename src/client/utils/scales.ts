@@ -9,15 +9,16 @@ import type {
   WeatherMode,
 } from '../../shared/types';
 import {
+  MM_PER_INCH,
   clamp,
   convertTemp,
   convertWind,
+  formatPercent,
   formatPrecipDisplay,
   formatPrecipProb,
   formatTemp,
   formatTempDelta,
   formatUv,
-  parseIsoMs,
   toNullProto,
 } from '../../shared/units';
 
@@ -54,6 +55,7 @@ interface SliceContext {
   stateCode?: string;
   timestamp?: string;
   lon?: number;
+  includeAnomaly?: boolean;
 }
 
 interface ScaleSpec {
@@ -144,7 +146,11 @@ const PRECIP_SCALES: Record<PrecipView, ScaleSpec> = {
     stops: PRECIP_RATE_STOPS,
     formatMapValue: fmtPrecipMm,
     formatStopLabel: (v, u, s) =>
-      v <= 0 ? '0' : u === 'C' ? `${v}${s}` : `${(v / 25.4).toFixed(2).replace(/0$/, '')}${s}`,
+      v <= 0
+        ? '0'
+        : u === 'C'
+          ? `${v}${s}`
+          : `${(v / MM_PER_INCH).toFixed(2).replace(/0$/, '')}${s}`,
     extract: (s) => s.precipitationMm,
   },
   total: {
@@ -154,7 +160,11 @@ const PRECIP_SCALES: Record<PrecipView, ScaleSpec> = {
     stops: PRECIP_TOTAL_STOPS,
     formatMapValue: fmtPrecipMm,
     formatStopLabel: (v, u, s) =>
-      v <= 0 ? '0' : u === 'C' ? `${v}${s}` : `${(v / 25.4).toFixed(1).replace(/\.0$/, '')}${s}`,
+      v <= 0
+        ? '0'
+        : u === 'C'
+          ? `${v}${s}`
+          : `${(v / MM_PER_INCH).toFixed(1).replace(/\.0$/, '')}${s}`,
     extract: (s) => s.precipitationTotalMm,
   },
   chance: {
@@ -212,7 +222,7 @@ const METRIC_SCALES: Record<MetricLayer, ScaleSpec> = {
     label: 'Relative Humidity',
     unitLabel: () => '%',
     stops: HUMIDITY_STOPS,
-    formatMapValue: (v) => formatPrecipProb(v) ?? '—',
+    formatMapValue: (v) => formatPercent(v) ?? '—',
     formatStopLabel: (v, _u, s) => `${Math.round(v)}%${s}`,
     extract: (s) => s.humidity,
   },
@@ -341,24 +351,6 @@ export function getNextColormapId(current: ColormapId): ColormapId {
   return COLORMAPS[(idx + 1) % COLORMAPS.length]?.id ?? 'default';
 }
 
-function inferTimelineStrideHours(timeline: ReadonlyArray<{ time: string }>): number {
-  if (timeline.length < 2) return 1;
-  const t0 = parseIsoMs(timeline[0]?.time);
-  const t1 = parseIsoMs(timeline[1]?.time);
-  if (t0 === null || t1 === null || t1 <= t0) return 1;
-  return clamp(Math.round((t1 - t0) / 3_600_000), 1, 6);
-}
-
-function estimateTimelinePrecipTotalMm(
-  snap: Pick<StateWeatherSnapshot, 'current' | 'timeline'>,
-): number {
-  const tl = snap.timeline;
-  if (!tl.length) return Math.max(0, snap.current.precipitationMm);
-  const strideHours = inferTimelineStrideHours(tl);
-  const sum = tl.reduce((acc, pt) => acc + Math.max(0, pt.precipitationMm) * strideHours, 0);
-  return Number(sum.toFixed(2));
-}
-
 export function resolveStateSlice(
   snap: Pick<StateWeatherSnapshot, 'current' | 'timeline'> & {
     code?: string;
@@ -380,12 +372,12 @@ export function resolveStateSlice(
   const precipitationTotalMm =
     snap.current.precipitationTotalMm !== undefined
       ? Math.max(0, snap.current.precipitationTotalMm)
-      : estimateTimelinePrecipTotalMm(snap);
+      : 0;
   const refCode = context?.stateCode ?? snap.code;
   const refTimestamp = (useTimeline ? t?.time : undefined) ?? context?.timestamp;
   const refLon = context?.lon ?? snap.lon;
   const tempAnomalyF =
-    refCode && refTimestamp
+    context?.includeAnomaly && refCode && refTimestamp
       ? computeTempAnomalyF(temperatureF, refCode, refTimestamp, refLon)
       : null;
 

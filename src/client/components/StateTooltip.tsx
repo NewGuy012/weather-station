@@ -1,5 +1,5 @@
 import { AlertTriangle, CloudRain, Droplets, Wind } from './Icons';
-import { CLIMATE_NORMALS_PERIOD } from '../../shared/climateNormals';
+import { CLIMATE_NORMALS_PERIOD_LABEL } from '../../shared/climateNormals';
 import type { MetricLayer, StateWeatherSnapshot, TempUnit, WeatherAlert } from '../../shared/types';
 import {
   TRACE_PRECIP_MM,
@@ -47,7 +47,7 @@ export function HoverTooltip({
   const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
 
   const left = clamp(x > vw - 276 ? x - 252 : x + 16, 8, Math.max(8, vw - 248));
-  const top = clamp(y > vh - 210 ? y - 176 : y + 16, 8, Math.max(8, vh - 210));
+  const top = clamp(y > vh - 250 ? y - 216 : y + 16, 8, Math.max(8, vh - 250));
 
   const probLabel = formatPrecipProb(slice.precipitationProb);
   const hasActivePrecip = slice.precipitationMm >= TRACE_PRECIP_MM;
@@ -102,7 +102,7 @@ export function HoverTooltip({
           <div
             className={`mt-1.5 flex items-center justify-between rounded-md px-2 py-0.5 text-[10px] font-medium ${tempAnomalyBadgeClass(slice.tempAnomalyF)}`}
           >
-            <span>Vs {CLIMATE_NORMALS_PERIOD.replace('-', '–')} normal</span>
+            <span>Vs {CLIMATE_NORMALS_PERIOD_LABEL} normal</span>
             <span className="tabular-nums font-semibold">
               {formatTempDelta(slice.tempAnomalyF, unit, true)}
             </span>
@@ -113,7 +113,7 @@ export function HoverTooltip({
         <div className="flex items-center gap-1">
           <Wind size={11} />
           <span className="tabular-nums">
-            {formatWind(slice.windSpeedMph, unit, false)} {degToCompass(slice.windDirectionDeg)}
+            {formatWind(slice.windSpeedMph, unit, true)} {degToCompass(slice.windDirectionDeg)}
           </span>
         </div>
         <div className="flex items-center gap-1">
@@ -142,9 +142,16 @@ export function HoverTooltip({
       )}
 
       {(highlightedAlert || alerts.length > 0) && (
-        <div className="mt-2 flex items-center gap-1 rounded-md bg-rose-500/10 px-2 py-1 text-[10px] font-medium text-rose-600 dark:text-rose-400">
-          <AlertTriangle size={11} className="shrink-0" />
-          <span className="truncate">{highlightedAlert?.event ?? alerts[0]?.event}</span>
+        <div className="mt-2 flex items-center justify-between gap-1.5 rounded-md bg-rose-500/10 px-2 py-1 text-[10px] font-medium text-rose-600 dark:text-rose-400">
+          <div className="flex min-w-0 items-center gap-1">
+            <AlertTriangle size={11} className="shrink-0" />
+            <span className="truncate">{highlightedAlert?.event ?? alerts[0]?.event}</span>
+          </div>
+          {alerts.length > 1 && (
+            <span className="shrink-0 rounded bg-rose-500/15 px-1 tabular-nums text-[9.5px] font-semibold">
+              +{alerts.length - 1}
+            </span>
+          )}
         </div>
       )}
 

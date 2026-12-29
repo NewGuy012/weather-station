@@ -49,6 +49,7 @@ export function ExtremesBar({
       slice: resolveStateSlice(snap, timelineIndex, useTimeline, {
         stateCode: snap.code,
         timestamp: referenceTimestamp,
+        includeAnomaly: metric === 'temperatureAnomaly',
       }),
     }));
     if (entries.length === 0) return null;
@@ -101,27 +102,13 @@ export function ExtremesBar({
       lowestAnomaly,
       wetStateCount,
     };
-  }, [states, timelineIndex, useTimeline, referenceTimestamp]);
+  }, [states, timelineIndex, useTimeline, referenceTimestamp, metric]);
 
-  if (!summary) return null;
-
-  const precipItem = (() => {
+  const items = useMemo(() => {
+    if (!summary) return [];
     const useChance = metric === 'precipitation' && precipView === 'chance' && mode === 'live';
     const useTotal = metric === 'precipitation' && precipView === 'total';
     const chanceVal = summary.wettestChance.slice.precipitationProb ?? 0;
-
-    if (useChance && chanceVal > 0) {
-      const code = summary.wettestChance.snap.code;
-      const val = `${Math.round(chanceVal)}%`;
-      return {
-        label: 'Precip',
-        code,
-        value: val,
-        title: `Inspect ${code} (Peak precip chance: ${val})`,
-        valueClass: 'text-blue-600 dark:text-blue-400',
-        interactive: true,
-      };
-    }
 
     const makeTotalItem = (drySuffix?: string) => {
       const code = summary.wettestTotal.snap.code;
@@ -137,121 +124,125 @@ export function ExtremesBar({
       };
     };
 
-    if (useTotal && summary.wettestTotal.slice.precipitationTotalMm >= TRACE_PRECIP_MM) {
-      return makeTotalItem();
-    }
+    const precipItem =
+      useChance && chanceVal > 0
+        ? {
+            label: 'Precip',
+            code: summary.wettestChance.snap.code,
+            value: `${Math.round(chanceVal)}%`,
+            title: `Inspect ${summary.wettestChance.snap.code} (Peak precip chance: ${Math.round(chanceVal)}%)`,
+            valueClass: 'text-blue-600 dark:text-blue-400',
+            interactive: true,
+          }
+        : useTotal && summary.wettestTotal.slice.precipitationTotalMm >= TRACE_PRECIP_MM
+          ? makeTotalItem()
+          : summary.wettestRate.slice.precipitationMm >= TRACE_PRECIP_MM
+            ? {
+                label: 'Wet',
+                code: summary.wettestRate.snap.code,
+                value: formatPrecipCompact(summary.wettestRate.slice.precipitationMm, unit),
+                title: `Inspect ${summary.wettestRate.snap.code} (Wettest: ${formatPrecipRate(summary.wettestRate.slice.precipitationMm, unit)}${
+                  summary.wetStateCount > 0
+                    ? ` • ${summary.wetStateCount} ${summary.wetStateCount === 1 ? 'state' : 'states'} with precip`
+                    : ''
+                })`,
+                valueClass: 'text-blue-600 dark:text-blue-400',
+                interactive: true,
+              }
+            : summary.wettestTotal.slice.precipitationTotalMm >= TRACE_PRECIP_MM
+              ? makeTotalItem(' • Dry at current hour')
+              : {
+                  label: 'Precip',
+                  code: '',
+                  value: 'Dry',
+                  title: 'No measurable precipitation nationwide',
+                  valueClass: 'text-slate-400 dark:text-slate-500',
+                  interactive: false,
+                };
 
-    if (summary.wettestRate.slice.precipitationMm >= TRACE_PRECIP_MM) {
-      const code = summary.wettestRate.snap.code;
-      const mm = summary.wettestRate.slice.precipitationMm;
-      const countNote =
-        summary.wetStateCount > 0
-          ? ` • ${summary.wetStateCount} ${summary.wetStateCount === 1 ? 'state' : 'states'} with precip`
-          : '';
-      return {
-        label: 'Wet',
-        code,
-        value: formatPrecipCompact(mm, unit),
-        title: `Inspect ${code} (Wettest: ${formatPrecipRate(mm, unit)}${countNote})`,
-        valueClass: 'text-blue-600 dark:text-blue-400',
-        interactive: true,
-      };
-    }
-
-    if (summary.wettestTotal.slice.precipitationTotalMm >= TRACE_PRECIP_MM) {
-      return makeTotalItem(' • Dry at current hour');
-    }
-
-    return {
-      label: 'Precip',
-      code: '',
-      value: 'Dry',
-      title: 'No measurable precipitation nationwide',
-      valueClass: 'text-slate-400 dark:text-slate-500',
-      interactive: false,
-    };
-  })();
-
-  const showAnomalyExtremes =
-    metric === 'temperatureAnomaly' &&
-    summary.highestAnomaly !== null &&
-    summary.lowestAnomaly !== null;
-
-  const items = [
-    showAnomalyExtremes
-      ? {
-          key: 'above-normal',
-          label: 'Above',
-          code: summary.highestAnomaly!.snap.code,
-          value: formatTempDelta(summary.highestAnomaly!.slice.tempAnomalyF!, unit),
-          title: `Inspect ${summary.highestAnomaly!.snap.code} (Warmest vs normal: ${formatTempDelta(summary.highestAnomaly!.slice.tempAnomalyF!, unit, true)})`,
-          icon: <Flame size={12} className="shrink-0 text-orange-500" />,
-          valueClass: 'text-orange-600 dark:text-orange-400',
-          interactive: true,
-        }
-      : {
-          key: 'warm',
-          label: 'Warm',
-          code: summary.warmest.snap.code,
-          value: formatTemp(summary.warmest.slice.temperatureF, unit),
-          title: `Inspect ${summary.warmest.snap.code} (Warmest: ${formatTemp(summary.warmest.slice.temperatureF, unit, true)})`,
-          icon: <Flame size={12} className="shrink-0 text-orange-500" />,
-          valueClass: 'text-orange-600 dark:text-orange-400',
-          interactive: true,
-        },
-    showAnomalyExtremes
-      ? {
-          key: 'below-normal',
-          label: 'Below',
-          code: summary.lowestAnomaly!.snap.code,
-          value: formatTempDelta(summary.lowestAnomaly!.slice.tempAnomalyF!, unit),
-          title: `Inspect ${summary.lowestAnomaly!.snap.code} (Coldest vs normal: ${formatTempDelta(summary.lowestAnomaly!.slice.tempAnomalyF!, unit, true)})`,
-          icon: <Snowflake size={12} className="shrink-0 text-sky-500" />,
-          valueClass: 'text-sky-600 dark:text-sky-400',
-          interactive: true,
-        }
-      : {
-          key: 'cold',
-          label: 'Cold',
-          code: summary.coldest.snap.code,
-          value: formatTemp(summary.coldest.slice.temperatureF, unit),
-          title: `Inspect ${summary.coldest.snap.code} (Coldest: ${formatTemp(summary.coldest.slice.temperatureF, unit, true)})`,
-          icon: <Snowflake size={12} className="shrink-0 text-sky-500" />,
-          valueClass: 'text-sky-600 dark:text-sky-400',
-          interactive: true,
-        },
-    {
-      key: 'wind',
-      label: 'Wind',
-      code: summary.windiest.snap.code,
-      value: formatWind(summary.windiest.slice.windSpeedMph, unit),
-      title: `Inspect ${summary.windiest.snap.code} (Windiest: ${formatWind(summary.windiest.slice.windSpeedMph, unit)})`,
-      icon: <Wind size={12} className="shrink-0 text-teal-500" />,
-      valueClass: 'text-teal-600 dark:text-teal-400',
+    const showAnomaly =
+      metric === 'temperatureAnomaly' &&
+      summary.highestAnomaly !== null &&
+      summary.lowestAnomaly !== null;
+    const warmTarget = showAnomaly ? summary.highestAnomaly! : summary.warmest;
+    const coldTarget = showAnomaly ? summary.lowestAnomaly! : summary.coldest;
+    const makeTempItem = (
+      entry: typeof warmTarget,
+      key: string,
+      label: string,
+      desc: string,
+      icon: React.ReactNode,
+      valueClass: string,
+    ) => ({
+      key,
+      label,
+      code: entry.snap.code,
+      value: showAnomaly
+        ? formatTempDelta(entry.slice.tempAnomalyF!, unit)
+        : formatTemp(entry.slice.temperatureF, unit),
+      title: `Inspect ${entry.snap.code} (${desc}: ${
+        showAnomaly
+          ? formatTempDelta(entry.slice.tempAnomalyF!, unit, true)
+          : formatTemp(entry.slice.temperatureF, unit, true)
+      })`,
+      icon,
+      valueClass,
       interactive: true,
-    },
-    {
-      key: 'precip',
-      label: precipItem.label,
-      code: precipItem.code,
-      value: precipItem.value,
-      title: precipItem.title,
-      icon: (
-        <CloudRain
-          size={12}
-          className={`shrink-0 ${precipItem.interactive ? 'text-blue-500' : 'text-slate-400'}`}
-        />
+    });
+
+    return [
+      makeTempItem(
+        warmTarget,
+        showAnomaly ? 'above-normal' : 'warm',
+        showAnomaly ? 'Above' : 'Warm',
+        showAnomaly ? 'Warmest vs normal' : 'Warmest',
+        <Flame size={12} className="shrink-0 text-orange-500" />,
+        'text-orange-600 dark:text-orange-400',
       ),
-      valueClass: precipItem.valueClass,
-      interactive: precipItem.interactive,
-    },
-  ];
+      makeTempItem(
+        coldTarget,
+        showAnomaly ? 'below-normal' : 'cold',
+        showAnomaly ? 'Below' : 'Cold',
+        showAnomaly ? 'Coldest vs normal' : 'Coldest',
+        <Snowflake size={12} className="shrink-0 text-sky-500" />,
+        'text-sky-600 dark:text-sky-400',
+      ),
+      {
+        key: 'wind',
+        label: 'Wind',
+        code: summary.windiest.snap.code,
+        value: formatWind(summary.windiest.slice.windSpeedMph, unit),
+        title: `Inspect ${summary.windiest.snap.code} (Windiest: ${formatWind(summary.windiest.slice.windSpeedMph, unit)})`,
+        icon: <Wind size={12} className="shrink-0 text-teal-500" />,
+        valueClass: 'text-teal-600 dark:text-teal-400',
+        interactive: true,
+      },
+      {
+        key: 'precip',
+        label: precipItem.label,
+        code: precipItem.code,
+        value: precipItem.value,
+        title: precipItem.title,
+        icon: (
+          <CloudRain
+            size={12}
+            className={`shrink-0 ${precipItem.interactive ? 'text-blue-500' : 'text-slate-400'}`}
+          />
+        ),
+        valueClass: precipItem.valueClass,
+        interactive: precipItem.interactive,
+      },
+    ];
+  }, [summary, metric, precipView, mode, unit]);
+
+  if (!summary) return null;
 
   return (
     <div
+      role="region"
       aria-label="National weather extremes"
-      className={`print:hidden pointer-events-auto fixed left-3 z-20 flex flex-col gap-0.5 rounded-2xl border border-slate-200/80 bg-white/85 p-1.5 text-[11px] shadow-sm backdrop-blur-md sm:min-w-44 md:top-20 dark:border-slate-700/60 dark:bg-slate-900/85 ${
-        offsetForFilterBanner ? 'top-44' : 'top-28'
+      className={`ws-glass print:hidden pointer-events-auto fixed left-3 z-20 flex flex-col gap-0.5 p-1.5 text-[11px] sm:min-w-44 max-[1279px]:[@media(max-height:720px)]:hidden xl:[@media(max-height:640px)]:hidden ${
+        offsetForFilterBanner ? 'top-44 md:top-20' : 'top-[var(--top-bar-offset)]'
       }`}
     >
       <div className="mb-0.5 border-b border-slate-200/70 px-2 pt-0.5 pb-1 text-center text-[10px] font-semibold tracking-wider text-slate-500 uppercase dark:border-slate-700/60 dark:text-slate-400">

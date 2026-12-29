@@ -20,12 +20,14 @@ import {
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
   type RefObject,
+  memo,
+  useCallback,
   useEffect,
   useMemo,
   useRef,
   useState,
 } from 'react';
-import { CLIMATE_NORMALS_PERIOD, computeTempAnomalyF } from '../../shared/climateNormals';
+import { CLIMATE_NORMALS_PERIOD_LABEL, computeTempAnomalyF } from '../../shared/climateNormals';
 import { TOP_CITIES_BY_STATE } from '../../shared/topCities';
 import type {
   MetricLayer,
@@ -73,9 +75,11 @@ import {
 import {
   findMatchingHourlyIndex,
   formatHourShort,
+  formatMonthDayHour,
   formatUtcDateLabel,
   getLocalTimeZoneAbbr,
 } from '../utils/time';
+import { useDismiss } from '../utils/useDismiss';
 import { usePointerDrag } from '../utils/usePointerDrag';
 import { DrawerWeatherBackdrop } from './DrawerWeatherBackdrop';
 import { HourlyChart } from './HourlyChart';
@@ -110,6 +114,7 @@ interface StateDrawerProps {
   citiesLoading?: boolean;
   citiesError?: string | null;
   focusedAlertId?: string | null;
+  dismissEnabled?: boolean;
 }
 
 function formatPopulation(pop: number): string {
@@ -147,7 +152,8 @@ function ConditionCell({
 
 function formatSunTime(iso: string | undefined): string {
   if (!iso) return '—';
-  return iso.slice(11, 16) || iso;
+  const hhmm = iso.slice(11, 16);
+  return /^\d{2}:\d{2}$/.test(hhmm) ? hhmm : iso;
 }
 
 interface CollapsibleSectionProps {
@@ -323,43 +329,16 @@ function AlertsSection({
   );
 }
 
-export function StateDrawer({
-  meta,
-  snapshot,
-  detail,
-  detailError = null,
-  alerts = [],
-  alertsUnavailable = false,
-  aqUnavailable = false,
-  isStale = false,
-  isLoading,
-  mode,
-  unit,
-  metric = 'temperature',
-  precipView = 'rate',
-  timelineIndex = 0,
-  timelineTotal = 0,
-  useTimeline = false,
-  activeTimelineIso,
-  referenceTimestamp,
-  selectedCity,
-  onSelectCity,
-  onPrintState,
-  onClose,
-  detailedStateMode = false,
-  onToggleDetailedStateMode,
-  citiesWeather = null,
-  citiesLoading = false,
-  citiesError = null,
-  focusedAlertId = null,
-}: StateDrawerProps) {
-  const [isDetailedViewOpen, setIsDetailedViewOpen] = useState(true);
+export function StateDrawer(props: StateDrawerProps) {
+  const { meta, onClose, dismissEnabled = true } = props;
   const asideRef = useRef<HTMLElement | null>(null);
   const [dragOffset, setDragOffset] = useState<DrawerOffset>({ x: 0, y: 0 });
   const [isDragging, setIsDragging] = useState(false);
   const dragOffsetRef = useRef(dragOffset);
   dragOffsetRef.current = dragOffset;
   const isMoved = dragOffset.x !== 0 || dragOffset.y !== 0;
+
+  useDismiss(dismissEnabled, onClose);
 
   const { start: startDrawerDrag } = usePointerDrag<{
     origOffset: DrawerOffset;
@@ -408,26 +387,99 @@ export function StateDrawer({
     };
   }, [isMoved]);
 
-  const handleHeaderPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
-    if (e.button !== 0 || isInteractiveTarget(e.target)) return;
-    const aside = asideRef.current;
-    if (!aside) return;
-    e.preventDefault();
-    const rect = aside.getBoundingClientRect();
-    const currentOffset = dragOffsetRef.current;
-    startDrawerDrag(e.pointerId, e.clientX, e.clientY, {
-      origOffset: currentOffset,
-      baseRect: getBaseRectFromRendered(
-        { left: rect.left, top: rect.top, width: rect.width, height: rect.height },
-        currentOffset,
-      ),
-    });
-  };
+  const handleHeaderPointerDown = useCallback(
+    (e: ReactPointerEvent<HTMLDivElement>) => {
+      if (e.button !== 0 || isInteractiveTarget(e.target)) return;
+      const aside = asideRef.current;
+      if (!aside) return;
+      e.preventDefault();
+      const rect = aside.getBoundingClientRect();
+      const currentOffset = dragOffsetRef.current;
+      startDrawerDrag(e.pointerId, e.clientX, e.clientY, {
+        origOffset: currentOffset,
+        baseRect: getBaseRectFromRendered(
+          { left: rect.left, top: rect.top, width: rect.width, height: rect.height },
+          currentOffset,
+        ),
+      });
+    },
+    [startDrawerDrag],
+  );
 
-  const handleHeaderDoubleClick = (e: ReactMouseEvent<HTMLDivElement>) => {
+  const handleResetPosition = useCallback(() => {
+    setDragOffset({ x: 0, y: 0 });
+  }, []);
+
+  const handleHeaderDoubleClick = useCallback((e: ReactMouseEvent<HTMLDivElement>) => {
     if (isInteractiveTarget(e.target)) return;
     setDragOffset({ x: 0, y: 0 });
-  };
+  }, []);
+
+  return (
+    <aside
+      ref={asideRef}
+      aria-label={`${meta.name} weather details`}
+      style={
+        isMoved ? { transform: `translate3d(${dragOffset.x}px, ${dragOffset.y}px, 0)` } : undefined
+      }
+      className={`ws-popover print:hidden fixed top-[var(--top-bar-offset)] right-3 z-30 flex max-h-[calc(100vh-8rem)] w-[calc(100vw-1.5rem)] flex-col overflow-hidden shadow-2xl sm:w-[min(26.25rem,calc(100vw-1.5rem))] md:max-h-[calc(100vh-6rem)] ${
+        isDragging ? 'select-none ring-1 ring-sky-500/25' : ''
+      }`}
+    >
+      <StateDrawerContent
+        {...props}
+        isMoved={isMoved}
+        isDragging={isDragging}
+        onHeaderPointerDown={handleHeaderPointerDown}
+        onHeaderDoubleClick={handleHeaderDoubleClick}
+        onResetPosition={handleResetPosition}
+      />
+    </aside>
+  );
+}
+
+const StateDrawerContent = memo(function StateDrawerContent({
+  meta,
+  snapshot,
+  detail,
+  detailError = null,
+  alerts = [],
+  alertsUnavailable = false,
+  aqUnavailable = false,
+  isStale = false,
+  isLoading,
+  mode,
+  unit,
+  metric = 'temperature',
+  precipView = 'rate',
+  timelineIndex = 0,
+  timelineTotal = 0,
+  useTimeline = false,
+  activeTimelineIso,
+  referenceTimestamp,
+  selectedCity,
+  onSelectCity,
+  onPrintState,
+  onClose,
+  detailedStateMode = false,
+  onToggleDetailedStateMode,
+  citiesWeather = null,
+  citiesLoading = false,
+  citiesError = null,
+  focusedAlertId = null,
+  isMoved,
+  isDragging,
+  onHeaderPointerDown,
+  onHeaderDoubleClick,
+  onResetPosition,
+}: StateDrawerProps & {
+  isMoved: boolean;
+  isDragging: boolean;
+  onHeaderPointerDown: (e: ReactPointerEvent<HTMLDivElement>) => void;
+  onHeaderDoubleClick: (e: ReactMouseEvent<HTMLDivElement>) => void;
+  onResetPosition: () => void;
+}) {
+  const [isDetailedViewOpen, setIsDetailedViewOpen] = useState(true);
 
   const activeDetail = detail?.code === meta.code ? detail : null;
   const stateAlerts = activeDetail?.alerts.length ? activeDetail.alerts : alerts;
@@ -446,6 +498,7 @@ export function StateDrawer({
   const activeSlice = resolveStateSlice(snapshot, timelineIndex, useTimeline, {
     stateCode: meta.code,
     timestamp: resolvedTimestamp,
+    includeAnomaly: true,
   });
   const daily = useMemo(
     () => (mode === 'live' ? (activeDetail?.daily ?? []).slice(0, 3) : (activeDetail?.daily ?? [])),
@@ -474,10 +527,18 @@ export function StateDrawer({
     matchedHourlyIdx !== null && activeDetail?.hourly
       ? activeDetail.hourly[matchedHourlyIdx]
       : null;
+  const normalizedSelectedCity = selectedCity.trim().toLowerCase();
   const useStateSliceFallback =
     useTimeline &&
     !matchedHour &&
-    (!selectedCity || selectedCity.toLowerCase() === snapshot.city.toLowerCase());
+    (!normalizedSelectedCity || normalizedSelectedCity === snapshot.city.trim().toLowerCase());
+  const isFutureDayScrub = Boolean(
+    mode === 'live' &&
+    useTimeline &&
+    matchedHour?.time &&
+    activeDetail?.daily?.[0]?.date &&
+    matchedHour.time.slice(0, 10) !== activeDetail.daily[0].date,
+  );
 
   const current = matchedHour
     ? {
@@ -605,7 +666,7 @@ export function StateDrawer({
     return peakRate >= TRACE_PRECIP_MM
       ? {
           primary: formatPrecipRate(peakRate, unit),
-          sub: `${peakRateTime.slice(5, 10)} ${formatHourShort(peakRateTime)}`,
+          sub: formatMonthDayHour(peakRateTime),
         }
       : { primary: 'Dry', sub: 'No measurable rain' };
   }, [activeDetail?.hourly, mode, liveCurrentHourlyIdx, unit, baseCurrent.precipitationProbMax]);
@@ -648,9 +709,9 @@ export function StateDrawer({
         : detailedStateMode && fallbackTopCities.length > 0
           ? fallbackTopCities.map((c) => c.name)
           : meta.cities.map((c) => c.name);
-    const seen = new Set(baseCities.map((n) => n.toLowerCase()));
+    const seen = new Set(baseCities.map((n) => n.trim().toLowerCase()));
     const result = [...baseCities];
-    const currentCity = selectedCity || activeDetail?.city || snapshot.city;
+    const currentCity = (selectedCity || activeDetail?.city || snapshot.city).trim();
     if (currentCity && !seen.has(currentCity.toLowerCase())) {
       result.unshift(currentCity);
     }
@@ -667,26 +728,17 @@ export function StateDrawer({
   ]);
 
   const activeCityValue = useMemo(() => {
-    const target = (selectedCity || activeDetail?.city || snapshot.city).toLowerCase();
-    return cityOptions.find((n) => n.toLowerCase() === target) ?? cityOptions[0] ?? '';
+    const target = (selectedCity || activeDetail?.city || snapshot.city).trim().toLowerCase();
+    return cityOptions.find((n) => n.trim().toLowerCase() === target) ?? cityOptions[0] ?? '';
   }, [cityOptions, selectedCity, activeDetail?.city, snapshot.city]);
-  const primaryCityLower = meta.primaryCity.toLowerCase();
-  const isPrimaryCitySelected = activeCityValue.toLowerCase() === primaryCityLower;
+  const primaryCityLower = meta.primaryCity.trim().toLowerCase();
+  const isPrimaryCitySelected = activeCityValue.trim().toLowerCase() === primaryCityLower;
 
   return (
-    <aside
-      ref={asideRef}
-      aria-label={`${meta.name} weather details`}
-      style={
-        isMoved ? { transform: `translate3d(${dragOffset.x}px, ${dragOffset.y}px, 0)` } : undefined
-      }
-      className={`print:hidden fixed top-28 right-3 z-30 flex max-h-[calc(100vh-8rem)] w-[calc(100vw-1.5rem)] flex-col overflow-hidden rounded-2xl border border-slate-200/80 bg-white/95 shadow-2xl backdrop-blur-lg sm:w-[min(26.25rem,calc(100vw-1.5rem))] md:top-20 md:max-h-[calc(100vh-6rem)] dark:border-slate-700/70 dark:bg-slate-900/95 ${
-        isDragging ? 'select-none ring-1 ring-sky-500/25' : ''
-      }`}
-    >
+    <>
       <div
-        onPointerDown={handleHeaderPointerDown}
-        onDoubleClick={handleHeaderDoubleClick}
+        onPointerDown={onHeaderPointerDown}
+        onDoubleClick={onHeaderDoubleClick}
         title="Drag to move panel • Double-click to reset position"
         className={`group touch-none select-none border-b border-slate-100/90 px-4 pt-2 pb-2.5 dark:border-slate-800/80 ${
           isDragging ? 'cursor-grabbing' : 'cursor-grab'
@@ -711,7 +763,7 @@ export function StateDrawer({
             {isMoved && (
               <button
                 type="button"
-                onClick={() => setDragOffset({ x: 0, y: 0 })}
+                onClick={onResetPosition}
                 aria-label="Reset panel position"
                 title="Reset panel position"
                 className="shrink-0 cursor-pointer rounded-lg p-1.5 text-sky-600 hover:bg-sky-50 dark:text-sky-400 dark:hover:bg-sky-500/15"
@@ -761,7 +813,7 @@ export function StateDrawer({
                     value={cityName}
                     className="bg-white text-slate-900 dark:bg-slate-900 dark:text-slate-100"
                   >
-                    {cityName.toLowerCase() === primaryCityLower
+                    {cityName.trim().toLowerCase() === primaryCityLower
                       ? `${cityName} (Primary)`
                       : cityName}
                   </option>
@@ -844,7 +896,7 @@ export function StateDrawer({
                   {heroAnomalyF !== null &&
                     (metric === 'temperatureAnomaly' || Math.abs(heroAnomalyF) >= 3) && (
                       <span
-                        title={`Compared against ${CLIMATE_NORMALS_PERIOD.replace('-', '–')} NOAA NCEI state primary-city normal`}
+                        title={`Compared against ${CLIMATE_NORMALS_PERIOD_LABEL} NOAA NCEI state primary-city normal`}
                         className={`ml-1.5 inline-block rounded px-1.5 py-0.5 tabular-nums text-[10px] font-semibold ${tempAnomalyBadgeClass(heroAnomalyF)}`}
                       >
                         {formatTempDelta(heroAnomalyF, unit)} vs normal
@@ -855,7 +907,13 @@ export function StateDrawer({
             </div>
 
             <div className="text-right tabular-nums text-xs">
-              <div className="font-semibold text-slate-800 dark:text-slate-200">
+              <div
+                title={isFutureDayScrub ? 'Base-day (Today) high and low' : undefined}
+                className="font-semibold text-slate-800 dark:text-slate-200"
+              >
+                {isFutureDayScrub && (
+                  <span className="mr-1 text-[10px] font-normal text-slate-400">Today</span>
+                )}
                 H {formatTemp(current.tempHighF, unit)} / L {formatTemp(current.tempLowF, unit)}
               </div>
               {mode === 'historical' && (
@@ -921,7 +979,7 @@ export function StateDrawer({
                     stateCode: meta.code,
                     timestamp: resolvedTimestamp,
                   });
-                  const active = c.name.toLowerCase() === selectedCity.toLowerCase();
+                  const active = c.name.trim().toLowerCase() === normalizedSelectedCity;
                   const rawMetric = extractMetricValue(metric, slice, c.current, precipView);
                   const isPrecipMetric = metric === 'precipitation';
                   const isCityWet = isPrecipMetric
@@ -999,7 +1057,7 @@ export function StateDrawer({
                       <span className="w-4 text-right tabular-nums text-[10px]">{c.rank}</span>
                       <span>{c.name}</span>
                     </div>
-                    <span className="h-3 w-12 animate-pulse rounded bg-slate-200 dark:bg-slate-700" />
+                    <span className="h-3 w-12 motion-safe:animate-pulse rounded bg-slate-200 dark:bg-slate-700" />
                   </div>
                 ))}
               </div>
@@ -1030,7 +1088,7 @@ export function StateDrawer({
               </div>
             )}
             {isLoading && !activeDetail ? (
-              <div className="h-24 animate-pulse rounded-xl bg-slate-100 dark:bg-slate-800/70" />
+              <div className="h-24 motion-safe:animate-pulse rounded-xl bg-slate-100 dark:bg-slate-800/70" />
             ) : activeDetail?.hourly?.length ? (
               <HourlyChart
                 hourly={activeDetail.hourly}
@@ -1162,11 +1220,13 @@ export function StateDrawer({
                 />
 
                 <ConditionCell
-                  label="Air & UV"
+                  label={isFutureDayScrub ? 'Air (Today) & UV' : 'Air & UV'}
                   title={
                     current.usAqi === null && drawerAqUnavailable
                       ? 'Open-Meteo Air Quality feed temporarily unavailable'
-                      : undefined
+                      : isFutureDayScrub
+                        ? 'US AQI reflects today’s baseline reading'
+                        : undefined
                   }
                   value={
                     <span className="inline-flex items-center gap-1.5">
@@ -1206,17 +1266,20 @@ export function StateDrawer({
               </div>
 
               {(current.sunrise || current.sunset) && (
-                <div className="flex items-center justify-between px-3 py-1.5 text-[11px] text-slate-500 dark:text-slate-400">
+                <div
+                  title={isFutureDayScrub ? 'Base-day (Today) sunrise and sunset times' : undefined}
+                  className="flex items-center justify-between px-3 py-1.5 text-[11px] text-slate-500 dark:text-slate-400"
+                >
                   <div className="flex items-center gap-1.5">
                     <Sunrise size={12} className="text-amber-500" />
-                    <span>Sunrise</span>
+                    <span>{isFutureDayScrub ? 'Sunrise (Today)' : 'Sunrise'}</span>
                     <span className="tabular-nums font-medium text-slate-700 dark:text-slate-200">
                       {formatSunTime(current.sunrise)}
                     </span>
                   </div>
                   <div className="flex items-center gap-1.5">
                     <Sunset size={12} className="text-orange-500" />
-                    <span>Sunset</span>
+                    <span>{isFutureDayScrub ? 'Sunset (Today)' : 'Sunset'}</span>
                     <span className="tabular-nums font-medium text-slate-700 dark:text-slate-200">
                       {formatSunTime(current.sunset)}
                     </span>
@@ -1227,6 +1290,6 @@ export function StateDrawer({
           </div>
         </CollapsibleSection>
       </div>
-    </aside>
+    </>
   );
-}
+});
