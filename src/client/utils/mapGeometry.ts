@@ -1,7 +1,6 @@
 import { type GeoPermissibleObjects, geoAlbersUsa, geoArea, geoPath } from 'd3-geo';
 import usStates from '../data/usStates.json';
-import { STATE_BY_FIPS, US_STATES } from '../../shared/states';
-import { findStateCity } from '../../shared/topCities';
+import { STATE_BY_FIPS, US_STATES, findStateCity } from '../../shared/states';
 import type { GeoJsonFeature, StateMeta } from '../../shared/types';
 
 export const MAP_WIDTH = 975;

@@ -1,5 +1,4 @@
-import { STATE_BY_CODE } from './states';
-import type { CityLocation, TopCityMeta } from './types';
+import type { TopCityMeta } from './types';
 import { toNullProto } from './units';
 
 type TopCityRow = readonly [name: string, population: number, lat: number, lon: number];
@@ -71,15 +70,3 @@ export const TOP_CITIES_BY_STATE: Record<string, TopCityMeta[]> = toNullProto(
     ]),
   ),
 );
-
-export function findStateCity(code: string, cityName?: string | null): CityLocation | null {
-  const meta = STATE_BY_CODE[code];
-  if (!meta) return null;
-  if (!cityName) return meta.cities[0] ?? null;
-  const lower = cityName.trim().toLowerCase();
-  return (
-    meta.cities.find((c) => c.name.toLowerCase() === lower) ??
-    TOP_CITIES_BY_STATE[code]?.find((c) => c.name.toLowerCase() === lower) ??
-    null
-  );
-}

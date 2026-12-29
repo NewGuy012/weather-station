@@ -9,6 +9,7 @@ const NORMALS_BY_STATE: Record<string, readonly MonthlyNormalPair[]> = toNullPro
 );
 
 export const CLIMATE_NORMALS_PERIOD = normalsData.period;
+export const CLIMATE_NORMALS_PERIOD_LABEL = CLIMATE_NORMALS_PERIOD.replace('-', '–');
 
 interface ParsedDateParts {
   year: number;

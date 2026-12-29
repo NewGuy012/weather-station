@@ -1,11 +1,11 @@
 import {
   DEFAULT_HISTORICAL_PRESET,
-  HISTORICAL_PRESETS,
+  PRESET_BY_ID,
+  findHistoricalPresetByRange,
   isValidArchiveDate,
   validateArchiveDateRange,
 } from '../../shared/presets';
-import { STATE_BY_CODE } from '../../shared/states';
-import { findStateCity } from '../../shared/topCities';
+import { STATE_BY_CODE, findStateCity } from '../../shared/states';
 import type { MetricLayer, PrecipView, WeatherMode } from '../../shared/types';
 import { METRIC_LIST } from './scales';
 
@@ -63,15 +63,20 @@ export function parseUrlState(search: string): ParsedUrlState {
     out.mode = rawMode;
   }
 
+  const presetParam = params.get('preset');
+  const startParam = params.get('start');
+  const matchedInitPreset = presetParam ? PRESET_BY_ID[presetParam] : undefined;
+  const hasValidHistoricalLink = Boolean(matchedInitPreset || isValidArchiveDate(startParam));
+  if (!out.mode && hasValidHistoricalLink) {
+    out.mode = 'historical';
+  }
+
   if (out.mode === 'historical') {
-    const presetParam = params.get('preset');
-    const preset = presetParam ? HISTORICAL_PRESETS.find((p) => p.id === presetParam) : undefined;
-    if (preset) {
-      out.presetId = preset.id;
-      out.startDate = preset.startDate;
-      out.endDate = preset.endDate;
+    if (matchedInitPreset) {
+      out.presetId = matchedInitPreset.id;
+      out.startDate = matchedInitPreset.startDate;
+      out.endDate = matchedInitPreset.endDate;
     } else {
-      const startParam = params.get('start');
       const endParam = params.get('end');
       if (isValidArchiveDate(startParam)) {
         const resolvedEnd = isValidArchiveDate(endParam) ? endParam : startParam;
@@ -137,14 +142,15 @@ export function parseUrlState(search: string): ParsedUrlState {
 /** Serialize view state into a compact query string ("" for default Live view). */
 export function serializeUrlState(state: ShareableViewState): string {
   const params = new URLSearchParams();
+  const candidatePreset =
+    state.mode === 'historical' && state.presetId ? PRESET_BY_ID[state.presetId] : undefined;
   const matchedPreset =
-    state.mode === 'historical' && state.presetId
-      ? HISTORICAL_PRESETS.find(
-          (p) =>
-            p.id === state.presetId &&
-            p.startDate === state.startDate &&
-            p.endDate === state.endDate,
-        )
+    state.mode === 'historical'
+      ? candidatePreset &&
+        candidatePreset.startDate === state.startDate &&
+        candidatePreset.endDate === state.endDate
+        ? candidatePreset
+        : findHistoricalPresetByRange(state.startDate, state.endDate)
       : undefined;
 
   if (state.mode === 'historical') {

@@ -667,7 +667,7 @@ describe('Providers & Shared Utilities', () => {
     });
     expect(parsed.totalActive).toBe(4);
     expect(parsed.byState.CA?.map((a) => a.event)).toEqual(['Tornado Warning', 'Wind Advisory']);
-    expect(parsed.byState.CA?.[1]?.description.length).toBe(4000);
+    expect(parsed.byState.CA?.[1]?.description.length).toBe(800);
     expect(parsed.byState.CA?.[1]?.headline).toBe('Wind Advisory');
     expect(parsed.byState.OK).toHaveLength(1);
     expect(parsed.featuresGeoJson.features).toHaveLength(2);

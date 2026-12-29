@@ -1,6 +1,7 @@
 import type { TempUnit, WeatherAlert } from './types';
 
 export const TRACE_PRECIP_MM = 0.05;
+export const MM_PER_INCH = 25.4;
 
 export function clamp(val: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, val));
@@ -88,7 +89,7 @@ export function formatWind(mph: number, unit: TempUnit, includeUnit = true): str
 /** Numeric precipitation value (for CSV exports and data tables). */
 export function formatPrecipValue(mm: number, unit: TempUnit): string {
   const safe = Number.isFinite(mm) ? Math.max(0, mm) : 0;
-  return unit === 'C' ? safe.toFixed(1) : (safe / 25.4).toFixed(2);
+  return unit === 'C' ? safe.toFixed(1) : (safe / MM_PER_INCH).toFixed(2);
 }
 
 /** Trace-safe precipitation display (avoids "0.00" for light rain in inches). */
@@ -98,7 +99,7 @@ export function formatPrecipDisplay(mm: number, unit: TempUnit): string {
     const rounded = round1(mm);
     return rounded >= 10 ? rounded.toFixed(1).replace(/\.0$/, '') : rounded.toFixed(1);
   }
-  const inches = mm / 25.4;
+  const inches = mm / MM_PER_INCH;
   return inches < 0.01 ? '<0.01' : inches.toFixed(2);
 }
 
@@ -114,14 +115,16 @@ export function formatPrecipRate(mm: number, unit: TempUnit, includeUnit = true)
 export function formatPrecipCompact(mm: number, unit: TempUnit): string {
   if (!Number.isFinite(mm) || mm < TRACE_PRECIP_MM) return unit === 'C' ? '0mm' : '0"';
   if (unit === 'C') return `${round1(mm) >= 10 ? Math.round(mm) : mm.toFixed(1)}mm`;
-  const inches = mm / 25.4;
+  const inches = mm / MM_PER_INCH;
   return inches < 0.01 ? '<.01"' : `${inches.toFixed(2)}"`;
 }
 
-export function formatPrecipProb(prob: number | null | undefined): string | null {
-  if (typeof prob !== 'number' || !Number.isFinite(prob)) return null;
-  return `${Math.round(clamp(prob, 0, 100))}%`;
+export function formatPercent(val: number | null | undefined): string | null {
+  if (typeof val !== 'number' || !Number.isFinite(val)) return null;
+  return `${Math.round(clamp(val, 0, 100))}%`;
 }
+
+export const formatPrecipProb = formatPercent;
 
 const COMPASS_DIRS = [
   'N',

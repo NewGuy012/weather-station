@@ -1,12 +1,12 @@
 import { setBoundedLru } from '../shared/lru';
 import {
   DEFAULT_HISTORICAL_PRESET,
-  HISTORICAL_PRESETS,
+  PRESET_BY_ID,
+  findHistoricalPresetByRange,
   validateArchiveDateRange,
 } from '../shared/presets';
 import { RADAR_BBOX_4326, type RadarRegion, formatUtcIsoSeconds } from '../shared/radar';
-import { STATE_BY_CODE } from '../shared/states';
-import { findStateCity } from '../shared/topCities';
+import { STATE_BY_CODE, findStateCity } from '../shared/states';
 import type {
   AlertsResponse,
   DataWarning,
@@ -183,7 +183,7 @@ function resolveHistoricalRange(
   | { ok: true; startDate: string; endDate: string; preset?: HistoricalPreset }
   | { ok: false; error: Response } {
   const presetId = url.searchParams.get('preset');
-  const preset = presetId !== null ? HISTORICAL_PRESETS.find((p) => p.id === presetId) : undefined;
+  const preset = presetId !== null ? PRESET_BY_ID[presetId] : undefined;
   if (presetId !== null && !preset) {
     return { ok: false, error: jsonError(400, 'Unknown historical preset') };
   }
@@ -198,9 +198,7 @@ function resolveHistoricalRange(
   const err = validateArchiveDateRange(startDate, endDate);
   if (err) return { ok: false, error: jsonError(400, err) };
   // Canonicalize explicit ranges matching a preset so both URL forms share metadata and KV persistence
-  const matchedPreset = HISTORICAL_PRESETS.find(
-    (p) => p.startDate === startDate && p.endDate === endDate,
-  );
+  const matchedPreset = findHistoricalPresetByRange(startDate, endDate);
   return { ok: true, startDate, endDate, ...(matchedPreset ? { preset: matchedPreset } : {}) };
 }
 
@@ -761,8 +759,33 @@ async function dispatchApi(
         return pngResponse(hit.data, hit.contentType, 'hit', mode);
       }
 
-      const png = await fetchRadarImagePng({ mode, region, timestamp: ts });
+      const radarCooldownKey = `radar:src:${mode}`;
+      const radarNow = Date.now();
+      const activeRadarCooldown = upstreamCooldowns.get(radarCooldownKey);
+      if (activeRadarCooldown) {
+        if (activeRadarCooldown.until <= radarNow) {
+          upstreamCooldowns.delete(radarCooldownKey);
+        } else if (activeRadarCooldown.rateLimited) {
+          throw new RateLimitError(
+            'Radar upstream rate-limit cooldown active',
+            activeRadarCooldown.until - radarNow,
+          );
+        } else {
+          throw new Error('Radar upstream temporarily unavailable');
+        }
+      }
+
+      let png: Uint8Array | null;
+      try {
+        png = await fetchRadarImagePng({ mode, region, timestamp: ts });
+      } catch (err) {
+        const failNow = Date.now();
+        const nextCooldown = resolveFailureCooldown(err, failNow);
+        setBoundedLru(upstreamCooldowns, radarCooldownKey, nextCooldown, MAX_COOLDOWN_ENTRIES);
+        throw err;
+      }
       if (png) {
+        upstreamCooldowns.delete(radarCooldownKey);
         await cache.setBlob(
           key,
           png,

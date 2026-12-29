@@ -109,7 +109,7 @@ export function parseNwsAlerts(raw: NwsResponse): AlertsResponse {
       severity: normalizeSeverity(props.severity),
       urgency: clipText(props.urgency, 64) || 'Unknown',
       headline: clipText(props.headline, 400) || event,
-      description: clipText(props.description, 4000),
+      description: clipText(props.description, 800),
       instruction: instruction || null,
       effective,
       expires: clipText(props.expires, 64),
@@ -157,7 +157,8 @@ export function parseNwsAlerts(raw: NwsResponse): AlertsResponse {
 
 export async function fetchActiveNwsAlerts(): Promise<AlertsResponse> {
   const json = await fetchBoundedJson<NwsResponse>(NWS_ALERTS_URL, {
-    timeoutMs: 15_000,
+    timeoutMs: 10_000,
+    retries: 1,
     maxBytes: MAX_NWS_BYTES,
     headers: {
       'User-Agent': USER_AGENT,

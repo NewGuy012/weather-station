@@ -6,7 +6,13 @@ import {
   formatUtcIsoSeconds,
 } from '../../shared/radar';
 import type { RadarFramesResponse, WeatherMode } from '../../shared/types';
-import { fetchBoundedText, fetchNoRedirect, logUpstreamWarning, readBoundedBytes } from './http';
+import {
+  RateLimitError,
+  fetchBoundedText,
+  fetchNoRedirect,
+  logUpstreamWarning,
+  readBoundedBytes,
+} from './http';
 
 const NOAA_CAPS_URL =
   'https://opengeo.ncep.noaa.gov/geoserver/conus/conus_bref_qcd/wms?service=WMS&request=GetCapabilities';
@@ -161,6 +167,20 @@ export async function fetchRadarImagePng(opts: {
   const res = await fetchNoRedirect(url, { timeoutMs: 14_000, label: 'Radar WMS', retries: 1 });
   if (!res.ok) {
     await res.body?.cancel().catch(() => {});
+    if (res.status === 429) {
+      logUpstreamWarning('Radar WMS', `HTTP 429 for ${opts.mode}/${opts.region}`);
+      throw new RateLimitError('Radar WMS rate limited');
+    }
+    if (res.status >= 500) {
+      logUpstreamWarning('Radar WMS', `HTTP ${res.status} for ${opts.mode}/${opts.region}`);
+      throw new Error(`Radar WMS HTTP ${res.status}`);
+    }
+    if (res.status !== 404) {
+      logUpstreamWarning(
+        'Radar WMS',
+        `Unexpected HTTP ${res.status} for ${opts.mode}/${opts.region}`,
+      );
+    }
     return null;
   }
   const ct = (res.headers.get('content-type') ?? '').toLowerCase();
@@ -172,7 +192,12 @@ export async function fetchRadarImagePng(opts: {
   try {
     const bytes = await readBoundedBytes(res, MAX_RADAR_BYTES);
     return isValidPngBytes(bytes) ? bytes : null;
-  } catch {
+  } catch (err) {
+    logUpstreamWarning(
+      'Radar WMS',
+      err instanceof Error ? err.message : 'Failed reading radar PNG body',
+      { mode: opts.mode, region: opts.region },
+    );
     return null;
   }
 }

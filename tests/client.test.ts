@@ -1406,7 +1406,7 @@ describe('Client UI Smoke Tests', () => {
       }),
     );
     expect(liveNowDrawerHtml).toContain('rotate(45deg)');
-    expect(liveNowDrawerHtml).toContain('Today 0.84 in · Peak 35%');
+    expect(liveNowDrawerHtml).toContain('Today 1.21 in · Peak 35%');
     expect(liveNowDrawerHtml).not.toContain('Today 0.84 in · Peak 90%');
 
     const summerClampDrawerHtml = renderToStaticMarkup(

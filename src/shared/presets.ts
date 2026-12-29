@@ -1,4 +1,5 @@
 import type { HistoricalPreset } from './types';
+import { toNullProto } from './units';
 
 export const HISTORICAL_PRESETS: HistoricalPreset[] = [
   {
@@ -44,6 +45,17 @@ export const HISTORICAL_PRESETS: HistoricalPreset[] = [
 ];
 
 export const DEFAULT_HISTORICAL_PRESET = HISTORICAL_PRESETS[0]!;
+
+export const PRESET_BY_ID: Record<string, HistoricalPreset> = toNullProto(
+  Object.fromEntries(HISTORICAL_PRESETS.map((p) => [p.id, p])),
+);
+
+export function findHistoricalPresetByRange(
+  startDate: string,
+  endDate: string,
+): HistoricalPreset | undefined {
+  return HISTORICAL_PRESETS.find((p) => p.startDate === startDate && p.endDate === endDate);
+}
 
 export const MIN_ARCHIVE_DATE = '1940-01-01';
 const MAX_HISTORICAL_SPAN_DAYS = 10;
