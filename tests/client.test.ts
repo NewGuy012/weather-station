@@ -1,8 +1,16 @@
-import { describe, expect, test } from 'bun:test';
+import { afterEach, describe, expect, test } from 'bun:test';
 import { type ComponentProps, createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { App, getColdLoadRetryDelayMs, shouldApplySilentRefresh } from '../src/client/App';
-import { expectRejection, requestUrl } from './helpers';
+import {
+  expectRejection,
+  makeHourlyPoint as makeHourly,
+  makeStateDetail as makeDetail,
+  makeWeatherAlert,
+  requestUrl,
+  seedDataset as dataset,
+  withMockFetch,
+} from './helpers';
 import {
   ApiRequestError,
   MAX_STALE_AUTO_RETRIES,
@@ -85,15 +93,12 @@ import {
   serializeUrlState,
 } from '../src/client/utils/urlState';
 import { DARK_FX_PALETTE, drawLightningBolt } from '../src/client/utils/weatherCanvasPainters';
-import seedHistorical from '../src/server/data/seedHistorical.json';
 import { DEFAULT_HISTORICAL_PRESET } from '../src/shared/presets';
 import { STATE_BY_CODE, US_STATES } from '../src/shared/states';
 import { TOP_CITIES_BY_STATE } from '../src/shared/topCities';
 import type {
-  HourlyPoint,
   MetricLayer,
   StateCitiesWeatherResponse,
-  StateDetailResponse,
   WeatherAlert,
   WeatherDatasetResponse,
 } from '../src/shared/types';
@@ -106,7 +111,6 @@ import {
 } from '../src/shared/weatherPhenomena';
 
 const STAGE = { width: 1000, height: 625 };
-const dataset = seedHistorical as unknown as WeatherDatasetResponse;
 
 const BASE_TOPBAR_PROPS: ComponentProps<typeof TopBar> = {
   mode: 'live',
@@ -168,63 +172,17 @@ const BASE_URL_STATE: ShareableViewState = {
   liveForecastActive: false,
 };
 
-function makeHourly(overrides: Partial<HourlyPoint> = {}): HourlyPoint {
-  return {
-    time: '2026-11-19T12:00',
-    temperatureF: 64,
-    apparentTemperatureF: 63,
-    dewPointF: 52,
-    humidity: 60,
-    precipitationMm: 0,
-    precipitationProb: 0,
-    windSpeedMph: 6,
-    windGustMph: 11,
-    windDirectionDeg: 250,
-    pressureHpa: 1015,
-    cloudCoverPct: 30,
-    uvIndex: 3,
-    weatherCode: 0,
-    ...overrides,
-  };
-}
-
-function makeDetail(overrides: Partial<StateDetailResponse> = {}): StateDetailResponse {
-  return {
-    mode: 'live',
-    code: 'CA',
-    name: 'California',
-    city: 'San Jose',
-    lat: 37.34,
-    lon: -121.89,
-    elevationM: 87,
-    timezone: 'America/Los_Angeles',
-    fetchedAt: dataset.fetchedAt,
-    cached: true,
-    startDate: '2026-11-15',
-    endDate: '2026-11-19',
-    current: dataset.states.CA!.current,
-    hourly: [makeHourly()],
-    daily: [],
-    alerts: [],
-    ...overrides,
-  };
-}
-
 const SAMPLE_ALERTS: WeatherAlert[] = [
-  {
+  makeWeatherAlert({
     id: 'alert-minor',
     event: 'Wind Advisory',
     severity: 'Minor',
-    urgency: 'Expected',
     headline: 'Gusty winds expected',
     description: 'Winds 25 to 35 mph.',
-    instruction: null,
-    effective: '2026-12-02T12:00:00Z',
-    expires: '2026-12-03T00:00:00Z',
     areaDesc: 'Northern Plains',
     states: ['ND'],
-  },
-  {
+  }),
+  makeWeatherAlert({
     id: 'alert-extreme',
     event: 'Tornado Warning',
     severity: 'Extreme',
@@ -236,8 +194,8 @@ const SAMPLE_ALERTS: WeatherAlert[] = [
     expires: '2026-12-02T19:00:00Z',
     areaDesc: 'Cooke, TX; Love, OK',
     states: ['TX', 'OK'],
-  },
-  {
+  }),
+  makeWeatherAlert({
     id: 'alert-severe',
     event: 'Severe Thunderstorm Warning',
     severity: 'Severe',
@@ -249,8 +207,29 @@ const SAMPLE_ALERTS: WeatherAlert[] = [
     expires: '2026-12-02T18:30:00Z',
     areaDesc: 'Dallas County',
     states: ['TX'],
-  },
+  }),
 ];
+
+const CA_CITIES_WEATHER: StateCitiesWeatherResponse = {
+  mode: 'historical',
+  code: 'CA',
+  name: 'California',
+  cached: true,
+  fetchedAt: '2026-11-24T12:00:00Z',
+  startDate: '2026-11-15',
+  endDate: '2026-11-19',
+  timelineHours: dataset.timelineHours,
+  cities: (TOP_CITIES_BY_STATE.CA ?? []).map((c) => ({
+    ...c,
+    timezone: 'UTC',
+    current: dataset.states.CA!.current,
+    timeline: dataset.states.CA!.timeline,
+  })),
+};
+
+afterEach(() => {
+  clearApiClientCache();
+});
 
 describe('Viewport, Geometry, URL State & Client Helpers', () => {
   test('clamps zoom/pan, focuses states, handles shortcuts, drag bounds, and alert polygon rewinding', () => {
@@ -536,7 +515,7 @@ describe('Viewport, Geometry, URL State & Client Helpers', () => {
     expect(parseUrlState('?t=999999')).toEqual({});
   });
 
-  test('resolves scales, colormaps, forecast/timezone helpers, alerts sorting, and client fetch cache TTLs', async () => {
+  test('resolves metric scales, colormaps, and formatting helpers', () => {
     expect(resolveMetricStops('temperature', 'viridis', false)[0]?.rgb).toEqual([68, 1, 84]);
     expect(resolveMetricStops('temperature', 'viridis', true)[0]?.rgb).toEqual([253, 231, 37]);
     expect(
@@ -558,7 +537,19 @@ describe('Viewport, Geometry, URL State & Client Helpers', () => {
     expect(formatMetricMapValue('precipitation', 0.1, 'F', 'rate')).toBe('<0.01');
     expect(formatMetricMapValue('temperature', Number.NaN, 'F')).toBe('—');
     expect(getNextColormapId(COLORMAPS[COLORMAPS.length - 1]!.id)).toBe('default');
+    expect(interpolateColor(50, [], false)).toBe('rgb(226, 232, 240)');
+    expect(clampPan({ x: Number.NaN, y: -0.01 }, Number.NaN, { width: 1000, height: 625 })).toEqual(
+      { x: 0, y: 0 },
+    );
+    expect(Object.is(clampPan({ x: -0.01, y: 0 }, 1, { width: 1000, height: 625 }).x, -0)).toBe(
+      false,
+    );
+    expect(
+      serializeUrlState({ ...BASE_URL_STATE, timelineIndex: Number.NaN, liveForecastActive: true }),
+    ).not.toContain('NaN');
+  });
 
+  test('formats timestamps, matches hourly slots across DST, and sorts alerts', () => {
     expect(formatTimestampLabel('2026-11-30T20:06:25.123Z', 'utc')).toBe('Nov 30, 20:06 UTC');
     expect(formatTimestampLabel('2026-11-30T20:06:25.123Z', 'local', 'America/Los_Angeles')).toBe(
       'Nov 30, 12:06 PM PST',
@@ -615,7 +606,17 @@ describe('Viewport, Geometry, URL State & Client Helpers', () => {
     });
     expect(caSlice.precipitationTotalMm).toBeGreaterThan(15);
     expect(caSlice.tempAnomalyF).not.toBeNull();
+    const nyFallBack = [
+      { time: '2026-11-01T00:00' },
+      { time: '2026-11-01T01:00' },
+      { time: '2026-11-01T01:00' },
+      { time: '2026-11-01T02:00' },
+    ];
+    expect(findMatchingHourlyIndex(nyFallBack, '2026-11-01T05:00Z', 'America/New_York')).toBe(1);
+    expect(findMatchingHourlyIndex(nyFallBack, '2026-11-01T06:00Z', 'America/New_York')).toBe(2);
+  });
 
+  test('manages client fetch TTLs, coalescing, aborts, and forceRefresh races', async () => {
     expect(parseCacheControlMaxAgeMs('public, max-age=180')).toBe(180_000);
     expect(parseCacheControlMaxAgeMs('no-store')).toBe(0);
     expect(resolveClientTtl(180_000, { stale: true }, 'no-store')).toBe(0);
@@ -638,39 +639,6 @@ describe('Viewport, Geometry, URL State & Client Helpers', () => {
     expect(getStaleRetryDelayMs(-1)).toBe(STALE_RETRY_DELAYS_MS[0]);
     expect(getStaleRetryDelayMs(1)).toBe(60_000);
     expect(getStaleRetryDelayMs(MAX_STALE_AUTO_RETRIES)).toBe(120_000);
-    expect(interpolateColor(50, [], false)).toBe('rgb(226, 232, 240)');
-    expect(clampPan({ x: Number.NaN, y: -0.01 }, Number.NaN, { width: 1000, height: 625 })).toEqual(
-      { x: 0, y: 0 },
-    );
-    expect(Object.is(clampPan({ x: -0.01, y: 0 }, 1, { width: 1000, height: 625 }).x, -0)).toBe(
-      false,
-    );
-    expect(
-      serializeUrlState({
-        mode: 'live',
-        startDate: '2026-11-15',
-        endDate: '2026-11-19',
-        selectedCode: null,
-        selectedCity: '',
-        detailedStateMode: false,
-        metric: 'temperature',
-        precipView: 'rate',
-        showRadar: false,
-        showWind: false,
-        showWeatherFx: true,
-        showAlertPolygons: true,
-        timelineIndex: Number.NaN,
-        liveForecastActive: true,
-      }),
-    ).not.toContain('NaN');
-    const nyFallBack = [
-      { time: '2026-11-01T00:00' },
-      { time: '2026-11-01T01:00' },
-      { time: '2026-11-01T01:00' },
-      { time: '2026-11-01T02:00' },
-    ];
-    expect(findMatchingHourlyIndex(nyFallBack, '2026-11-01T05:00Z', 'America/New_York')).toBe(1);
-    expect(findMatchingHourlyIndex(nyFallBack, '2026-11-01T06:00Z', 'America/New_York')).toBe(2);
     expect(getColdLoadRetryDelayMs(new ApiRequestError('rate limited', 503, 30_000))).toBeNull();
     expect(getColdLoadRetryDelayMs(new ApiRequestError('rate limited', 503, 3_000))).toBe(3_000);
     expect(getColdLoadRetryDelayMs(new ApiRequestError('timeout', 504))).toBe(1_500);
@@ -696,13 +664,16 @@ describe('Viewport, Geometry, URL State & Client Helpers', () => {
     expect(shouldApplySilentRefresh(staleSameTime, staleNewerTime)).toBe(true);
     expect(shouldApplySilentRefresh(staleSameTime, freshSnap)).toBe(true);
 
-    const origFetch = globalThis.fetch;
     const calls: Array<{ url: string; cache?: RequestCache }> = [];
     let replyMode: 'fresh' | 'stale' | 'bad-json' | 'rate-limit' = 'fresh';
-    globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
+    let fetchHandler: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response> = (
+      input,
+      init,
+    ) => {
       calls.push({ url: requestUrl(input), cache: init?.cache });
-      if (replyMode === 'bad-json')
+      if (replyMode === 'bad-json') {
         return Promise.resolve(new Response('<html>502</html>', { status: 200 }));
+      }
       if (replyMode === 'rate-limit') {
         return Promise.resolve(
           Response.json(
@@ -725,106 +696,123 @@ describe('Viewport, Geometry, URL State & Client Helpers', () => {
           { headers: { 'Cache-Control': 'public, max-age=120' } },
         ),
       );
-    }) as unknown as typeof fetch;
+    };
 
-    try {
-      const testUrl = '/api/test-client-cache';
-      expect((await fetchCachedApiJson<{ seq: number }>(testUrl, { ttlMs: 180_000 })).seq).toBe(1);
-      expect((await fetchCachedApiJson<{ seq: number }>(testUrl, { ttlMs: 180_000 })).seq).toBe(1);
-      expect(calls).toHaveLength(1);
+    await withMockFetch(
+      (input, init) => fetchHandler(input, init),
+      async () => {
+        const testUrl = '/api/test-client-cache';
+        expect((await fetchCachedApiJson<{ seq: number }>(testUrl, { ttlMs: 180_000 })).seq).toBe(
+          1,
+        );
+        expect((await fetchCachedApiJson<{ seq: number }>(testUrl, { ttlMs: 180_000 })).seq).toBe(
+          1,
+        );
+        expect(calls).toHaveLength(1);
 
-      replyMode = 'stale';
-      expect(
-        (
-          await fetchCachedApiJson<{ stale?: boolean }>(testUrl, {
-            ttlMs: 180_000,
-            forceRefresh: true,
-          })
-        ).stale,
-      ).toBe(true);
-      expect(calls[1]).toEqual({ url: `${testUrl}?refresh=1`, cache: 'no-store' });
+        replyMode = 'stale';
+        expect(
+          (
+            await fetchCachedApiJson<{ stale?: boolean }>(testUrl, {
+              ttlMs: 180_000,
+              forceRefresh: true,
+            })
+          ).stale,
+        ).toBe(true);
+        expect(calls[1]).toEqual({ url: `${testUrl}?refresh=1`, cache: 'no-store' });
 
-      replyMode = 'fresh';
-      expect((await fetchCachedApiJson<{ seq: number }>(testUrl, { ttlMs: 180_000 })).seq).toBe(3);
+        replyMode = 'fresh';
+        expect((await fetchCachedApiJson<{ seq: number }>(testUrl, { ttlMs: 180_000 })).seq).toBe(
+          3,
+        );
 
-      replyMode = 'bad-json';
-      expect(
-        String(await expectRejection(fetchCachedApiJson('/api/test-bad-json', { ttlMs: 60_000 }))),
-      ).toMatch(/Invalid JSON/);
+        replyMode = 'bad-json';
+        expect(
+          String(
+            await expectRejection(fetchCachedApiJson('/api/test-bad-json', { ttlMs: 60_000 })),
+          ),
+        ).toMatch(/Invalid JSON/);
 
-      replyMode = 'rate-limit';
-      expect(
-        await expectRejection(fetchCachedApiJson('/api/test-rate-limit', { ttlMs: 60_000 })),
-      ).toMatchObject({
-        name: 'ApiRequestError',
-        status: 503,
-        retryAfterMs: 12_000,
-      });
-
-      // Concurrent uncached callers share one in-flight fetch; aborting one rejects only that caller
-      replyMode = 'fresh';
-      const callsBeforeCoalesce = calls.length;
-      const ac = new AbortController();
-      let resolveFetch!: (res: Response) => void;
-      globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
-        calls.push({ url: requestUrl(input), cache: init?.cache });
-        return new Promise<Response>((r) => {
-          resolveFetch = r;
+        replyMode = 'rate-limit';
+        expect(
+          await expectRejection(fetchCachedApiJson('/api/test-rate-limit', { ttlMs: 60_000 })),
+        ).toMatchObject({
+          name: 'ApiRequestError',
+          status: 503,
+          retryAfterMs: 12_000,
         });
-      }) as unknown as typeof fetch;
 
-      const p1 = fetchCachedApiJson<{ ok: boolean }>('/api/test-coalesce', {
-        ttlMs: 60_000,
-        signal: ac.signal,
-      });
-      const p2 = fetchCachedApiJson<{ ok: boolean }>('/api/test-coalesce', { ttlMs: 60_000 });
-      expect(calls.length - callsBeforeCoalesce).toBe(1);
-      ac.abort();
-      await expectRejection(p1);
-      resolveFetch(Response.json({ ok: true }));
-      expect((await p2).ok).toBe(true);
+        // Concurrent uncached callers share one in-flight fetch; aborting one rejects only that caller
+        replyMode = 'fresh';
+        const callsBeforeCoalesce = calls.length;
+        const ac = new AbortController();
+        let resolveFetch!: (res: Response) => void;
+        fetchHandler = (input, init) => {
+          calls.push({ url: requestUrl(input), cache: init?.cache });
+          return new Promise<Response>((r) => {
+            resolveFetch = r;
+          });
+        };
 
-      const preAborted = new AbortController();
-      preAborted.abort();
-      const abortCallsBefore = calls.length;
-      expect(
-        await expectRejection(
-          fetchCachedApiJson<{ ok: boolean }>('/api/test-preabort', { signal: preAborted.signal }),
-        ),
-      ).toMatchObject({ name: 'AbortError' });
-      expect(calls.length).toBe(abortCallsBefore);
-
-      // Slower non-refresh fetch resolving after forceRefresh must not overwrite newer cached data
-      let resolveSlow!: (res: Response) => void;
-      globalThis.fetch = ((input: RequestInfo | URL) => {
-        if (requestUrl(input).includes('refresh=1')) {
-          return Promise.resolve(
-            Response.json({ v: 'fresh' }, { headers: { 'Cache-Control': 'public, max-age=120' } }),
-          );
-        }
-        return new Promise<Response>((r) => {
-          resolveSlow = r;
+        const p1 = fetchCachedApiJson<{ ok: boolean }>('/api/test-coalesce', {
+          ttlMs: 60_000,
+          signal: ac.signal,
         });
-      }) as unknown as typeof fetch;
-      const slowOld = fetchCachedApiJson<{ v: string }>('/api/test-race', { ttlMs: 60_000 });
-      expect(
-        (
-          await fetchCachedApiJson<{ v: string }>('/api/test-race', {
-            ttlMs: 60_000,
-            forceRefresh: true,
-          })
-        ).v,
-      ).toBe('fresh');
-      resolveSlow(
-        Response.json({ v: 'stale-old' }, { headers: { 'Cache-Control': 'public, max-age=120' } }),
-      );
-      await slowOld;
-      expect((await fetchCachedApiJson<{ v: string }>('/api/test-race', { ttlMs: 60_000 })).v).toBe(
-        'fresh',
-      );
-    } finally {
-      globalThis.fetch = origFetch;
-    }
+        const p2 = fetchCachedApiJson<{ ok: boolean }>('/api/test-coalesce', { ttlMs: 60_000 });
+        expect(calls.length - callsBeforeCoalesce).toBe(1);
+        ac.abort();
+        await expectRejection(p1);
+        resolveFetch(Response.json({ ok: true }));
+        expect((await p2).ok).toBe(true);
+
+        const preAborted = new AbortController();
+        preAborted.abort();
+        const abortCallsBefore = calls.length;
+        expect(
+          await expectRejection(
+            fetchCachedApiJson<{ ok: boolean }>('/api/test-preabort', {
+              signal: preAborted.signal,
+            }),
+          ),
+        ).toMatchObject({ name: 'AbortError' });
+        expect(calls.length).toBe(abortCallsBefore);
+
+        // Slower non-refresh fetch resolving after forceRefresh must not overwrite newer cached data
+        let resolveSlow!: (res: Response) => void;
+        fetchHandler = (input) => {
+          if (requestUrl(input).includes('refresh=1')) {
+            return Promise.resolve(
+              Response.json(
+                { v: 'fresh' },
+                { headers: { 'Cache-Control': 'public, max-age=120' } },
+              ),
+            );
+          }
+          return new Promise<Response>((r) => {
+            resolveSlow = r;
+          });
+        };
+        const slowOld = fetchCachedApiJson<{ v: string }>('/api/test-race', { ttlMs: 60_000 });
+        expect(
+          (
+            await fetchCachedApiJson<{ v: string }>('/api/test-race', {
+              ttlMs: 60_000,
+              forceRefresh: true,
+            })
+          ).v,
+        ).toBe('fresh');
+        resolveSlow(
+          Response.json(
+            { v: 'stale-old' },
+            { headers: { 'Cache-Control': 'public, max-age=120' } },
+          ),
+        );
+        await slowOld;
+        expect(
+          (await fetchCachedApiJson<{ v: string }>('/api/test-race', { ttlMs: 60_000 })).v,
+        ).toBe('fresh');
+      },
+    );
   });
 });
 
@@ -1031,7 +1019,7 @@ describe('Weather Phenomena & FX', () => {
 });
 
 describe('Client UI Smoke Tests', () => {
-  test('renders TopBar, SettingsMenu, ExtremesBar, MetricToolbar, AlertsFeedPopover, BroadcastDock, and initial loading state', () => {
+  test('renders initial loading App shell, TopBar, AboutModal, and SettingsMenu', () => {
     const initialAppHtml = renderToStaticMarkup(createElement(App));
     expect(initialAppHtml).toContain('role="status"');
     expect(initialAppHtml).toContain('role="progressbar"');
@@ -1154,7 +1142,9 @@ describe('Client UI Smoke Tests', () => {
         }),
       ),
     ).not.toContain('Refresh Live Data');
+  });
 
+  test('renders ExtremesBar, MetricToolbar, AlertsFeedPopover, and BroadcastDock', () => {
     const anomalyExtremes = renderToStaticMarkup(
       createElement(ExtremesBar, {
         states: dataset.states,
@@ -1299,24 +1289,7 @@ describe('Client UI Smoke Tests', () => {
     ).toBe('');
   });
 
-  test('renders StateDrawer, HourlyChart, HoverTooltip, and MapCanvas states/alerts/cities', () => {
-    const caCitiesWeather: StateCitiesWeatherResponse = {
-      mode: 'historical',
-      code: 'CA',
-      name: 'California',
-      cached: true,
-      fetchedAt: '2026-11-24T12:00:00Z',
-      startDate: '2026-11-15',
-      endDate: '2026-11-19',
-      timelineHours: dataset.timelineHours,
-      cities: (TOP_CITIES_BY_STATE.CA ?? []).map((c) => ({
-        ...c,
-        timezone: 'UTC',
-        current: dataset.states.CA!.current,
-        timeline: dataset.states.CA!.timeline,
-      })),
-    };
-
+  test('renders StateDrawer, HourlyChart, HoverTooltip, and WeatherIcon', () => {
     const baseDrawerProps: ComponentProps<typeof StateDrawer> = {
       meta: STATE_BY_CODE.CA!,
       snapshot: dataset.states.CA!,
@@ -1369,7 +1342,7 @@ describe('Client UI Smoke Tests', () => {
       onSelectCity: () => {},
       onPrintState: () => {},
       onClose: () => {},
-      citiesWeather: caCitiesWeather,
+      citiesWeather: CA_CITIES_WEATHER,
       focusedAlertId: 'alert-extreme',
     };
 
@@ -1513,6 +1486,38 @@ describe('Client UI Smoke Tests', () => {
     expect(tooltipHtml).toContain('-14°F');
     expect(tooltipHtml).toContain('Click alert polygon to inspect');
 
+    const multiAlertTooltip = renderToStaticMarkup(
+      createElement(HoverTooltip, {
+        snapshot: dataset.states.CA!,
+        slice: {
+          ...resolveStateSlice(dataset.states.CA!, 38, true),
+          windSpeedMph: 14,
+          windDirectionDeg: 270,
+        },
+        unit: 'F',
+        x: 200,
+        y: 200,
+        alerts: [SAMPLE_ALERTS[1]!, SAMPLE_ALERTS[2]!],
+      }),
+    );
+    expect(multiAlertTooltip).toContain('14 mph');
+    expect(multiAlertTooltip).toContain('+1');
+
+    expect(wetChartHtml).toContain('role="slider"');
+    expect(wetChartHtml).toContain('aria-valuetext=');
+    expect(wetChartHtml).not.toContain('fill="transparent"');
+
+    const cloudIconHtml = renderToStaticMarkup(
+      createElement(WeatherIcon, { code: 3, phenomenon: 'cloudy', animated: true }),
+    );
+    const snowIconHtml = renderToStaticMarkup(
+      createElement(WeatherIcon, { code: 73, phenomenon: 'snow', animated: true }),
+    );
+    expect(cloudIconHtml).toMatch(/<g transform="[^"]+"><g class="ws-anim-cloud"/);
+    expect(snowIconHtml).toMatch(/<g transform="[^"]+"><g class="ws-anim-snow"/);
+  });
+
+  test('renders MapCanvas states, alerts, insets, pins, and loading/reset states', () => {
     const sfPoint = projectStateCity('CA', 'San Francisco')!;
     const alertPoly = {
       type: 'Feature' as const,
@@ -1602,7 +1607,7 @@ describe('Client UI Smoke Tests', () => {
         selectedCode: 'CA',
         selectedCity: 'San Jose',
         detailedStateMode: true,
-        stateCitiesWeather: caCitiesWeather,
+        stateCitiesWeather: CA_CITIES_WEATHER,
         onSelectState: () => {},
       }),
     );
@@ -1648,7 +1653,7 @@ describe('Client UI Smoke Tests', () => {
       zoomedWithBannerMapHtml.indexOf('Loading top 10 cities in California...'),
     );
 
-    // Positive-X geometry bounds, layer markers, keyboard a11y, slider chart, tooltip & icon nesting
+    // Positive-X geometry bounds, layer markers, and keyboard a11y
     expect(MAP_WIDTH).toBe(1040);
     for (const geo of getUsStateGeometries()) {
       expect(geo.bounds[0][0]).toBeGreaterThanOrEqual(0);
@@ -1657,36 +1662,5 @@ describe('Client UI Smoke Tests', () => {
     expect(mapHtml).toContain('data-map-layer="labels"');
     expect(mapHtml).toContain('role="group"');
     expect(mapHtml).toContain('tabindex="0"');
-    expect(wetChartHtml).toContain('role="slider"');
-    expect(wetChartHtml).toContain('aria-valuetext=');
-    expect(wetChartHtml).not.toContain('fill="transparent"');
-
-    const multiAlertTooltip = renderToStaticMarkup(
-      createElement(HoverTooltip, {
-        snapshot: dataset.states.CA!,
-        slice: {
-          ...resolveStateSlice(dataset.states.CA!, 38, true),
-          windSpeedMph: 14,
-          windDirectionDeg: 270,
-        },
-        unit: 'F',
-        x: 200,
-        y: 200,
-        alerts: [SAMPLE_ALERTS[1]!, SAMPLE_ALERTS[2]!],
-      }),
-    );
-    expect(multiAlertTooltip).toContain('14 mph');
-    expect(multiAlertTooltip).toContain('+1');
-
-    const cloudIconHtml = renderToStaticMarkup(
-      createElement(WeatherIcon, { code: 3, phenomenon: 'cloudy', animated: true }),
-    );
-    const snowIconHtml = renderToStaticMarkup(
-      createElement(WeatherIcon, { code: 73, phenomenon: 'snow', animated: true }),
-    );
-    expect(cloudIconHtml).toMatch(/<g transform="[^"]+"><g class="ws-anim-cloud"/);
-    expect(snowIconHtml).toMatch(/<g transform="[^"]+"><g class="ws-anim-snow"/);
-
-    clearApiClientCache();
   });
 });

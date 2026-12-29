@@ -46,41 +46,13 @@ import {
   formatUv,
 } from '../src/shared/units';
 import { getWmoInfo } from '../src/shared/wmoCodes';
-import { expectRejection, requestUrl, withMutedConsole } from './helpers';
-
-function makeLocationPayload(
-  lat: number,
-  lon: number,
-  temps: (number | null)[],
-  extra?: Partial<OpenMeteoLocationPayload>,
-): OpenMeteoLocationPayload {
-  const finiteTemps = temps.filter((t): t is number => t !== null);
-  const maxTemp = finiteTemps.length ? Math.max(...finiteTemps) : 0;
-  const minTemp = finiteTemps.length ? Math.min(...finiteTemps) : 0;
-  return {
-    latitude: lat,
-    longitude: lon,
-    timezone: 'GMT',
-    hourly: {
-      time: ['2026-11-15T00:00', '2026-11-15T01:00', '2026-11-15T02:00'],
-      temperature_2m: temps,
-      relative_humidity_2m: [70, 68, 65],
-      precipitation: [0, 0.2, 0],
-      precipitation_probability: [10, 55, 90],
-      wind_speed_10m: [5, 7, 9],
-      wind_direction_10m: [180, 190, 200],
-      weather_code: [0, 61, 71],
-    },
-    daily: {
-      time: ['2026-11-15'],
-      temperature_2m_max: [maxTemp + 2],
-      temperature_2m_min: [minTemp - 2],
-      precipitation_sum: [4.6],
-      precipitation_probability_max: [85],
-    },
-    ...extra,
-  };
-}
+import {
+  expectRejection,
+  makeOpenMeteoPayload,
+  requestUrl,
+  withMockFetch,
+  withMutedConsole,
+} from './helpers';
 
 describe('Registries & 1991–2020 Climate Normals', () => {
   test('contains 50 unique states, 10 bounded cities per state, and valid 12-month climate normals', () => {
@@ -139,10 +111,23 @@ describe('Registries & 1991–2020 Climate Normals', () => {
     expect(getExpectedNormalTempF('CA', '2024-02-31T12:00')).toBeNull();
     expect(computeTempAnomalyF(95, 'toString', '2024-07-15T12:00Z')).toBeNull();
   });
+
+  test('preserves zero city-coord drift across top cities and states', () => {
+    expect(CLIMATE_NORMALS_PERIOD_LABEL).toBe('1991–2020');
+    for (const st of US_STATES) {
+      for (const top of TOP_CITIES_BY_STATE[st.code] ?? []) {
+        expect(findStateCity(st.code, top.name)).toMatchObject({
+          name: top.name,
+          lat: top.lat,
+          lon: top.lon,
+        });
+      }
+    }
+  });
 });
 
-describe('Providers & Shared Utilities', () => {
-  test('parses Open-Meteo batches, falls back on missing temps, and backfills partial chunks', async () => {
+describe('Open-Meteo Provider', () => {
+  test('assembles historical, live city, partial, and detail payloads', () => {
     expect(ensureUtcIso('2026-11-15T12:00')).toBe('2026-11-15T12:00Z');
     expect(ensureUtcIso('2026-11-15T12:00Z')).toBe('2026-11-15T12:00Z');
     expect(computeTimelineStride(48)).toBe(1);
@@ -154,8 +139,8 @@ describe('Providers & Shared Utilities', () => {
         {
           items: US_STATES.slice(0, 2),
           locations: [
-            makeLocationPayload(33.52, -86.81, [60, 62, 64]),
-            makeLocationPayload(61.22, -149.9, [22, 21, 20]),
+            makeOpenMeteoPayload(33.52, -86.81, [60, 62, 64]),
+            makeOpenMeteoPayload(61.22, -149.9, [22, 21, 20]),
           ],
           aqLocations: [
             null,
@@ -191,7 +176,7 @@ describe('Providers & Shared Utilities', () => {
 
     const live = buildCityBatchDataset(
       [
-        makeLocationPayload(34.05, -118.24, [72, 69, 65], {
+        makeOpenMeteoPayload(34.05, -118.24, [72, 69, 65], {
           current: {
             time: '2026-11-15T00:15',
             temperature_2m: 72,
@@ -215,7 +200,7 @@ describe('Providers & Shared Utilities', () => {
     expect(live.cities[0]?.current.precipitationProbMax).toBe(85);
     expect(live.cities[0]?.timeline[2]?.precipitationProb).toBe(90);
 
-    const alFallback = makeLocationPayload(33.52, -86.81, [58, 63, 66], {
+    const alFallback = makeOpenMeteoPayload(33.52, -86.81, [58, 63, 66], {
       current: {
         time: '2026-11-15T01:15',
         temperature_2m: null,
@@ -223,7 +208,7 @@ describe('Providers & Shared Utilities', () => {
         wind_speed_10m: 8,
       },
     });
-    const invalidAk = makeLocationPayload(61.22, -149.9, [null, null, null], {
+    const invalidAk = makeOpenMeteoPayload(61.22, -149.9, [null, null, null], {
       current: { time: '2026-11-15T01:15', temperature_2m: null },
     });
     const partial = assembleStatesDataset(
@@ -248,7 +233,7 @@ describe('Providers & Shared Utilities', () => {
 
     const caMeta = STATE_BY_CODE.CA!;
     const detail = buildStateDetailFromPayloads(
-      makeLocationPayload(caMeta.lat, caMeta.lon, [60, 62, 65], {
+      makeOpenMeteoPayload(caMeta.lat, caMeta.lon, [60, 62, 65], {
         daily: {
           time: ['2026-11-15', '2026-11-16'],
           temperature_2m_max: [62, 74],
@@ -302,14 +287,88 @@ describe('Providers & Shared Utilities', () => {
       detailRateErr = err;
     }
     expect(isRateLimitError(detailRateErr)).toBe(true);
+  });
 
-    const origFetch = globalThis.fetch;
+  test('prefers nighttime hourly UV=0 over daily max and selects local day on UTC rollover', () => {
+    const detail = buildStateDetailFromPayloads(
+      makeOpenMeteoPayload(34.05, -118.24, [60, 61, 62], {
+        current: { time: '2026-11-15T02:00', temperature_2m: 62, weather_code: 0 },
+        daily: {
+          time: ['2026-11-15'],
+          temperature_2m_max: [70],
+          temperature_2m_min: [50],
+          uv_index_max: [8.5],
+          precipitation_sum: [0],
+          precipitation_probability_max: [0],
+        },
+      }),
+      {
+        hourly: {
+          time: ['2026-11-15T00:00', '2026-11-15T01:00', '2026-11-15T02:00'],
+          us_aqi: [30, 32, 35],
+          uv_index: [0, 0, 0],
+        },
+      },
+      {
+        meta: STATE_BY_CODE.CA!,
+        city: { name: 'Los Angeles', lat: 34.05, lon: -118.24 },
+        mode: 'live',
+        isHistorical: false,
+        startDate: '2026-11-15',
+        endDate: '2026-11-15',
+      },
+    );
+    expect(detail.current.uvIndex).toBe(0);
+
+    // Evening UTC rollover: batch with past_days=1 must pick the local day matching current.time
+    const rolled = assembleStatesDataset(
+      [
+        {
+          items: [STATE_BY_CODE.CA!],
+          locations: [
+            makeOpenMeteoPayload(34.05, -118.24, [55, 65, 70], {
+              current: { time: '2026-11-15T20:00', temperature_2m: 64, weather_code: 0 },
+              hourly: {
+                time: ['2026-11-14T23:00', '2026-11-15T20:00', '2026-11-15T21:00'],
+                temperature_2m: [55, 64, 66],
+                relative_humidity_2m: [70, 50, 48],
+                precipitation: [0, 0, 0],
+                precipitation_probability: [0, 0, 0],
+                wind_speed_10m: [4, 6, 8],
+                wind_direction_10m: [180, 190, 200],
+                weather_code: [0, 0, 0],
+              },
+              daily: {
+                time: ['2026-11-14', '2026-11-15'],
+                temperature_2m_max: [60, 77],
+                temperature_2m_min: [40, 52],
+                precipitation_sum: [9.9, 1.2],
+                precipitation_probability_max: [90, 20],
+              },
+            }),
+          ],
+          aqLocations: [null],
+        },
+      ],
+      {
+        mode: 'live',
+        source: 'open-meteo-forecast',
+        startDate: '2026-11-15',
+        endDate: '2026-11-15',
+        fullUsCoverage: false,
+      },
+    );
+    expect(rolled.states.CA?.current.tempHighF).toBe(77);
+    expect(rolled.states.CA?.current.precipitationTotalMm).toBeCloseTo(1.2, 2);
+  });
+
+  test('fetches 50-state live batches with bounded concurrency, AQ fallback, and rate-limit propagation', async () => {
     const prevDataset = assembleStatesDataset(
       [
         {
           items: US_STATES,
           locations: US_STATES.map((s) =>
-            makeLocationPayload(s.lat, s.lon, [55, 56, 57], {
+            makeOpenMeteoPayload(s.lat, s.lon, [55, 56, 57], {
               current: { time: '2026-11-15T01:00', temperature_2m: 56 },
             }),
           ),
@@ -324,235 +383,241 @@ describe('Providers & Shared Utilities', () => {
       },
     );
 
-    await withMutedConsole(async () => {
+    let inFlightNow = 0;
+    let maxInFlight = 0;
+    let aqBatchCalls = 0;
+    const batchCurrentFields: string[] = [];
+    const batchDailyFields: string[] = [];
+    let fetchHandler: (input: RequestInfo | URL) => Promise<Response> = async (input) => {
+      inFlightNow += 1;
+      maxInFlight = Math.max(maxInFlight, inFlightNow);
       try {
-        let inFlightNow = 0;
-        let maxInFlight = 0;
-        let aqBatchCalls = 0;
-        const batchCurrentFields: string[] = [];
-        const batchDailyFields: string[] = [];
-        globalThis.fetch = (async (input: RequestInfo | URL) => {
-          inFlightNow += 1;
-          maxInFlight = Math.max(maxInFlight, inFlightNow);
-          try {
-            const urlObj = new URL(requestUrl(input));
-            const lats = (urlObj.searchParams.get('latitude') ?? '').split(',').filter(Boolean);
-            await Promise.resolve();
-            if (urlObj.hostname === 'air-quality-api.open-meteo.com') {
-              aqBatchCalls += 1;
-              return new Response('fail', { status: 400 });
-            }
-            if (lats.length === 16) {
-              return new Response('fail', { status: 400 });
-            }
-            batchCurrentFields.push(urlObj.searchParams.get('current') ?? '');
-            batchDailyFields.push(urlObj.searchParams.get('daily') ?? '');
-            return Response.json(
-              lats.map((latStr, idx) =>
-                makeLocationPayload(Number(latStr), -90 - idx, [71, 72, 73], {
-                  current: { time: '2026-11-15T01:00', temperature_2m: 71, wind_speed_10m: 5 },
-                }),
-              ),
-            );
-          } finally {
-            inFlightNow -= 1;
-          }
-        }) as unknown as typeof fetch;
-
-        const merged = await fetchAllStatesLive(prevDataset.states);
-        expect(Object.keys(merged.states)).toHaveLength(50);
-        expect(merged.states[US_STATES[0]!.code]?.current.temperatureF).toBe(71);
-        expect(merged.states[US_STATES[49]!.code]?.current.temperatureF).toBe(56);
-        expect(merged.warnings).toEqual(['partial-data', 'aq-unavailable']);
-        expect(aqBatchCalls).toBe(2);
-        expect(maxInFlight).toBeLessThanOrEqual(4);
-        expect(batchCurrentFields[0]).not.toContain('dew_point_2m');
-        expect(batchCurrentFields[0]).not.toContain('surface_pressure');
-        expect(batchCurrentFields[0]).not.toContain('wind_gusts_10m');
-        expect(batchDailyFields[0]).not.toContain('sunrise');
-
-        globalThis.fetch = ((input: RequestInfo | URL) => {
-          const urlObj = new URL(requestUrl(input));
-          const lats = (urlObj.searchParams.get('latitude') ?? '').split(',').filter(Boolean);
-          if (urlObj.hostname === 'air-quality-api.open-meteo.com') {
-            return Promise.resolve(Response.json([{ current: { us_aqi: 42, uv_index: 3 } }]));
-          }
-          return Promise.resolve(
-            Response.json(
-              lats.map((latStr, idx) =>
-                makeLocationPayload(Number(latStr), -90 - idx, [71, 72, 73]),
-              ),
-            ),
-          );
-        }) as unknown as typeof fetch;
-        const aqMismatch = await fetchAllStatesLive();
-        expect(aqMismatch.states[US_STATES[0]!.code]?.current.usAqi).toBeNull();
-        expect(aqMismatch.warnings).toContain('aq-unavailable');
-
-        let detailCurrentParam = '';
-        let detailDailyParam = '';
-        globalThis.fetch = ((input: RequestInfo | URL) => {
-          const urlObj = new URL(requestUrl(input));
-          if (urlObj.hostname === 'air-quality-api.open-meteo.com') {
-            return Promise.resolve(Response.json({ current: { us_aqi: 25, uv_index: 3 } }));
-          }
-          detailCurrentParam = urlObj.searchParams.get('current') ?? '';
-          detailDailyParam = urlObj.searchParams.get('daily') ?? '';
-          return Promise.resolve(Response.json(makeLocationPayload(34.05, -118.24, [70, 71, 72])));
-        }) as unknown as typeof fetch;
-        await fetchStateDetail({ code: 'CA', mode: 'live' });
-        expect(detailCurrentParam).toContain('dew_point_2m');
-        expect(detailCurrentParam).toContain('surface_pressure');
-        expect(detailCurrentParam).toContain('wind_gusts_10m');
-        expect(detailDailyParam).toContain('sunrise');
-
-        let rateLimitedWeatherCalls = 0;
-        const resetSec = Math.floor(Date.now() / 1000) + 42;
-        globalThis.fetch = ((input: RequestInfo | URL) => {
-          const urlObj = new URL(requestUrl(input));
-          if (urlObj.hostname === 'air-quality-api.open-meteo.com') {
-            return Promise.resolve(Response.json({ current: { us_aqi: 20 } }));
-          }
-          rateLimitedWeatherCalls += 1;
-          return Promise.resolve(
-            new Response('rate limited', {
-              status: 429,
-              headers: { 'X-RateLimit-Reset': String(resetSec) },
+        const urlObj = new URL(requestUrl(input));
+        const lats = (urlObj.searchParams.get('latitude') ?? '').split(',').filter(Boolean);
+        await Promise.resolve();
+        if (urlObj.hostname === 'air-quality-api.open-meteo.com') {
+          aqBatchCalls += 1;
+          return new Response('fail', { status: 400 });
+        }
+        if (lats.length === 16) return new Response('fail', { status: 400 });
+        batchCurrentFields.push(urlObj.searchParams.get('current') ?? '');
+        batchDailyFields.push(urlObj.searchParams.get('daily') ?? '');
+        return Response.json(
+          lats.map((latStr, idx) =>
+            makeOpenMeteoPayload(Number(latStr), -90 - idx, [71, 72, 73], {
+              current: { time: '2026-11-15T01:00', temperature_2m: 71, wind_speed_10m: 5 },
             }),
-          );
-        }) as unknown as typeof fetch;
-
-        const batchErr = await expectRejection(fetchAllStatesLive());
-        expect(rateLimitedWeatherCalls).toBe(2);
-        expect(isRateLimitError(batchErr)).toBe(true);
-        expect(getUpstreamRetryDelayMs(batchErr)).toBeGreaterThan(20_000);
-
-        const forecastUnit = assembleStatesForecastDataset(
-          [
-            {
-              items: US_STATES.slice(0, 2),
-              locations: [
-                {
-                  latitude: 33.52,
-                  longitude: -86.81,
-                  timezone: 'America/Chicago',
-                  daily: {
-                    time: ['2026-12-04', '2026-12-05', '2026-12-06', '2026-12-07', '2026-12-08'],
-                    temperature_2m_max: [65, 70, 74, 80, 86],
-                    temperature_2m_min: [45, 48, 52, 56, 62],
-                    temperature_2m_mean: [55, null, 63, 68, 74],
-                    apparent_temperature_max: [64, null, 75, 82, 89],
-                    apparent_temperature_min: [44, 47, null, 55, 61],
-                    weather_code: [0, 1, 2, 61, 0],
-                    precipitation_sum: [0, 0, 1.2, 8.4, 0],
-                    precipitation_probability_max: [5, 10, 40, 80, 10],
-                    wind_speed_10m_max: [8, 10, 14, 18, 9],
-                    wind_direction_10m_dominant: [180, 200, 225, 270, 310],
-                    relative_humidity_2m_mean: [55, 60, 72, 85, 50],
-                    uv_index_max: [4, 5, 4, 2, 6],
-                  },
-                },
-                {
-                  latitude: 61.22,
-                  longitude: -149.9,
-                  timezone: 'America/Anchorage',
-                  daily: {
-                    time: ['2026-12-05', '2026-12-06', '2026-12-07', '2026-12-08'],
-                    temperature_2m_max: [20, 22, 24, 26],
-                    temperature_2m_min: [10, 12, 14, 16],
-                  },
-                },
-              ],
-            },
-          ],
-          { hasRejectedChunk: true },
+          ),
         );
-        expect(forecastUnit.dates).toEqual([
-          '2026-12-05',
-          '2026-12-06',
-          '2026-12-07',
-          '2026-12-08',
-        ]);
-        expect(forecastUnit.states.AL?.timezone).toBe('America/Chicago');
-        expect(forecastUnit.states.AL?.days[1]?.tempMeanF).toBe(59);
-        expect(forecastUnit.states.AL?.days[1]?.apparentTempMaxF).toBe(70);
-        expect(forecastUnit.states.AK?.days[0]?.windDirectionDominantDeg).toBe(0);
-        expect(forecastUnit.warnings).toContain('partial-data');
-
-        let fcMaxInFlight = 0;
-        let fcInFlight = 0;
-        const fcUrls: URL[] = [];
-        globalThis.fetch = (async (input: RequestInfo | URL) => {
-          fcInFlight += 1;
-          fcMaxInFlight = Math.max(fcMaxInFlight, fcInFlight);
-          try {
-            const urlObj = new URL(requestUrl(input));
-            fcUrls.push(urlObj);
-            const lats = (urlObj.searchParams.get('latitude') ?? '').split(',').filter(Boolean);
-            await Promise.resolve();
-            return Response.json(
-              lats.map((latStr) => ({
-                latitude: Number(latStr),
-                longitude: -95,
-                timezone: 'America/Chicago',
-                daily: {
-                  time: [
-                    '2026-12-04',
-                    '2026-12-05',
-                    '2026-12-06',
-                    '2026-12-07',
-                    '2026-12-08',
-                    '2026-12-09',
-                  ],
-                  temperature_2m_max: [62, 68, 72, 78, 86, 84],
-                  temperature_2m_min: [42, 46, 50, 54, 60, 58],
-                  temperature_2m_mean: [52, 57, 61, 66, 73, 71],
-                  precipitation_sum: [0, 0, 0, 2, 0, 0],
-                  precipitation_probability_max: [10, 15, 20, 60, 10, 10],
-                  wind_speed_10m_max: [10, 11, 12, 15, 9, 8],
-                  wind_direction_10m_dominant: [180, 190, 200, 210, 220, 230],
-                  relative_humidity_2m_mean: [50, 55, 60, 75, 52, 48],
-                  uv_index_max: [4, 5, 5, 3, 6, 6],
-                  weather_code: [0, 1, 2, 61, 0, 1],
-                },
-              })),
-            );
-          } finally {
-            fcInFlight -= 1;
-          }
-        }) as unknown as typeof fetch;
-
-        const fcRes = await fetchAllStatesForecast();
-        expect(Object.keys(fcRes.states)).toHaveLength(50);
-        expect(fcMaxInFlight).toBeLessThanOrEqual(2);
-        expect(fcUrls).toHaveLength(3);
-        expect(fcUrls.every((u) => u.hostname === 'api.open-meteo.com')).toBe(true);
-        expect(fcUrls[0]?.searchParams.get('timezone')).toBe('auto');
-        expect(fcUrls[0]?.searchParams.get('past_days')).toBe('1');
-        expect(fcUrls[0]?.searchParams.get('forecast_days')).toBe('5');
-        expect(fcUrls[0]?.searchParams.get('daily')).toContain('temperature_2m_mean');
-        expect(fcUrls[0]?.searchParams.get('daily')).toContain('relative_humidity_2m_mean');
-
-        let fcRateCalls = 0;
-        globalThis.fetch = (() => {
-          fcRateCalls += 1;
-          return Promise.resolve(
-            new Response('rate limited', {
-              status: 429,
-              headers: { 'X-RateLimit-Reset': String(resetSec) },
-            }),
-          );
-        }) as unknown as typeof fetch;
-        const fcErr = await expectRejection(fetchAllStatesForecast());
-        expect(fcRateCalls).toBe(2);
-        expect(isRateLimitError(fcErr)).toBe(true);
       } finally {
-        globalThis.fetch = origFetch;
+        inFlightNow -= 1;
       }
-    });
+    };
+
+    await withMutedConsole(() =>
+      withMockFetch(
+        (input) => fetchHandler(input),
+        async () => {
+          const merged = await fetchAllStatesLive(prevDataset.states);
+          expect(Object.keys(merged.states)).toHaveLength(50);
+          expect(merged.states[US_STATES[0]!.code]?.current.temperatureF).toBe(71);
+          expect(merged.states[US_STATES[49]!.code]?.current.temperatureF).toBe(56);
+          expect(merged.warnings).toEqual(['partial-data', 'aq-unavailable']);
+          expect(aqBatchCalls).toBe(2);
+          expect(maxInFlight).toBeLessThanOrEqual(4);
+          expect(batchCurrentFields[0]).not.toContain('dew_point_2m');
+          expect(batchCurrentFields[0]).not.toContain('surface_pressure');
+          expect(batchCurrentFields[0]).not.toContain('wind_gusts_10m');
+          expect(batchDailyFields[0]).not.toContain('sunrise');
+
+          fetchHandler = (input) => {
+            const urlObj = new URL(requestUrl(input));
+            const lats = (urlObj.searchParams.get('latitude') ?? '').split(',').filter(Boolean);
+            if (urlObj.hostname === 'air-quality-api.open-meteo.com') {
+              return Promise.resolve(Response.json([{ current: { us_aqi: 42, uv_index: 3 } }]));
+            }
+            return Promise.resolve(
+              Response.json(
+                lats.map((latStr, idx) =>
+                  makeOpenMeteoPayload(Number(latStr), -90 - idx, [71, 72, 73]),
+                ),
+              ),
+            );
+          };
+          const aqMismatch = await fetchAllStatesLive();
+          expect(aqMismatch.states[US_STATES[0]!.code]?.current.usAqi).toBeNull();
+          expect(aqMismatch.warnings).toContain('aq-unavailable');
+
+          let detailCurrentParam = '';
+          let detailDailyParam = '';
+          fetchHandler = (input) => {
+            const urlObj = new URL(requestUrl(input));
+            if (urlObj.hostname === 'air-quality-api.open-meteo.com') {
+              return Promise.resolve(Response.json({ current: { us_aqi: 25, uv_index: 3 } }));
+            }
+            detailCurrentParam = urlObj.searchParams.get('current') ?? '';
+            detailDailyParam = urlObj.searchParams.get('daily') ?? '';
+            return Promise.resolve(
+              Response.json(makeOpenMeteoPayload(34.05, -118.24, [70, 71, 72])),
+            );
+          };
+          await fetchStateDetail({ code: 'CA', mode: 'live' });
+          expect(detailCurrentParam).toContain('dew_point_2m');
+          expect(detailCurrentParam).toContain('surface_pressure');
+          expect(detailCurrentParam).toContain('wind_gusts_10m');
+          expect(detailDailyParam).toContain('sunrise');
+
+          let rateLimitedWeatherCalls = 0;
+          const resetSec = Math.floor(Date.now() / 1000) + 42;
+          fetchHandler = (input) => {
+            if (new URL(requestUrl(input)).hostname === 'air-quality-api.open-meteo.com') {
+              return Promise.resolve(Response.json({ current: { us_aqi: 20 } }));
+            }
+            rateLimitedWeatherCalls += 1;
+            return Promise.resolve(
+              new Response('rate limited', {
+                status: 429,
+                headers: { 'X-RateLimit-Reset': String(resetSec) },
+              }),
+            );
+          };
+          const batchErr = await expectRejection(fetchAllStatesLive());
+          expect(rateLimitedWeatherCalls).toBe(2);
+          expect(isRateLimitError(batchErr)).toBe(true);
+          expect(getUpstreamRetryDelayMs(batchErr)).toBeGreaterThan(20_000);
+        },
+      ),
+    );
   });
 
-  test('parses NWS alerts safely, validates NOAA radar & PNG headers, and formats units', () => {
+  test('assembles and fetches 50-state daily forecast datasets', async () => {
+    const forecastUnit = assembleStatesForecastDataset(
+      [
+        {
+          items: US_STATES.slice(0, 2),
+          locations: [
+            {
+              latitude: 33.52,
+              longitude: -86.81,
+              timezone: 'America/Chicago',
+              daily: {
+                time: ['2026-12-04', '2026-12-05', '2026-12-06', '2026-12-07', '2026-12-08'],
+                temperature_2m_max: [65, 70, 74, 80, 86],
+                temperature_2m_min: [45, 48, 52, 56, 62],
+                temperature_2m_mean: [55, null, 63, 68, 74],
+                apparent_temperature_max: [64, null, 75, 82, 89],
+                apparent_temperature_min: [44, 47, null, 55, 61],
+                weather_code: [0, 1, 2, 61, 0],
+                precipitation_sum: [0, 0, 1.2, 8.4, 0],
+                precipitation_probability_max: [5, 10, 40, 80, 10],
+                wind_speed_10m_max: [8, 10, 14, 18, 9],
+                wind_direction_10m_dominant: [180, 200, 225, 270, 310],
+                relative_humidity_2m_mean: [55, 60, 72, 85, 50],
+                uv_index_max: [4, 5, 4, 2, 6],
+              },
+            },
+            {
+              latitude: 61.22,
+              longitude: -149.9,
+              timezone: 'America/Anchorage',
+              daily: {
+                time: ['2026-12-05', '2026-12-06', '2026-12-07', '2026-12-08'],
+                temperature_2m_max: [20, 22, 24, 26],
+                temperature_2m_min: [10, 12, 14, 16],
+              },
+            },
+          ],
+        },
+      ],
+      { hasRejectedChunk: true },
+    );
+    expect(forecastUnit.dates).toEqual(['2026-12-05', '2026-12-06', '2026-12-07', '2026-12-08']);
+    expect(forecastUnit.states.AL?.timezone).toBe('America/Chicago');
+    expect(forecastUnit.states.AL?.days[1]?.tempMeanF).toBe(59);
+    expect(forecastUnit.states.AL?.days[1]?.apparentTempMaxF).toBe(70);
+    expect(forecastUnit.states.AK?.days[0]?.windDirectionDominantDeg).toBe(0);
+    expect(forecastUnit.warnings).toContain('partial-data');
+
+    let fcMaxInFlight = 0;
+    let fcInFlight = 0;
+    const fcUrls: URL[] = [];
+    let fetchHandler: (input: RequestInfo | URL) => Promise<Response> = async (input) => {
+      fcInFlight += 1;
+      fcMaxInFlight = Math.max(fcMaxInFlight, fcInFlight);
+      try {
+        const urlObj = new URL(requestUrl(input));
+        fcUrls.push(urlObj);
+        const lats = (urlObj.searchParams.get('latitude') ?? '').split(',').filter(Boolean);
+        await Promise.resolve();
+        return Response.json(
+          lats.map((latStr) => ({
+            latitude: Number(latStr),
+            longitude: -95,
+            timezone: 'America/Chicago',
+            daily: {
+              time: [
+                '2026-12-04',
+                '2026-12-05',
+                '2026-12-06',
+                '2026-12-07',
+                '2026-12-08',
+                '2026-12-09',
+              ],
+              temperature_2m_max: [62, 68, 72, 78, 86, 84],
+              temperature_2m_min: [42, 46, 50, 54, 60, 58],
+              temperature_2m_mean: [52, 57, 61, 66, 73, 71],
+              precipitation_sum: [0, 0, 0, 2, 0, 0],
+              precipitation_probability_max: [10, 15, 20, 60, 10, 10],
+              wind_speed_10m_max: [10, 11, 12, 15, 9, 8],
+              wind_direction_10m_dominant: [180, 190, 200, 210, 220, 230],
+              relative_humidity_2m_mean: [50, 55, 60, 75, 52, 48],
+              uv_index_max: [4, 5, 5, 3, 6, 6],
+              weather_code: [0, 1, 2, 61, 0, 1],
+            },
+          })),
+        );
+      } finally {
+        fcInFlight -= 1;
+      }
+    };
+
+    await withMutedConsole(() =>
+      withMockFetch(
+        (input) => fetchHandler(input),
+        async () => {
+          const fcRes = await fetchAllStatesForecast();
+          expect(Object.keys(fcRes.states)).toHaveLength(50);
+          expect(fcMaxInFlight).toBeLessThanOrEqual(2);
+          expect(fcUrls).toHaveLength(3);
+          expect(fcUrls.every((u) => u.hostname === 'api.open-meteo.com')).toBe(true);
+          expect(fcUrls[0]?.searchParams.get('timezone')).toBe('auto');
+          expect(fcUrls[0]?.searchParams.get('past_days')).toBe('1');
+          expect(fcUrls[0]?.searchParams.get('forecast_days')).toBe('5');
+          expect(fcUrls[0]?.searchParams.get('daily')).toContain('temperature_2m_mean');
+          expect(fcUrls[0]?.searchParams.get('daily')).toContain('relative_humidity_2m_mean');
+
+          let fcRateCalls = 0;
+          const resetSec = Math.floor(Date.now() / 1000) + 42;
+          fetchHandler = () => {
+            fcRateCalls += 1;
+            return Promise.resolve(
+              new Response('rate limited', {
+                status: 429,
+                headers: { 'X-RateLimit-Reset': String(resetSec) },
+              }),
+            );
+          };
+          const fcErr = await expectRejection(fetchAllStatesForecast());
+          expect(fcRateCalls).toBe(2);
+          expect(isRateLimitError(fcErr)).toBe(true);
+        },
+      ),
+    );
+  });
+});
+
+describe('NWS, Radar, Units & HTTP Helpers', () => {
+  test('parses NWS alerts safely and strips nested or unexpected GeoJSON properties', () => {
     const parsed = parseNwsAlerts({
       features: [
         {
@@ -679,7 +744,9 @@ describe('Providers & Shared Utilities', () => {
     expect(gcGeom.geometries).toHaveLength(1);
     expect(gcGeom.geometries?.[0]?.type).toBe('Polygon');
     expect('evil' in (gcGeom.geometries?.[0] ?? {})).toBe(false);
+  });
 
+  test('validates NOAA radar capabilities, PNG headers, and shared formatting units', () => {
     const xml =
       '<Dimension name="time">2026-11-25T01:00:09.000Z,2026-11-25T01:00:20.000Z,not-a-ts,2026-11-25T01:14:55.000Z</Dimension>';
     expect(parseNoaaCapabilitiesTimes(xml, 2)).toEqual([
@@ -690,6 +757,9 @@ describe('Providers & Shared Utilities', () => {
     const hist = buildHistoricalRadarFrames('2024-01-14T18:00:00Z', 6);
     expect(hist.frames).toHaveLength(6);
     expect(hist.frames[5]?.timestamp).toBe('2024-01-14T18:00:00Z');
+    const offsetHist = buildHistoricalRadarFrames('2024-01-15T12:00:00-05:00', 2);
+    expect(offsetHist.frames[1]?.timestamp).toBe('2024-01-15T17:00:00Z');
+    expect(formatRadarFrameLabel('2026-12-02T00:05:00Z')).toBe('00:05 UTC');
 
     expect(isValidPngBytes(new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))).toBe(
       true,
@@ -709,6 +779,8 @@ describe('Providers & Shared Utilities', () => {
     expect(formatPrecipRate(0.1, 'F')).toBe('<0.01 in/h');
     expect(formatPrecip(2.54, 'C')).toBe('2.5 mm');
     expect(formatPrecipCompact(0.1, 'F')).toBe('<.01"');
+    expect(formatPrecipDisplay(9.96, 'C')).toBe('10');
+    expect(formatPrecipCompact(9.96, 'C')).toBe('10mm');
     expect(formatPrecipProb(67.6)).toBe('68%');
     expect(formatPrecipProb(null)).toBeNull();
     expect(formatUv(3.0)).toBe('3');
@@ -721,246 +793,152 @@ describe('Providers & Shared Utilities', () => {
         { severity: 'Severe', effective: '2026-12-02T11:00:00-08:00', event: 'PST Alert' },
       ),
     ).toBeGreaterThan(0);
-    expect(formatRadarFrameLabel('2026-12-02T00:05:00Z')).toBe('00:05 UTC');
-    const offsetHist = buildHistoricalRadarFrames('2024-01-15T12:00:00-05:00', 2);
-    expect(offsetHist.frames[1]?.timestamp).toBe('2024-01-15T17:00:00Z');
     expect(getExpectedNormalTempF('NY', '2026-02-30T12:00:00Z')).toBeNull();
-    expect(formatPrecipDisplay(9.96, 'C')).toBe('10');
-    expect(formatPrecipCompact(9.96, 'C')).toBe('10mm');
   });
 
   test('retries transient 429/503 responses, refuses redirects/4xx/invalid JSON, and cancels oversized bodies', async () => {
-    const origFetch = globalThis.fetch;
-    await withMutedConsole(async () => {
-      try {
-        let calls = 0;
-        globalThis.fetch = (() => {
-          calls += 1;
-          if (calls === 1)
-            return Promise.resolve(
-              new Response('rate', { status: 429, headers: { 'Retry-After': '0' } }),
-            );
-          if (calls === 2) return Promise.resolve(new Response('down', { status: 503 }));
-          return Promise.resolve(Response.json({ ok: true }));
-        }) as unknown as typeof fetch;
+    let calls = 0;
+    let fetchHandler: () => Promise<Response> = () => {
+      calls += 1;
+      if (calls === 1) {
+        return Promise.resolve(
+          new Response('rate', { status: 429, headers: { 'Retry-After': '0' } }),
+        );
+      }
+      if (calls === 2) return Promise.resolve(new Response('down', { status: 503 }));
+      return Promise.resolve(Response.json({ ok: true }));
+    };
 
-        const ok = await fetchBoundedJson<{ ok: boolean }>('https://example.test/weather', {
-          timeoutMs: 2000,
-          maxBytes: 1024,
-          label: 'Test',
-          retries: 2,
-          retryBaseDelayMs: 5,
-        });
-        expect(ok.ok).toBe(true);
-        expect(calls).toBe(3);
-
-        let fastFailCalls = 0;
-        const resetEpochSec = Math.floor(Date.now() / 1000) + 35;
-        globalThis.fetch = (() => {
-          fastFailCalls += 1;
-          return Promise.resolve(
-            new Response('rate', {
-              status: 429,
-              headers: { 'X-RateLimit-Reset': String(resetEpochSec) },
-            }),
-          );
-        }) as unknown as typeof fetch;
-        const rlErr = await expectRejection(
-          fetchBoundedJson('https://example.test/ratelimit', {
+    await withMutedConsole(() =>
+      withMockFetch(
+        () => fetchHandler(),
+        async () => {
+          const ok = await fetchBoundedJson<{ ok: boolean }>('https://example.test/weather', {
             timeoutMs: 2000,
             maxBytes: 1024,
             label: 'Test',
             retries: 2,
             retryBaseDelayMs: 5,
-          }),
-        );
-        expect(fastFailCalls).toBe(1);
-        expect(isRateLimitError(rlErr)).toBe(true);
-        expect(getUpstreamRetryDelayMs(rlErr)).toBeGreaterThan(20_000);
+          });
+          expect(ok.ok).toBe(true);
+          expect(calls).toBe(3);
 
-        let redirCalls = 0;
-        globalThis.fetch = (() => {
-          redirCalls += 1;
-          return Promise.resolve(
-            new Response(null, { status: 302, headers: { Location: 'https://evil.test/' } }),
-          );
-        }) as unknown as typeof fetch;
-        expect(
-          String(
-            await expectRejection(
-              fetchNoRedirect('https://example.test/redir', {
-                timeoutMs: 2000,
-                label: 'Test',
-                retries: 2,
-                retryBaseDelayMs: 5,
+          let fastFailCalls = 0;
+          const resetEpochSec = Math.floor(Date.now() / 1000) + 35;
+          fetchHandler = () => {
+            fastFailCalls += 1;
+            return Promise.resolve(
+              new Response('rate', {
+                status: 429,
+                headers: { 'X-RateLimit-Reset': String(resetEpochSec) },
               }),
-            ),
-          ),
-        ).toMatch(/redirect/i);
-        expect(redirCalls).toBe(1);
-
-        let badCalls = 0;
-        globalThis.fetch = (() => {
-          badCalls += 1;
-          return Promise.resolve(new Response('<html>oops</html>', { status: 200 }));
-        }) as unknown as typeof fetch;
-        expect(
-          String(
-            await expectRejection(
-              fetchBoundedJson('https://example.test/html', {
-                timeoutMs: 2000,
-                maxBytes: 1024,
-                label: 'Test',
-                retries: 2,
-                retryBaseDelayMs: 5,
-              }),
-            ),
-          ),
-        ).toMatch(/invalid JSON/);
-        expect(badCalls).toBe(1);
-
-        let canceled = false;
-        const stream = new ReadableStream({
-          cancel() {
-            canceled = true;
-          },
-        });
-        globalThis.fetch = (() =>
-          Promise.resolve(
-            new Response(stream, { status: 200, headers: { 'Content-Length': '999999' } }),
-          )) as unknown as typeof fetch;
-        expect(
-          String(
-            await expectRejection(
-              fetchBoundedJson('https://example.test/big', {
-                timeoutMs: 2000,
-                maxBytes: 1024,
-                label: 'Test',
-                retries: 1,
-              }),
-            ),
-          ),
-        ).toMatch(/exceeds/);
-        expect(canceled).toBe(true);
-
-        // Streamed overflow without Content-Length cancels reader
-        let streamCanceled = false;
-        const chunkStream = new ReadableStream<Uint8Array>({
-          start(ctrl) {
-            ctrl.enqueue(new Uint8Array(600));
-            ctrl.enqueue(new Uint8Array(600));
-          },
-          cancel() {
-            streamCanceled = true;
-          },
-        });
-        globalThis.fetch = (() =>
-          Promise.resolve(new Response(chunkStream, { status: 200 }))) as unknown as typeof fetch;
-        expect(
-          String(
-            await expectRejection(
-              fetchBoundedJson('https://example.test/stream-big', {
-                timeoutMs: 2000,
-                maxBytes: 1024,
-                label: 'Test',
-                retries: 0,
-              }),
-            ),
-          ),
-        ).toMatch(/exceeds/);
-        expect(streamCanceled).toBe(true);
-      } finally {
-        globalThis.fetch = origFetch;
-      }
-    });
-  });
-
-  test('preserves zero city-coord drift, nighttime UV=0 over daily max, and local-day rollover', () => {
-    expect(CLIMATE_NORMALS_PERIOD_LABEL).toBe('1991–2020');
-    for (const st of US_STATES) {
-      for (const top of TOP_CITIES_BY_STATE[st.code] ?? []) {
-        const found = findStateCity(st.code, top.name);
-        expect(found).toMatchObject({ name: top.name, lat: top.lat, lon: top.lon });
-      }
-    }
-
-    const detail = buildStateDetailFromPayloads(
-      makeLocationPayload(34.05, -118.24, [60, 61, 62], {
-        current: {
-          time: '2026-11-15T02:00',
-          temperature_2m: 62,
-          weather_code: 0,
-        },
-        daily: {
-          time: ['2026-11-15'],
-          temperature_2m_max: [70],
-          temperature_2m_min: [50],
-          uv_index_max: [8.5],
-          precipitation_sum: [0],
-          precipitation_probability_max: [0],
-        },
-      }),
-      {
-        hourly: {
-          time: ['2026-11-15T00:00', '2026-11-15T01:00', '2026-11-15T02:00'],
-          us_aqi: [30, 32, 35],
-          uv_index: [0, 0, 0],
-        },
-      },
-      {
-        meta: STATE_BY_CODE.CA!,
-        city: { name: 'Los Angeles', lat: 34.05, lon: -118.24 },
-        mode: 'live',
-        isHistorical: false,
-        startDate: '2026-11-15',
-        endDate: '2026-11-15',
-      },
-    );
-    expect(detail.current.uvIndex).toBe(0);
-
-    // Evening UTC rollover: batch with past_days=1 must pick the local day matching current.time
-    const rolled = assembleStatesDataset(
-      [
-        {
-          items: [STATE_BY_CODE.CA!],
-          locations: [
-            makeLocationPayload(34.05, -118.24, [55, 65, 70], {
-              current: {
-                time: '2026-11-15T20:00',
-                temperature_2m: 64,
-                weather_code: 0,
-              },
-              hourly: {
-                time: ['2026-11-14T23:00', '2026-11-15T20:00', '2026-11-15T21:00'],
-                temperature_2m: [55, 64, 66],
-                relative_humidity_2m: [70, 50, 48],
-                precipitation: [0, 0, 0],
-                precipitation_probability: [0, 0, 0],
-                wind_speed_10m: [4, 6, 8],
-                wind_direction_10m: [180, 190, 200],
-                weather_code: [0, 0, 0],
-              },
-              daily: {
-                time: ['2026-11-14', '2026-11-15'],
-                temperature_2m_max: [60, 77],
-                temperature_2m_min: [40, 52],
-                precipitation_sum: [9.9, 1.2],
-                precipitation_probability_max: [90, 20],
-              },
+            );
+          };
+          const rlErr = await expectRejection(
+            fetchBoundedJson('https://example.test/ratelimit', {
+              timeoutMs: 2000,
+              maxBytes: 1024,
+              label: 'Test',
+              retries: 2,
+              retryBaseDelayMs: 5,
             }),
-          ],
-          aqLocations: [null],
+          );
+          expect(fastFailCalls).toBe(1);
+          expect(isRateLimitError(rlErr)).toBe(true);
+          expect(getUpstreamRetryDelayMs(rlErr)).toBeGreaterThan(20_000);
+
+          let redirCalls = 0;
+          fetchHandler = () => {
+            redirCalls += 1;
+            return Promise.resolve(
+              new Response(null, { status: 302, headers: { Location: 'https://evil.test/' } }),
+            );
+          };
+          expect(
+            String(
+              await expectRejection(
+                fetchNoRedirect('https://example.test/redir', {
+                  timeoutMs: 2000,
+                  label: 'Test',
+                  retries: 2,
+                  retryBaseDelayMs: 5,
+                }),
+              ),
+            ),
+          ).toMatch(/redirect/i);
+          expect(redirCalls).toBe(1);
+
+          let badCalls = 0;
+          fetchHandler = () => {
+            badCalls += 1;
+            return Promise.resolve(new Response('<html>oops</html>', { status: 200 }));
+          };
+          expect(
+            String(
+              await expectRejection(
+                fetchBoundedJson('https://example.test/html', {
+                  timeoutMs: 2000,
+                  maxBytes: 1024,
+                  label: 'Test',
+                  retries: 2,
+                  retryBaseDelayMs: 5,
+                }),
+              ),
+            ),
+          ).toMatch(/invalid JSON/);
+          expect(badCalls).toBe(1);
+
+          let canceled = false;
+          const stream = new ReadableStream({
+            cancel() {
+              canceled = true;
+            },
+          });
+          fetchHandler = () =>
+            Promise.resolve(
+              new Response(stream, { status: 200, headers: { 'Content-Length': '999999' } }),
+            );
+          expect(
+            String(
+              await expectRejection(
+                fetchBoundedJson('https://example.test/big', {
+                  timeoutMs: 2000,
+                  maxBytes: 1024,
+                  label: 'Test',
+                  retries: 1,
+                }),
+              ),
+            ),
+          ).toMatch(/exceeds/);
+          expect(canceled).toBe(true);
+
+          // Streamed overflow without Content-Length cancels reader
+          let streamCanceled = false;
+          const chunkStream = new ReadableStream<Uint8Array>({
+            start(ctrl) {
+              ctrl.enqueue(new Uint8Array(600));
+              ctrl.enqueue(new Uint8Array(600));
+            },
+            cancel() {
+              streamCanceled = true;
+            },
+          });
+          fetchHandler = () => Promise.resolve(new Response(chunkStream, { status: 200 }));
+          expect(
+            String(
+              await expectRejection(
+                fetchBoundedJson('https://example.test/stream-big', {
+                  timeoutMs: 2000,
+                  maxBytes: 1024,
+                  label: 'Test',
+                  retries: 0,
+                }),
+              ),
+            ),
+          ).toMatch(/exceeds/);
+          expect(streamCanceled).toBe(true);
         },
-      ],
-      {
-        mode: 'live',
-        source: 'open-meteo-forecast',
-        startDate: '2026-11-15',
-        endDate: '2026-11-15',
-        fullUsCoverage: false,
-      },
+      ),
     );
-    expect(rolled.states.CA?.current.tempHighF).toBe(77);
-    expect(rolled.states.CA?.current.precipitationTotalMm).toBeCloseTo(1.2, 2);
   });
 });

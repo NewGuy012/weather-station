@@ -37,18 +37,20 @@ import {
   type TempConditionOperator,
   createTempCondition,
 } from '../src/client/utils/tempConditions';
-import seedHistorical from '../src/server/data/seedHistorical.json';
 import type {
   ForecastDaySummary,
-  StateDetailResponse,
   StateForecastSnapshot,
   StatesForecastResponse,
   TempUnit,
-  WeatherDatasetResponse,
 } from '../src/shared/types';
 import { convertTemp } from '../src/shared/units';
+import {
+  makeHourlyPoint,
+  makeStateDetail,
+  makeWeatherAlert,
+  seedDataset as dataset,
+} from './helpers';
 
-const dataset = seedHistorical as unknown as WeatherDatasetResponse;
 const nullMapRef = { current: null };
 const LOCAL_DEC_5 = new Date(2026, 11, 5, 20, 0, 0);
 
@@ -375,41 +377,31 @@ describe('Export Filtering, Serialization & Print', () => {
     expect(allCsv[0]).toContain('Precip Total (in),Precip Chance (%)');
     expect(allCsv[1]).toContain('AL,Alabama,Birmingham');
 
-    const mockDetail: StateDetailResponse = {
+    const mockDetail = makeStateDetail({
       mode: 'historical',
-      code: 'CA',
-      name: 'California',
       city: ' =CMD()',
       lat: 34.05,
       lon: -118.24,
-      elevationM: 87,
       timezone: 'UTC',
-      cached: true,
-      fetchedAt: dataset.fetchedAt,
       startDate: dataset.startDate,
       endDate: dataset.endDate,
-      current: dataset.states.CA!.current,
       hourly: [
-        {
+        makeHourlyPoint({
           time: '|calc',
           temperatureF: -5,
           apparentTemperatureF: -9,
           dewPointF: -12,
-          precipitationMm: 0,
           precipitationProb: null,
           windSpeedMph: 8,
           windDirectionDeg: 270,
           humidity: Number.NaN,
-          weatherCode: 0,
           cloudCoverPct: null,
           windGustMph: null,
           uvIndex: null,
           pressureHpa: Number.POSITIVE_INFINITY,
-        },
+        }),
       ],
-      daily: [],
-      alerts: [],
-    };
+    });
     const detailRow = buildStateDetailCsv(mockDetail, 'C').split('\n')[1]!;
     expect(detailRow).toContain("CA,' =CMD(),'|calc,-21,");
     expect(detailRow).not.toContain('NaN');
@@ -691,7 +683,7 @@ describe('Forecast Search & Filtered Map View', () => {
     expect(snapEval.filterSummary).toBe('Temp > 50°F');
   });
 
-  test('renders unified TempConditionsModal states (Snapshot & Forecast), forecast exports, and PrintSheet layouts', () => {
+  test('renders TempConditionsModal empty, loading, error, snapshot, and forecast states', () => {
     expect(
       renderToStaticMarkup(
         createElement(TempConditionsModal, baseTempConditionsModalProps({ open: false })),
@@ -838,7 +830,9 @@ describe('Forecast Search & Filtered Map View', () => {
       ),
     );
     expect(crossDay1Html).toContain('58°F');
+  });
 
+  test('exports cross-day forecast details via CSV, JSON, ExportModal, and PrintSheet', () => {
     const converted = convertExportFilterUnit(CROSS_DAY_FILTER, 'F', 'C');
     expect(converted.tempConditions.map((c) => [c.dayOffset, c.tempMetric, c.value])).toEqual([
       [1, 'max', '16'],
@@ -1145,35 +1139,26 @@ describe('Forecast Search & Filtered Map View', () => {
   });
 
   test('preserves live alerts in state JSON, standardizes CSV headers, and nulls live-only forecast fields', () => {
-    const sampleAlert = {
+    const sampleAlert = makeWeatherAlert({
       id: 'nws-ca-1',
       event: 'Heat Advisory',
-      severity: 'Moderate' as const,
-      urgency: 'Expected' as const,
       headline: 'Hot conditions expected',
       description: 'Stay hydrated.',
       instruction: 'Drink water.',
       effective: '2026-12-06T12:00:00Z',
       expires: '2026-12-07T04:00:00Z',
       areaDesc: 'Los Angeles Basin',
-      states: ['CA'],
-    };
-    const detail: StateDetailResponse = {
-      mode: 'live',
-      code: 'CA',
-      name: 'California',
+    });
+    const detail = makeStateDetail({
       city: 'Los Angeles',
       lat: 34.05,
       lon: -118.24,
       elevationM: 89,
-      timezone: 'America/Los_Angeles',
-      fetchedAt: dataset.fetchedAt,
       cached: false,
       startDate: '2026-12-05',
       endDate: '2026-12-07',
-      current: dataset.states.CA!.current,
       hourly: [
-        {
+        makeHourlyPoint({
           time: '2026-12-06T12:00',
           temperatureF: 68,
           apparentTemperatureF: 67,
@@ -1184,15 +1169,11 @@ describe('Forecast Search & Filtered Map View', () => {
           windSpeedMph: 10,
           windGustMph: 18,
           windDirectionDeg: 270,
-          pressureHpa: 1015,
-          cloudCoverPct: 30,
           uvIndex: 4,
           weatherCode: 61,
-        },
+        }),
       ],
-      daily: [],
-      alerts: [],
-    };
+    });
 
     const jsonPayload = buildStateDetailJson(detail, [sampleAlert]);
     expect(jsonPayload.alerts).toHaveLength(1);
