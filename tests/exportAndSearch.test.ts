@@ -13,6 +13,7 @@ import {
   buildFilteredDatasetPayload,
   buildForecastStatesCsv,
   buildStateDetailCsv,
+  buildStateDetailJson,
   buildStatesCsv,
   convertExportFilterUnit,
   evaluateSnapshotTempConditions,
@@ -30,6 +31,7 @@ import {
   resolveForecastDaySlots,
 } from '../src/client/utils/forecastSearch';
 import { resolveStateSlice } from '../src/client/utils/scales';
+import { toForecastMapSnapshot } from '../src/client/utils/tempSearch';
 import {
   type TempConditionCombinator,
   type TempConditionOperator,
@@ -1140,5 +1142,74 @@ describe('Forecast Search & Filtered Map View', () => {
       }),
     );
     expect(toolbarHtml).toContain('aria-label="Edit temperature conditions (1 matched)"');
+  });
+
+  test('preserves live alerts in state JSON, standardizes CSV headers, and nulls live-only forecast fields', () => {
+    const sampleAlert = {
+      id: 'nws-ca-1',
+      event: 'Heat Advisory',
+      severity: 'Moderate' as const,
+      urgency: 'Expected' as const,
+      headline: 'Hot conditions expected',
+      description: 'Stay hydrated.',
+      instruction: 'Drink water.',
+      effective: '2026-12-06T12:00:00Z',
+      expires: '2026-12-07T04:00:00Z',
+      areaDesc: 'Los Angeles Basin',
+      states: ['CA'],
+    };
+    const detail: StateDetailResponse = {
+      mode: 'live',
+      code: 'CA',
+      name: 'California',
+      city: 'Los Angeles',
+      lat: 34.05,
+      lon: -118.24,
+      elevationM: 89,
+      timezone: 'America/Los_Angeles',
+      fetchedAt: dataset.fetchedAt,
+      cached: false,
+      startDate: '2026-12-05',
+      endDate: '2026-12-07',
+      current: dataset.states.CA!.current,
+      hourly: [
+        {
+          time: '2026-12-06T12:00',
+          temperatureF: 68,
+          apparentTemperatureF: 67,
+          humidity: 55,
+          dewPointF: 51,
+          precipitationMm: 2.54,
+          precipitationProb: 40,
+          windSpeedMph: 10,
+          windGustMph: 18,
+          windDirectionDeg: 270,
+          pressureHpa: 1015,
+          cloudCoverPct: 30,
+          uvIndex: 4,
+          weatherCode: 61,
+        },
+      ],
+      daily: [],
+      alerts: [],
+    };
+
+    const jsonPayload = buildStateDetailJson(detail, [sampleAlert]);
+    expect(jsonPayload.alerts).toHaveLength(1);
+    expect(jsonPayload.alerts[0]?.id).toBe('nws-ca-1');
+
+    const csvLines = buildStateDetailCsv(detail, 'C').split('\n');
+    expect(csvLines[0]).toContain('(C)');
+    expect(csvLines[0]).toContain('(mm/h)');
+    expect(csvLines[1]).not.toMatch(/\d\s*mm\/h|\d\s*°C/);
+
+    const txForecast = SAMPLE_FORECAST.states.TX!;
+    const futureDay = txForecast.days[4]!;
+    const futureSnap = toForecastMapSnapshot(txForecast, futureDay, dataset.states.TX, 'max');
+    expect(futureSnap.current.usAqi).toBeNull();
+    expect(futureSnap.current.pressureHpa).toBeNull();
+    expect(futureSnap.current.cloudCoverPct).toBeNull();
+    expect(futureSnap.current.windGustMph).toBeNull();
+    expect(futureSnap.current.precipitationMm).toBe(0);
   });
 });

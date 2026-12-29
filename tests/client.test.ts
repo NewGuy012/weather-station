@@ -7,6 +7,7 @@ import {
   ApiRequestError,
   MAX_STALE_AUTO_RETRIES,
   STALE_RETRY_DELAYS_MS,
+  clearApiClientCache,
   fetchCachedApiJson,
   getStaleRetryDelayMs,
   parseCacheControlMaxAgeMs,
@@ -1215,6 +1216,7 @@ describe('Client UI Smoke Tests', () => {
         onClose: () => {},
       }),
     );
+    expect(feedHtml).toContain('role="region"');
     expect(feedHtml).toContain('All (3)');
     expect(feedHtml).toContain('Extreme &amp; Severe (2)');
     expect(feedHtml).toContain('Tornado Warning');
@@ -1645,5 +1647,46 @@ describe('Client UI Smoke Tests', () => {
     expect(zoomedWithBannerMapHtml.indexOf('aria-label="Reset map view"')).toBeLessThan(
       zoomedWithBannerMapHtml.indexOf('Loading top 10 cities in California...'),
     );
+
+    // Positive-X geometry bounds, layer markers, keyboard a11y, slider chart, tooltip & icon nesting
+    expect(MAP_WIDTH).toBe(1040);
+    for (const geo of getUsStateGeometries()) {
+      expect(geo.bounds[0][0]).toBeGreaterThanOrEqual(0);
+    }
+    expect(mapHtml).toContain('data-map-layer="base"');
+    expect(mapHtml).toContain('data-map-layer="labels"');
+    expect(mapHtml).toContain('role="group"');
+    expect(mapHtml).toContain('tabindex="0"');
+    expect(wetChartHtml).toContain('role="slider"');
+    expect(wetChartHtml).toContain('aria-valuetext=');
+    expect(wetChartHtml).not.toContain('fill="transparent"');
+
+    const multiAlertTooltip = renderToStaticMarkup(
+      createElement(HoverTooltip, {
+        snapshot: dataset.states.CA!,
+        slice: {
+          ...resolveStateSlice(dataset.states.CA!, 38, true),
+          windSpeedMph: 14,
+          windDirectionDeg: 270,
+        },
+        unit: 'F',
+        x: 200,
+        y: 200,
+        alerts: [SAMPLE_ALERTS[1]!, SAMPLE_ALERTS[2]!],
+      }),
+    );
+    expect(multiAlertTooltip).toContain('14 mph');
+    expect(multiAlertTooltip).toContain('+1');
+
+    const cloudIconHtml = renderToStaticMarkup(
+      createElement(WeatherIcon, { code: 3, phenomenon: 'cloudy', animated: true }),
+    );
+    const snowIconHtml = renderToStaticMarkup(
+      createElement(WeatherIcon, { code: 73, phenomenon: 'snow', animated: true }),
+    );
+    expect(cloudIconHtml).toMatch(/<g transform="[^"]+"><g class="ws-anim-cloud"/);
+    expect(snowIconHtml).toMatch(/<g transform="[^"]+"><g class="ws-anim-snow"/);
+
+    clearApiClientCache();
   });
 });

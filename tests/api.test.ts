@@ -11,13 +11,14 @@ import type {
   StatesForecastResponse,
   WeatherDatasetResponse,
 } from '../src/shared/types';
+import { DEFAULT_HISTORICAL_PRESET } from '../src/shared/presets';
 import {
   type KvCacheNamespace,
   WorkerWeatherCache,
   clearWorkerMemoryCache,
 } from '../src/worker/cache';
-import workerApp from '../src/worker/index';
-import { requestUrl, withMutedConsole } from './helpers';
+import workerApp, { SEED_ASSET_PATH } from '../src/worker/index';
+import { requestUrl, withMockFetch, withMutedConsole } from './helpers';
 
 function makeAlerts(
   fetchedAt: string,
@@ -1284,5 +1285,88 @@ describe('Cloudflare Worker Entrypoint & Cache', () => {
         (globalThis as unknown as { caches?: unknown }).caches = origCaches;
       }
     }
+  });
+
+  test('streams seedHistorical from ASSETS, enforces seed schema, and canonicalizes preset keys', async () => {
+    clearWorkerMemoryCache();
+    clearApiCooldowns();
+    const seedDataset = seedHistorical as unknown as WeatherDatasetResponse;
+    const states = Object.values(seedDataset.states);
+    expect(states).toHaveLength(50);
+    for (const snap of states) {
+      expect(Number.isFinite(snap.current.precipitationTotalMm)).toBe(true);
+      expect('pm25' in snap.current).toBe(false);
+    }
+
+    const requestedAssets: string[] = [];
+    const res = await workerApp.fetch(
+      new Request(
+        `https://weather.example/api/states?mode=historical&startDate=${DEFAULT_HISTORICAL_PRESET.startDate}&endDate=${DEFAULT_HISTORICAL_PRESET.endDate}`,
+      ),
+      {
+        ASSETS: {
+          fetch(input) {
+            const url = requestUrl(input);
+            requestedAssets.push(url);
+            return Promise.resolve(new Response(JSON.stringify(seedHistorical), { status: 200 }));
+          },
+        },
+      },
+    );
+    expect(res.status).toBe(200);
+    expect(requestedAssets).toEqual([`https://assets.local${SEED_ASSET_PATH}`]);
+    const body = (await res.json()) as WeatherDatasetResponse;
+    expect(body.presetId).toBe(DEFAULT_HISTORICAL_PRESET.id);
+    expect(Object.keys(body.states)).toHaveLength(50);
+
+    const bakedCache = new WorkerWeatherCache();
+    await bakedCache.setJson('baked:key', { ok: true, cached: true }, 60_000, 60_000, 1_000, {
+      cachedBaked: true,
+    });
+    const bakedHit = await bakedCache.getJsonRaw('baked:key', 2_000, false);
+    expect(bakedHit?.rawJson).toBe('{"ok":true,"cached":true}');
+    expect(bakedHit?.cachedBaked).toBe(true);
+
+    // Memory JSON byte cap evicts oversized entries while preserving smaller recent ones
+    clearWorkerMemoryCache();
+    await bakedCache.setJson('big:1', { blob: 'x'.repeat(5_000_000) }, 60_000, 60_000, 1_000);
+    await bakedCache.setJson('big:2', { blob: 'y'.repeat(5_000_000) }, 60_000, 60_000, 1_000);
+    expect(await bakedCache.getJsonRaw('big:1', 2_000, false)).toBeNull();
+    expect(await bakedCache.getJsonRaw('big:2', 2_000, false)).not.toBeNull();
+    clearWorkerMemoryCache();
+  });
+
+  test('surfaces upstream radar 503 errors and enters source cooldown', async () => {
+    clearWorkerMemoryCache();
+    clearApiCooldowns();
+    let calls = 0;
+    await withMutedConsole(() =>
+      withMockFetch(
+        () => {
+          calls++;
+          return Promise.resolve(new Response('service unavailable', { status: 503 }));
+        },
+        async () => {
+          const cache = new WorkerWeatherCache();
+          const first = await handleApiRequest(
+            new Request(
+              'http://localhost/api/radar/image?mode=historical&region=conus&ts=2023-07-16T21:00:00Z',
+            ),
+            cache,
+          );
+          expect(first?.status).toBe(502);
+          const callsAfterFirst = calls;
+          const second = await handleApiRequest(
+            new Request(
+              'http://localhost/api/radar/image?mode=historical&region=conus&ts=2023-07-16T21:05:00Z',
+            ),
+            cache,
+          );
+          expect(second?.status).toBe(502);
+          expect(calls).toBe(callsAfterFirst);
+        },
+      ),
+    );
+    clearApiCooldowns();
   });
 });

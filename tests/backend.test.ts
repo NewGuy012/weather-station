@@ -23,12 +23,13 @@ import {
 import { isValidPngBytes, parseNoaaCapabilitiesTimes } from '../src/server/providers/radar';
 import {
   CLIMATE_NORMALS_PERIOD,
+  CLIMATE_NORMALS_PERIOD_LABEL,
   computeTempAnomalyF,
   getExpectedNormalTempF,
 } from '../src/shared/climateNormals';
 import normalsJson from '../src/shared/climateNormals.json';
 import { buildHistoricalRadarFrames, formatRadarFrameLabel } from '../src/shared/radar';
-import { STATE_BY_CODE, US_STATES } from '../src/shared/states';
+import { STATE_BY_CODE, US_STATES, findStateCity } from '../src/shared/states';
 import { TOP_CITIES_BY_STATE } from '../src/shared/topCities';
 import {
   compareWeatherAlerts,
@@ -872,5 +873,94 @@ describe('Providers & Shared Utilities', () => {
         globalThis.fetch = origFetch;
       }
     });
+  });
+
+  test('preserves zero city-coord drift, nighttime UV=0 over daily max, and local-day rollover', () => {
+    expect(CLIMATE_NORMALS_PERIOD_LABEL).toBe('1991–2020');
+    for (const st of US_STATES) {
+      for (const top of TOP_CITIES_BY_STATE[st.code] ?? []) {
+        const found = findStateCity(st.code, top.name);
+        expect(found).toMatchObject({ name: top.name, lat: top.lat, lon: top.lon });
+      }
+    }
+
+    const detail = buildStateDetailFromPayloads(
+      makeLocationPayload(34.05, -118.24, [60, 61, 62], {
+        current: {
+          time: '2026-11-15T02:00',
+          temperature_2m: 62,
+          weather_code: 0,
+        },
+        daily: {
+          time: ['2026-11-15'],
+          temperature_2m_max: [70],
+          temperature_2m_min: [50],
+          uv_index_max: [8.5],
+          precipitation_sum: [0],
+          precipitation_probability_max: [0],
+        },
+      }),
+      {
+        hourly: {
+          time: ['2026-11-15T00:00', '2026-11-15T01:00', '2026-11-15T02:00'],
+          us_aqi: [30, 32, 35],
+          uv_index: [0, 0, 0],
+        },
+      },
+      {
+        meta: STATE_BY_CODE.CA!,
+        city: { name: 'Los Angeles', lat: 34.05, lon: -118.24 },
+        mode: 'live',
+        isHistorical: false,
+        startDate: '2026-11-15',
+        endDate: '2026-11-15',
+      },
+    );
+    expect(detail.current.uvIndex).toBe(0);
+
+    // Evening UTC rollover: batch with past_days=1 must pick the local day matching current.time
+    const rolled = assembleStatesDataset(
+      [
+        {
+          items: [STATE_BY_CODE.CA!],
+          locations: [
+            makeLocationPayload(34.05, -118.24, [55, 65, 70], {
+              current: {
+                time: '2026-11-15T20:00',
+                temperature_2m: 64,
+                weather_code: 0,
+              },
+              hourly: {
+                time: ['2026-11-14T23:00', '2026-11-15T20:00', '2026-11-15T21:00'],
+                temperature_2m: [55, 64, 66],
+                relative_humidity_2m: [70, 50, 48],
+                precipitation: [0, 0, 0],
+                precipitation_probability: [0, 0, 0],
+                wind_speed_10m: [4, 6, 8],
+                wind_direction_10m: [180, 190, 200],
+                weather_code: [0, 0, 0],
+              },
+              daily: {
+                time: ['2026-11-14', '2026-11-15'],
+                temperature_2m_max: [60, 77],
+                temperature_2m_min: [40, 52],
+                precipitation_sum: [9.9, 1.2],
+                precipitation_probability_max: [90, 20],
+              },
+            }),
+          ],
+          aqLocations: [null],
+        },
+      ],
+      {
+        mode: 'live',
+        source: 'open-meteo-forecast',
+        startDate: '2026-11-15',
+        endDate: '2026-11-15',
+        fullUsCoverage: false,
+      },
+    );
+    expect(rolled.states.CA?.current.tempHighF).toBe(77);
+    expect(rolled.states.CA?.current.precipitationTotalMm).toBeCloseTo(1.2, 2);
   });
 });
