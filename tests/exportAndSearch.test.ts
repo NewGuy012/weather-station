@@ -953,7 +953,7 @@ describe('Forecast Search & Filtered Map View', () => {
     );
     expect(printHtml).toContain('United States Custom Forecast Report');
     expect(printHtml).toContain('50-State Forecast');
-    expect(printHtml).toContain('1 of 4 state included');
+    expect(printHtml).toContain('1 of 4 states included');
     expect(printHtml).toContain('Texas (TX)');
     expect(printHtml).toContain('88°F / 62°');
     expect(printHtml).not.toContain('Arizona (AZ)');
@@ -1090,7 +1090,6 @@ describe('Forecast Search & Filtered Map View', () => {
     expect(filteredMapHtml).toMatch(/data-state-code="AZ"[^>]*class="cursor-default/);
 
     const baseBarProps: ComponentProps<typeof MapTempConditionsBar> = {
-      open: true,
       modalOpen: false,
       onOpenModal: () => {},
       filter: CROSS_DAY_FILTER,

@@ -1,10 +1,9 @@
 import { CalendarSearch, ChevronRight, Thermometer, X } from './Icons';
 import type { StatesForecastResponse } from '../../shared/types';
-import type { ExportFilterConfig, ResolvedForecastExportDetails } from '../utils/exporters';
+import type { ExportFilterConfig, ResolvedForecastExportDetails } from '../utils/tempSearch';
 import { ForecastPreviewDayPills } from './TempFilterPanel';
 
 interface MapTempConditionsBarProps {
-  open: boolean;
   modalOpen: boolean;
   onOpenModal: () => void;
   filter: ExportFilterConfig;
@@ -18,7 +17,6 @@ interface MapTempConditionsBarProps {
 }
 
 export function MapTempConditionsBar({
-  open,
   modalOpen,
   onOpenModal,
   filter,
@@ -30,14 +28,14 @@ export function MapTempConditionsBar({
   forecast,
   forecastDetails,
 }: MapTempConditionsBarProps) {
-  if (!open) return null;
-
-  const isForecast = filter.tempSource === 'forecast' && Boolean(forecast);
+  const isForecastSource = filter.tempSource === 'forecast';
+  const isForecastReady = isForecastSource && Boolean(forecast);
   const referencedSlots = forecastDetails?.referencedSlots ?? [];
   const previewSlot = forecastDetails?.previewSlot ?? null;
 
   return (
     <div
+      role="region"
       aria-label="Active temperature conditions map filter"
       className="print:hidden pointer-events-none fixed inset-x-3 top-28 z-30 flex flex-col items-center gap-2 md:top-20 md:pl-48 lg:pl-0"
     >
@@ -50,7 +48,7 @@ export function MapTempConditionsBar({
           title="Edit active temperature conditions"
           className="flex min-w-0 cursor-pointer items-center gap-1.5 rounded-xl bg-sky-50 px-2.5 py-1 font-semibold text-sky-900 ring-1 ring-sky-200/90 transition hover:bg-sky-100/80 dark:bg-sky-500/20 dark:text-sky-100 dark:ring-sky-400/35 dark:hover:bg-sky-500/30"
         >
-          {isForecast ? (
+          {isForecastSource ? (
             <CalendarSearch size={13} className="shrink-0 text-sky-600 dark:text-sky-300" />
           ) : (
             <Thermometer size={13} className="shrink-0 text-sky-600 dark:text-sky-300" />
@@ -67,7 +65,7 @@ export function MapTempConditionsBar({
           <ChevronRight size={13} className="shrink-0 text-sky-600 dark:text-sky-300" />
         </button>
 
-        {isForecast && (
+        {isForecastReady && (
           <ForecastPreviewDayPills
             slots={referencedSlots}
             activeOffset={previewSlot?.offset}

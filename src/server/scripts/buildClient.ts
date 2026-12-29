@@ -39,6 +39,8 @@ async function buildClient(): Promise<void> {
     entrypoints: ['index.html'],
     outdir: outDir,
     publicPath: '/',
+    splitting: true,
+    naming: { chunk: 'chunk-[hash].[ext]' },
     minify: true,
     define: { 'process.env.NODE_ENV': '"production"' },
     plugins: [tailwind],

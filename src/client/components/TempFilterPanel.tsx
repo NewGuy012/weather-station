@@ -6,7 +6,7 @@ import {
   type ResolvedForecastExportDetails,
   type TempFilterSource,
   withTempFilterSource,
-} from '../utils/exporters';
+} from '../utils/tempSearch';
 import {
   TEMP_COMBINATORS,
   TEMP_OPERATORS,
@@ -83,6 +83,59 @@ export function ForecastPreviewDayPills({
   );
 }
 
+export function TempSourceToggle({
+  source,
+  onSelect,
+  forecastAvailable = true,
+  forecastLoading = false,
+  withIcons = false,
+  containerClassName = 'bg-slate-200/70 p-0.5 text-[11px] dark:bg-slate-800',
+  buttonPaddingClass = 'px-2.5 py-0.5',
+}: {
+  source: TempFilterSource;
+  onSelect: (next: TempFilterSource) => void;
+  forecastAvailable?: boolean;
+  forecastLoading?: boolean;
+  withIcons?: boolean;
+  containerClassName?: string;
+  buttonPaddingClass?: string;
+}) {
+  const isForecast = source === 'forecast';
+  return (
+    <div
+      role="group"
+      aria-label="Temperature condition data source"
+      className={`flex items-center rounded-xl font-semibold ${containerClassName}`}
+    >
+      <button
+        type="button"
+        onClick={() => onSelect('snapshot')}
+        aria-pressed={!isForecast}
+        className={filterPillClass(
+          !isForecast,
+          `${withIcons ? 'flex items-center gap-1.5 ' : ''}${buttonPaddingClass}`,
+        )}
+      >
+        {withIcons && <Thermometer size={12} />}
+        <span>Snapshot</span>
+      </button>
+      <button
+        type="button"
+        onClick={() => onSelect('forecast')}
+        disabled={!forecastAvailable}
+        aria-pressed={isForecast}
+        className={filterPillClass(
+          isForecast,
+          `flex items-center ${withIcons ? 'gap-1.5' : 'gap-1'} ${buttonPaddingClass} disabled:opacity-50`,
+        )}
+      >
+        <CalendarSearch size={withIcons ? 12 : 11} />
+        <span>{forecastLoading && !forecastAvailable ? 'Forecast...' : 'Forecast'}</span>
+      </button>
+    </div>
+  );
+}
+
 interface TempFilterPanelProps {
   filter: ExportFilterConfig;
   matchedCount: number;
@@ -94,7 +147,7 @@ interface TempFilterPanelProps {
   forecastDetails?: ResolvedForecastExportDetails | null;
   timeZoneMode?: TimeZoneMode;
   referenceNow?: Date;
-  showSourceToggle?: boolean;
+  variant?: 'compact' | 'modal';
   onQuickDayChange?: (offset: ForecastDayOffset) => void;
   summaryBadge?: string | null;
   onUpdateFilter: (next: ExportFilterConfig) => void;
@@ -112,13 +165,15 @@ export function TempFilterPanel({
   forecastDetails,
   timeZoneMode = 'local',
   referenceNow,
-  showSourceToggle = true,
+  variant = 'compact',
   onQuickDayChange,
   summaryBadge,
   onUpdateFilter,
   onOpenTempConditions,
 }: TempFilterPanelProps) {
-  const isForecast = filter.tempSource === 'forecast' && (Boolean(forecast) || !showSourceToggle);
+  const wideModalLayout = variant === 'modal';
+  const showSourceToggle = !wideModalLayout;
+  const isForecast = filter.tempSource === 'forecast' && (Boolean(forecast) || wideModalLayout);
   const defaultDayOffset: ForecastDayOffset = filter.forecastPreviewOffset ?? 3;
   const forecastSlots = useMemo(
     () =>
@@ -198,7 +253,6 @@ export function TempFilterPanel({
       : null;
   const showClear =
     filter.tempConditions.length > 1 || filter.tempConditions.some((c) => c.value !== '');
-  const wideModalLayout = !showSourceToggle;
 
   return (
     <div className="space-y-2">
@@ -209,33 +263,12 @@ export function TempFilterPanel({
               <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
                 Source
               </span>
-              <div
-                role="group"
-                aria-label="Temperature condition data source"
-                className="flex items-center rounded-xl bg-slate-200/70 p-0.5 text-[11px] font-semibold dark:bg-slate-800"
-              >
-                <button
-                  type="button"
-                  onClick={() => setTempSource('snapshot')}
-                  aria-pressed={!isForecast && filter.tempSource !== 'forecast'}
-                  className={filterPillClass(filter.tempSource !== 'forecast', 'px-2.5 py-0.5')}
-                >
-                  Snapshot
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setTempSource('forecast')}
-                  disabled={!forecast}
-                  aria-pressed={filter.tempSource === 'forecast'}
-                  className={filterPillClass(
-                    filter.tempSource === 'forecast',
-                    'flex items-center gap-1 px-2.5 py-0.5 disabled:opacity-50',
-                  )}
-                >
-                  <CalendarSearch size={11} />
-                  <span>{forecastLoading && !forecast ? 'Forecast...' : 'Forecast'}</span>
-                </button>
-              </div>
+              <TempSourceToggle
+                source={filter.tempSource === 'forecast' ? 'forecast' : 'snapshot'}
+                onSelect={setTempSource}
+                forecastAvailable={Boolean(forecast)}
+                forecastLoading={forecastLoading}
+              />
             </div>
           )}
 

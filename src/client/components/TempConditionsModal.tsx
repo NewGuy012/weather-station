@@ -16,7 +16,6 @@ import type {
 } from '../../shared/types';
 import {
   TRACE_PRECIP_MM,
-  convertTemp,
   degToCompass,
   formatPrecip,
   formatPrecipProb,
@@ -28,35 +27,30 @@ import {
 } from '../../shared/units';
 import { getWmoInfo } from '../../shared/wmoCodes';
 import {
-  type ExportFilterConfig,
-  type TempFilterSource,
-  evaluateSnapshotTempConditions,
-  getStatesTempRange,
-  resolveActiveTimestamp,
-  resolveForecastExportDetails,
-  toForecastSearchConfig,
-  withTempFilterSource,
-} from '../utils/exporters';
-import {
   FORECAST_METRIC_META,
   type ForecastConditionCheck,
   type ForecastDayOffset,
-  type ForecastSearchConfig,
-  type ForecastTempMetric,
   createForecastCondition,
   getForecastMetricTempF,
   getForecastSearchExamples,
 } from '../utils/forecastSearch';
 import { type ResolvedStateSlice, resolveStateSlice } from '../utils/scales';
 import { createTempCondition, getSnapshotSearchExamples } from '../utils/tempConditions';
+import {
+  type ExportFilterConfig,
+  type TempFilterSource,
+  evaluateSnapshotTempConditions,
+  getStatesTempRange,
+  resolveActiveTimestamp,
+  resolveForecastExportDetails,
+  resolvePreferredTempMetric,
+  toForecastSearchConfig,
+  withTempFilterSource,
+} from '../utils/tempSearch';
 import { formatTimestampLabel } from '../utils/time';
 import { CircularProgress } from './CircularProgress';
 import { ModalShell } from './ModalShell';
-import {
-  ForecastPreviewDayPills,
-  TempFilterPanel,
-  filterPillClass as pillClass,
-} from './TempFilterPanel';
+import { ForecastPreviewDayPills, TempFilterPanel, TempSourceToggle } from './TempFilterPanel';
 import { WeatherIcon } from './WeatherIcon';
 
 type SortColumn = 'name' | 'temp' | 'precip' | 'wind' | 'humidity' | 'uv';
@@ -105,21 +99,6 @@ interface WeatherRowData {
   checks?: ForecastConditionCheck[];
   snapshotSlice?: ResolvedStateSlice;
   snapshotHighLow?: { highF: number; lowF: number } | null;
-}
-
-function resolvePreferredTempMetric(
-  config: ForecastSearchConfig,
-  previewOffset: ForecastDayOffset | undefined,
-): ForecastTempMetric {
-  const matchingConds = config.conditions.filter(
-    (c) =>
-      c.value.trim().length > 0 && (previewOffset === undefined || c.dayOffset === previewOffset),
-  );
-  const firstMetric = matchingConds[0]?.tempMetric;
-  if (firstMetric && matchingConds.every((c) => c.tempMetric === firstMetric)) {
-    return firstMetric;
-  }
-  return config.conditions[0]?.tempMetric ?? 'max';
 }
 
 function getRowSortValue(row: WeatherRowData, sortBy: SortColumn): number | string {
@@ -452,13 +431,19 @@ function TempConditionsModalContent({
             id: ex.id,
             title: ex.title,
             subtitle: ex.subtitle,
-            apply: () =>
+            apply: () => {
+              const conds = ex.conditions.map((c) => createForecastCondition(c));
+              const maxOffset = Math.max(
+                ...conds.map((c) => c.dayOffset ?? 3),
+              ) as ForecastDayOffset;
               onFilterChange({
                 ...filter,
                 tempSource: 'forecast',
                 tempCombinator: ex.combinator,
-                tempConditions: ex.conditions.map((c) => createForecastCondition(c)),
-              }),
+                forecastPreviewOffset: maxOffset,
+                tempConditions: conds,
+              });
+            },
           }))
         : getSnapshotSearchExamples(unit).map((ex) => ({
             id: ex.id,
@@ -574,30 +559,13 @@ function TempConditionsModalContent({
         </div>
       }
       headerRight={
-        <div
-          role="group"
-          aria-label="Temperature condition data source"
-          className="flex items-center rounded-xl bg-slate-100 p-0.5 text-xs font-semibold dark:bg-slate-800"
-        >
-          <button
-            type="button"
-            onClick={() => setTempSource('snapshot')}
-            aria-pressed={!isForecast}
-            className={pillClass(!isForecast, 'flex items-center gap-1.5 px-3 py-1')}
-          >
-            <Thermometer size={12} />
-            <span>Snapshot</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setTempSource('forecast')}
-            aria-pressed={isForecast}
-            className={pillClass(isForecast, 'flex items-center gap-1.5 px-3 py-1')}
-          >
-            <CalendarSearch size={12} />
-            <span>Forecast</span>
-          </button>
-        </div>
+        <TempSourceToggle
+          source={activeSource}
+          onSelect={setTempSource}
+          withIcons
+          containerClassName="bg-slate-100 p-0.5 text-xs dark:bg-slate-800"
+          buttonPaddingClass="px-3 py-1"
+        />
       }
       closeLabel="Close Temperature Conditions"
       onClose={onClose}
@@ -676,9 +644,10 @@ function TempConditionsModalContent({
           tempRange={snapshotTempRange}
           forecast={forecast}
           forecastLoading={forecastLoading}
+          forecastDetails={forecastDetails}
           timeZoneMode={timeZoneMode}
           referenceNow={resolvedNow}
-          showSourceToggle={false}
+          variant="modal"
           onQuickDayChange={isForecast ? applyQuickDay : undefined}
           summaryBadge={filterSummary}
           onUpdateFilter={(next) =>
@@ -950,7 +919,7 @@ function TempConditionsModalContent({
                                             : 'text-slate-400'
                                         }`}
                                       >
-                                        Avg {convertTemp(row.forecastDay.tempMeanF, unit)}°
+                                        Avg {formatTemp(row.forecastDay.tempMeanF, unit)}
                                       </span>
                                     </div>
                                     {showCheckPills && (

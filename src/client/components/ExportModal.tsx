@@ -21,25 +21,29 @@ import type {
   WeatherAlert,
   WeatherDatasetResponse,
 } from '../../shared/types';
-import { convertTemp, formatTemp, formatWind } from '../../shared/units';
+import { formatTemp, formatWind } from '../../shared/units';
 import { getWmoInfo } from '../../shared/wmoCodes';
 import {
-  type CustomFilterMode,
-  type ExportFilterConfig,
+  type ExportContext,
   type ExportFormat,
   type ExportScope,
-  type ResolvedExportSelection,
-  type ResolvedForecastExportDetails,
+  PNG_EXPORT_HEIGHT,
+  PNG_EXPORT_WIDTH,
   buildFilteredDatasetPayload,
   buildForecastStatesCsv,
   buildStateDetailCsv,
+  buildStateDetailJson,
   buildStatesCsv,
   exportMapAsPng,
-  getSortedStates,
-  getStatesTempRange,
   resolveExportContext,
   triggerDownload,
 } from '../utils/exporters';
+import {
+  type CustomFilterMode,
+  type ExportFilterConfig,
+  getSortedStates,
+  getStatesTempRange,
+} from '../utils/tempSearch';
 import { formatMatchedChecks } from '../utils/forecastSearch';
 import { resolveStateSlice } from '../utils/scales';
 import { formatTimestampLabel } from '../utils/time';
@@ -277,46 +281,43 @@ function StateFilterPanel({
 }
 
 function ExportPreviewCard({
-  activeScope,
+  context,
   isCustomEmpty,
-  showState,
   format,
   formatLabel,
   dataset,
   detail,
-  selection,
-  forecastDetails,
-  stateAlerts,
   totalStatesCount,
-  previewTitle,
-  pngTitle,
-  pngFilename,
   formattedTimestamp,
   unit,
   timelineIndex,
   useTimeline,
   isDark,
 }: {
-  activeScope: ExportScope;
+  context: ExportContext;
   isCustomEmpty: boolean;
-  showState: boolean;
   format: ExportFormat;
   formatLabel: string;
   dataset: WeatherDatasetResponse;
   detail: StateDetailResponse | null;
-  selection: ResolvedExportSelection;
-  forecastDetails: ResolvedForecastExportDetails | null;
-  stateAlerts: readonly WeatherAlert[];
   totalStatesCount: number;
-  previewTitle: string;
-  pngTitle: string;
-  pngFilename: string;
   formattedTimestamp: string;
   unit: TempUnit;
   timelineIndex: number;
   useTimeline: boolean;
   isDark: boolean;
 }) {
+  const {
+    activeScope,
+    showState,
+    selection,
+    forecastDetails,
+    stateAlerts,
+    previewTitle,
+    pngTitle,
+    filenames,
+  } = context;
+  const pngFilename = filenames.png;
   const previewRows = selection.states.slice(0, 15);
   const forecastPreviewRows = forecastDetails ? forecastDetails.rows.slice(0, 15) : [];
   const forecastPreviewDate = forecastDetails?.previewSlot?.date;
@@ -359,7 +360,7 @@ function ExportPreviewCard({
               <div>
                 <div className="text-[10px] text-slate-500 uppercase">Resolution &amp; Theme</div>
                 <div className="mt-0.5 font-medium text-slate-700 tabular-nums">
-                  1950 × 1330 px • {isDark ? 'Dark' : 'Light'}
+                  {PNG_EXPORT_WIDTH} × {PNG_EXPORT_HEIGHT} px • {isDark ? 'Dark' : 'Light'}
                 </div>
               </div>
               <div>
@@ -447,7 +448,7 @@ function ExportPreviewCard({
                                     {formatTemp(day.tempMaxF, unit, true)} /{' '}
                                     {formatTemp(day.tempMinF, unit)}
                                     <span className="ml-1 font-normal text-slate-500">
-                                      (Avg {convertTemp(day.tempMeanF, unit)}°)
+                                      (Avg {formatTemp(day.tempMeanF, unit)})
                                     </span>
                                   </span>
                                 ) : (
@@ -586,7 +587,6 @@ function ExportModalContent({
     selection,
     forecastDetails,
     stateAlerts,
-    previewTitle,
     pngTitle,
     filenames,
   } = context;
@@ -621,9 +621,11 @@ function ExportModalContent({
           : `${dataset.mode === 'historical' ? 'Historical Archive' : 'Live Feed'} • ${formattedTimestamp}`;
       await exportMapAsPng(mapContainerRef.current, pngTitle, pngSubtitle, isDark, {
         filename: filenames.png,
-        ...(activeScope === 'custom'
-          ? { includedCodes: new Set(selection.states.map((s) => s.code)) }
-          : {}),
+        ...(showState && detail
+          ? { includedCodes: new Set([detail.code]) }
+          : activeScope === 'custom'
+            ? { includedCodes: new Set(selection.states.map((s) => s.code)) }
+            : {}),
       });
     } catch (err) {
       setPngError(err instanceof Error ? err.message : 'PNG export failed');
@@ -654,7 +656,7 @@ function ExportModalContent({
           filenames.json,
           JSON.stringify(
             showState && detail
-              ? detail
+              ? buildStateDetailJson(detail, stateAlerts)
               : buildFilteredDatasetPayload(
                   dataset,
                   selection,
@@ -664,6 +666,7 @@ function ExportModalContent({
                   timeZoneMode,
                   resolvedNow,
                   forecastDetails,
+                  activeTimestamp,
                 ),
             null,
             2,
@@ -690,8 +693,8 @@ function ExportModalContent({
         : format === 'json'
           ? `Structured JSON dataset • ${filenames.json}`
           : activeScope === 'custom'
-            ? `High-res 1950×1330 map PNG (non-matching states dimmed) • ${filenames.png}`
-            : `High-res 1950×1330 map PNG • ${filenames.png}`);
+            ? `High-res ${PNG_EXPORT_WIDTH}×${PNG_EXPORT_HEIGHT} map PNG (non-matching states dimmed) • ${filenames.png}`
+            : `High-res ${PNG_EXPORT_WIDTH}×${PNG_EXPORT_HEIGHT} map PNG • ${filenames.png}`);
 
   const totalStatesCount =
     isForecastSearch && forecastDetails
@@ -897,20 +900,13 @@ function ExportModalContent({
         )}
 
         <ExportPreviewCard
-          activeScope={activeScope}
+          context={context}
           isCustomEmpty={isCustomEmpty}
-          showState={showState}
           format={format}
           formatLabel={activeFormatMeta.label}
           dataset={dataset}
           detail={detail}
-          selection={selection}
-          forecastDetails={isForecastSearch ? forecastDetails : null}
-          stateAlerts={stateAlerts}
           totalStatesCount={totalStatesCount}
-          previewTitle={previewTitle}
-          pngTitle={pngTitle}
-          pngFilename={filenames.png}
           formattedTimestamp={formattedTimestamp}
           unit={unit}
           timelineIndex={timelineIndex}

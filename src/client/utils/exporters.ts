@@ -1,5 +1,4 @@
 import type {
-  ForecastDaySummary,
   StateDetailResponse,
   StateForecastSnapshot,
   StateWeatherSnapshot,
@@ -9,61 +8,67 @@ import type {
   WeatherAlert,
   WeatherDatasetResponse,
 } from '../../shared/types';
-import {
-  convertTemp,
-  convertWind,
-  degToCompass,
-  formatPrecip,
-  formatPrecipValue,
-  formatWind,
-} from '../../shared/units';
+import { convertTemp, convertWind, degToCompass, formatPrecipValue } from '../../shared/units';
 import { getWmoInfo } from '../../shared/wmoCodes';
 import {
   type ForecastDayOffset,
-  type ForecastSearchConfig,
-  type ForecastSearchEvaluation,
-  type ForecastSearchMatch,
   type ForecastTempMetric,
-  type ResolvedForecastDaySlot,
-  evaluateForecastSearch,
-  getForecastMetricTempF,
+  formatMatchedChecks,
 } from './forecastSearch';
 import { MAP_HEIGHT, MAP_WIDTH } from './mapGeometry';
 import { resolveStateSlice } from './scales';
 import {
-  type ParsedTempCondition,
   TEMP_OPERATOR_META,
-  type TempCondition,
   type TempConditionCombinator,
   type TempConditionOperator,
-  convertConditionsUnit,
-  getCombinatorJoiners,
-  matchesTempCondition,
-  parseTempThreshold,
 } from './tempConditions';
+import {
+  type CustomFilterMode,
+  DEFAULT_EXPORT_FILTER,
+  type ExportFilterConfig,
+  type ResolvedForecastExportDetails,
+  type TempFilterSource,
+  buildConditionFilenameBase,
+  convertExportFilterUnit,
+  evaluateSnapshotTempConditions,
+  formatThresholdSlug,
+  getActiveTempConditions,
+  getSortedStates,
+  getStatesTempRange,
+  resolveActiveTimestamp,
+  resolveFilteredMapView,
+  resolveForecastExportDetails,
+  toForecastMapSnapshot,
+  toForecastSearchConfig,
+  withTempFilterSource,
+} from './tempSearch';
+
+export {
+  DEFAULT_EXPORT_FILTER,
+  convertExportFilterUnit,
+  evaluateSnapshotTempConditions,
+  getSortedStates,
+  getStatesTempRange,
+  resolveActiveTimestamp,
+  resolveFilteredMapView,
+  resolveForecastExportDetails,
+  toForecastSearchConfig,
+  withTempFilterSource,
+};
+export type {
+  CustomFilterMode,
+  ExportFilterConfig,
+  ResolvedForecastExportDetails,
+  TempFilterSource,
+};
 
 export type ExportScope = 'national' | 'custom' | 'state';
 export type ExportFormat = 'pdf' | 'csv' | 'json' | 'png';
-export type CustomFilterMode = 'states' | 'temperature';
-export type TempFilterSource = 'snapshot' | 'forecast';
 
-export interface ResolvedForecastExportDetails {
-  forecast: StatesForecastResponse;
-  config: ForecastSearchConfig;
-  evaluation: ForecastSearchEvaluation;
-  previewSlot: ResolvedForecastDaySlot | null;
-  referencedSlots: ResolvedForecastDaySlot[];
-  rows: ForecastSearchMatch[];
-}
-
-export interface ExportFilterConfig {
-  mode: CustomFilterMode;
-  selectedCodes: string[];
-  tempSource?: TempFilterSource;
-  tempCombinator: TempConditionCombinator;
-  tempConditions: TempCondition[];
-  forecastPreviewOffset?: ForecastDayOffset;
-}
+export const PNG_HEADER_HEIGHT = 110;
+export const PNG_MAP_HEIGHT = 1220;
+export const PNG_EXPORT_WIDTH = 1950;
+export const PNG_EXPORT_HEIGHT = PNG_HEADER_HEIGHT + PNG_MAP_HEIGHT;
 
 export interface ResolvedExportSelection {
   states: StateWeatherSnapshot[];
@@ -80,6 +85,7 @@ interface ExportFilterMetadata {
   matchedCount: number;
   totalStates: number;
   selectedCodes?: string[];
+  timestamp?: string;
   temperatureFilter?: {
     combinator: TempConditionCombinator;
     conditions: Array<{
@@ -94,9 +100,7 @@ interface ExportFilterMetadata {
 }
 
 type FilteredDatasetPayload =
-  | (WeatherDatasetResponse & {
-      exportFilter?: ExportFilterMetadata;
-    })
+  | (WeatherDatasetResponse & { exportFilter?: ExportFilterMetadata })
   | {
       source: StatesForecastResponse['source'];
       fetchedAt: string;
@@ -112,7 +116,7 @@ interface ExportMapPngOptions {
   filename?: string;
 }
 
-interface ExportContext {
+export interface ExportContext {
   activeScope: ExportScope;
   showState: boolean;
   activeTimestamp: string;
@@ -124,14 +128,6 @@ interface ExportContext {
   pngTitle: string;
   filenames: { csv: string; json: string; png: string };
 }
-
-export const DEFAULT_EXPORT_FILTER: ExportFilterConfig = {
-  mode: 'states',
-  selectedCodes: [],
-  tempSource: 'snapshot',
-  tempCombinator: 'or',
-  tempConditions: [{ id: 'tc-1', operator: 'gt', value: '' }],
-};
 
 const FORMULA_PREFIX = /^\s*[=+\-@|]|^[\t\r]/;
 const NUMERIC_LITERAL = /^-?\d+(?:\.\d+)?$/;
@@ -159,351 +155,6 @@ function serializeCsv(
     lines.push(row.map(escapeCsv).join(','));
   }
   return lines.join('\n');
-}
-
-export function getSortedStates(
-  states: Record<string, StateWeatherSnapshot>,
-): StateWeatherSnapshot[] {
-  return Object.values(states).sort((a, b) => a.name.localeCompare(b.name));
-}
-
-export function resolveActiveTimestamp(
-  dataset: Pick<WeatherDatasetResponse, 'timelineHours' | 'fetchedAt'>,
-  timelineIndex: number,
-  useTimeline: boolean,
-): string {
-  return useTimeline
-    ? (dataset.timelineHours[timelineIndex] ?? dataset.fetchedAt)
-    : dataset.fetchedAt;
-}
-
-export function convertExportFilterUnit(
-  filter: ExportFilterConfig,
-  fromUnit: TempUnit,
-  toUnit: TempUnit,
-): ExportFilterConfig {
-  if (fromUnit === toUnit) return filter;
-  return {
-    ...filter,
-    tempConditions: convertConditionsUnit(filter.tempConditions, fromUnit, toUnit),
-  };
-}
-
-function getActiveTempConditions(conditions: readonly TempCondition[]): ParsedTempCondition[] {
-  const active: ParsedTempCondition[] = [];
-  for (const cond of conditions) {
-    const threshold = parseTempThreshold(cond.value);
-    if (threshold !== null) {
-      active.push({ operator: cond.operator, threshold });
-    }
-  }
-  return active;
-}
-
-function matchesTempConditions(
-  temperatureF: number,
-  unit: TempUnit,
-  conditions: readonly ParsedTempCondition[],
-  combinator: TempConditionCombinator,
-): boolean {
-  if (conditions.length === 0) return false;
-  const check = (c: ParsedTempCondition) =>
-    matchesTempCondition(temperatureF, unit, c.operator, c.threshold);
-  return combinator === 'and' ? conditions.every(check) : conditions.some(check);
-}
-
-function buildConditionFilenameBase(
-  prefix: string,
-  parts: readonly string[],
-  combinator: TempConditionCombinator,
-  unit: TempUnit,
-): string {
-  const full = `${prefix}-${parts.join(`-${combinator}-`)}${unit.toLowerCase()}`;
-  return parts.length > 3 || full.length > 80
-    ? `${prefix}-${parts.length}-conds-${combinator}-${unit.toLowerCase()}`
-    : full;
-}
-
-function formatThresholdSlug(threshold: number): string {
-  return String(threshold)
-    .replace(/^-/, 'neg')
-    .replace(/\./g, '_')
-    .replace(/[^a-zA-Z0-9_-]/g, '-');
-}
-
-export function withTempFilterSource(
-  filter: ExportFilterConfig,
-  nextSource: TempFilterSource,
-): ExportFilterConfig {
-  return {
-    ...filter,
-    tempSource: nextSource,
-    ...(nextSource === 'forecast'
-      ? {
-          forecastPreviewOffset: filter.forecastPreviewOffset ?? 3,
-          tempConditions: filter.tempConditions.map((c) => ({
-            ...c,
-            dayOffset: c.dayOffset ?? 3,
-            tempMetric: c.tempMetric ?? 'max',
-          })),
-        }
-      : {}),
-  };
-}
-
-export function toForecastSearchConfig(filter: ExportFilterConfig): ForecastSearchConfig {
-  return {
-    combinator: filter.tempCombinator,
-    conditions: filter.tempConditions.map((cond) => ({
-      id: cond.id,
-      dayOffset: cond.dayOffset ?? 3,
-      tempMetric: cond.tempMetric ?? 'max',
-      operator: cond.operator,
-      value: cond.value,
-    })),
-  };
-}
-
-export function resolveForecastExportDetails(
-  filter: ExportFilterConfig,
-  forecast: StatesForecastResponse | null | undefined,
-  unit: TempUnit,
-  timeZoneMode: TimeZoneMode = 'local',
-  localNow = new Date(),
-): ResolvedForecastExportDetails | null {
-  if (filter.mode !== 'temperature' || filter.tempSource !== 'forecast' || !forecast) {
-    return null;
-  }
-  const config = toForecastSearchConfig(filter);
-  const evaluation = evaluateForecastSearch(forecast, config, unit, localNow, timeZoneMode);
-  const slotByOffset = new Map(evaluation.slots.map((s) => [s.offset, s]));
-  const referencedSlots = evaluation.referencedOffsets
-    .map((offset) => slotByOffset.get(offset))
-    .filter((s): s is ResolvedForecastDaySlot => Boolean(s));
-  const previewSlot =
-    (filter.forecastPreviewOffset !== undefined
-      ? referencedSlots.find((s) => s.offset === filter.forecastPreviewOffset)
-      : undefined) ??
-    referencedSlots[referencedSlots.length - 1] ??
-    evaluation.slots[0] ??
-    null;
-
-  return {
-    forecast,
-    config,
-    evaluation,
-    previewSlot,
-    referencedSlots,
-    rows: evaluation.matches,
-  };
-}
-
-function toForecastMapSnapshot(
-  state: StateForecastSnapshot,
-  day?: ForecastDaySummary,
-  baseSnap?: StateWeatherSnapshot,
-  metricKey: ForecastTempMetric = 'max',
-): StateWeatherSnapshot {
-  const tempF = day
-    ? getForecastMetricTempF(day, metricKey)
-    : (baseSnap?.current.temperatureF ?? 0);
-  const apparentF = day
-    ? metricKey === 'min'
-      ? day.apparentTempMinF
-      : metricKey === 'mean'
-        ? Math.round((day.apparentTempMaxF + day.apparentTempMinF) / 2)
-        : day.apparentTempMaxF
-    : (baseSnap?.current.apparentTemperatureF ?? tempF);
-  return {
-    code: state.code,
-    name: state.name,
-    city: state.city,
-    lat: state.lat,
-    lon: state.lon,
-    timezone: state.timezone,
-    current: {
-      temperatureF: tempF,
-      apparentTemperatureF: apparentF,
-      humidity: day?.humidityMean ?? baseSnap?.current.humidity ?? 50,
-      dewPointF: baseSnap?.current.dewPointF ?? tempF,
-      precipitationMm: day?.precipitationSumMm ?? baseSnap?.current.precipitationMm ?? 0,
-      precipitationProb: day?.precipitationProbMax ?? baseSnap?.current.precipitationProb ?? null,
-      precipitationTotalMm: day?.precipitationSumMm ?? baseSnap?.current.precipitationTotalMm ?? 0,
-      precipitationProbMax:
-        day?.precipitationProbMax ?? baseSnap?.current.precipitationProbMax ?? null,
-      windSpeedMph: day?.windSpeedMaxMph ?? baseSnap?.current.windSpeedMph ?? 0,
-      windGustMph: null,
-      windDirectionDeg: day?.windDirectionDominantDeg ?? baseSnap?.current.windDirectionDeg ?? 0,
-      pressureHpa: baseSnap?.current.pressureHpa ?? null,
-      cloudCoverPct: baseSnap?.current.cloudCoverPct ?? null,
-      weatherCode: day?.weatherCode ?? baseSnap?.current.weatherCode ?? 0,
-      uvIndex: day?.uvIndexMax ?? baseSnap?.current.uvIndex ?? null,
-      usAqi: baseSnap?.current.usAqi ?? null,
-      tempHighF: day?.tempMaxF ?? baseSnap?.current.tempHighF ?? tempF,
-      tempLowF: day?.tempMinF ?? baseSnap?.current.tempLowF ?? tempF,
-    },
-    timeline: [],
-  };
-}
-
-interface ResolvedFilteredMapView {
-  states: Record<string, StateWeatherSnapshot>;
-  matchedCount: number;
-  totalCount: number;
-  filterSummary: string | null;
-  forecastDetails: ResolvedForecastExportDetails | null;
-  emptyReason: string | null;
-}
-
-export function resolveFilteredMapView(
-  dataset: WeatherDatasetResponse,
-  filter: ExportFilterConfig,
-  unit: TempUnit,
-  timelineIndex: number,
-  useTimeline: boolean,
-  forecast: StatesForecastResponse | null = null,
-  timeZoneMode: TimeZoneMode = 'local',
-  localNow = new Date(),
-): ResolvedFilteredMapView {
-  const effectiveFilter: ExportFilterConfig =
-    filter.mode === 'temperature' ? filter : { ...filter, mode: 'temperature' };
-  if (effectiveFilter.tempSource === 'forecast') {
-    const details = resolveForecastExportDetails(
-      effectiveFilter,
-      forecast,
-      unit,
-      timeZoneMode,
-      localNow,
-    );
-    if (!details) {
-      return {
-        states: {},
-        matchedCount: 0,
-        totalCount: Object.keys(dataset.states).length,
-        filterSummary: null,
-        forecastDetails: null,
-        emptyReason: '50-state forecast data is unavailable.',
-      };
-    }
-    const states: Record<string, StateWeatherSnapshot> = {};
-    const previewOffset = details.previewSlot?.offset;
-    const previewDate = details.previewSlot?.date;
-    for (const row of details.rows) {
-      const slotCheck =
-        row.checks.find((c) => c.matched && c.dayOffset === previewOffset) ??
-        row.checks.find((c) => c.dayOffset === previewOffset) ??
-        row.checks.find((c) => c.matched);
-      const metricKey: ForecastTempMetric = slotCheck?.tempMetric ?? 'max';
-      const day = previewDate ? row.dayByDate[previewDate] : undefined;
-      states[row.state.code] = toForecastMapSnapshot(
-        row.state,
-        day,
-        dataset.states[row.state.code],
-        metricKey,
-      );
-    }
-    return {
-      states,
-      matchedCount: details.rows.length,
-      totalCount: Object.keys(details.forecast.states).length,
-      filterSummary: details.evaluation.filterSummary,
-      forecastDetails: details,
-      emptyReason: details.evaluation.emptyReason,
-    };
-  }
-
-  const snapshotEval = evaluateSnapshotTempConditions(
-    dataset,
-    effectiveFilter,
-    unit,
-    timelineIndex,
-    useTimeline,
-  );
-  const states: Record<string, StateWeatherSnapshot> = {};
-  for (const snap of snapshotEval.matches) {
-    states[snap.code] = snap;
-  }
-  return {
-    states,
-    matchedCount: snapshotEval.matches.length,
-    totalCount: Object.keys(dataset.states).length,
-    filterSummary: snapshotEval.filterSummary,
-    forecastDetails: null,
-    emptyReason: snapshotEval.emptyReason,
-  };
-}
-
-export function getStatesTempRange(
-  states: Record<string, StateWeatherSnapshot>,
-  unit: TempUnit,
-  timelineIndex: number,
-  useTimeline: boolean,
-): { min: number; max: number } | null {
-  let min = Infinity;
-  let max = -Infinity;
-  for (const snap of Object.values(states)) {
-    const slice = resolveStateSlice(snap, timelineIndex, useTimeline);
-    const val = convertTemp(slice.temperatureF, unit);
-    if (val < min) min = val;
-    if (val > max) max = val;
-  }
-  return Number.isFinite(min) && Number.isFinite(max) ? { min, max } : null;
-}
-
-interface SnapshotTempEvaluation {
-  matches: StateWeatherSnapshot[];
-  activeConditionCount: number;
-  filterSummary: string | null;
-  filenameBase: string;
-  emptyReason: string | null;
-}
-
-export function evaluateSnapshotTempConditions(
-  dataset: WeatherDatasetResponse,
-  filter: ExportFilterConfig,
-  unit: TempUnit,
-  timelineIndex: number,
-  useTimeline: boolean,
-): SnapshotTempEvaluation {
-  const allSorted = getSortedStates(dataset.states);
-  const activeConditions = getActiveTempConditions(filter.tempConditions);
-  if (activeConditions.length === 0) {
-    return {
-      matches: [],
-      activeConditionCount: 0,
-      filterSummary: null,
-      filenameBase: 'us-states-temp-filter',
-      emptyReason: `Enter a temperature value in °${unit} to filter matching states.`,
-    };
-  }
-
-  const combinator = filter.tempCombinator;
-  const matches = allSorted.filter((snap) => {
-    const slice = resolveStateSlice(snap, timelineIndex, useTimeline);
-    return matchesTempConditions(slice.temperatureF, unit, activeConditions, combinator);
-  });
-
-  const { symbol: joinerSymbol, words: joinerWords } = getCombinatorJoiners(combinator);
-  const summaryParts = activeConditions.map(
-    (c) => `${TEMP_OPERATOR_META[c.operator].symbol} ${c.threshold}°${unit}`,
-  );
-  const slugParts = activeConditions.map(
-    (c) => `${TEMP_OPERATOR_META[c.operator].slug}-${formatThresholdSlug(c.threshold)}`,
-  );
-  const reasonParts = activeConditions.map(
-    (c) => `${TEMP_OPERATOR_META[c.operator].label.toLowerCase()} ${c.threshold}°${unit}`,
-  );
-
-  return {
-    matches,
-    activeConditionCount: activeConditions.length,
-    filterSummary: `Temp ${summaryParts.join(joinerSymbol)}`,
-    filenameBase: buildConditionFilenameBase('us-states-temp', slugParts, combinator, unit),
-    emptyReason:
-      matches.length === 0
-        ? `No states have a temperature ${reasonParts.join(joinerWords)} for this snapshot.`
-        : null,
-  };
 }
 
 export function resolveExportSelection(
@@ -584,7 +235,6 @@ export function resolveExportSelection(
       (c) =>
         `d${c.dayOffset}-${c.tempMetric}-${TEMP_OPERATOR_META[c.operator].slug}-${formatThresholdSlug(c.threshold)}`,
     );
-
     const filenameBase =
       slugParts.length > 0
         ? buildConditionFilenameBase(
@@ -708,6 +358,16 @@ export function resolveExportContext(
   };
 }
 
+export function buildStateDetailJson(
+  detail: StateDetailResponse,
+  stateAlerts: readonly WeatherAlert[],
+): StateDetailResponse {
+  return {
+    ...detail,
+    alerts: [...stateAlerts],
+  };
+}
+
 export function buildFilteredDatasetPayload(
   dataset: WeatherDatasetResponse,
   selection: ResolvedExportSelection,
@@ -717,6 +377,7 @@ export function buildFilteredDatasetPayload(
   timeZoneMode: TimeZoneMode = 'local',
   localNow = new Date(),
   precomputedForecastDetails?: ResolvedForecastExportDetails | null,
+  activeTimestamp?: string,
 ): FilteredDatasetPayload {
   if (!selection.isFiltered) return dataset;
 
@@ -789,25 +450,27 @@ export function buildFilteredDatasetPayload(
 
   const activeConditions =
     filter.mode === 'temperature' ? getActiveTempConditions(filter.tempConditions) : [];
+  const selectedCodes = selection.states.map((s) => s.code);
   const exportFilter: ExportFilterMetadata = {
     mode: filter.mode,
+    ...(filter.mode === 'temperature' ? { tempSource: 'snapshot' as const } : {}),
     summary: selection.filterSummary,
     matchedCount: selection.states.length,
     totalStates: Object.keys(dataset.states).length,
-    ...(filter.mode === 'states'
-      ? { selectedCodes: selection.states.map((s) => s.code) }
-      : activeConditions.length > 0
-        ? {
-            temperatureFilter: {
-              combinator: filter.tempCombinator,
-              conditions: activeConditions.map((c) => ({
-                operator: c.operator,
-                value: c.threshold,
-                unit,
-              })),
-            },
-          }
-        : {}),
+    selectedCodes,
+    ...(activeTimestamp ? { timestamp: activeTimestamp } : {}),
+    ...(filter.mode === 'temperature' && activeConditions.length > 0
+      ? {
+          temperatureFilter: {
+            combinator: filter.tempCombinator,
+            conditions: activeConditions.map((c) => ({
+              operator: c.operator,
+              value: c.threshold,
+              unit,
+            })),
+          },
+        }
+      : {}),
   };
 
   return {
@@ -839,6 +502,7 @@ export function buildForecastStatesCsv(
     'Precip Chance (%)',
     'UV Max',
     'Forecast Date',
+    'Matched Conditions',
   ];
 
   const rows = details.rows.map((row) => {
@@ -860,6 +524,7 @@ export function buildForecastStatesCsv(
       day && day.precipitationProbMax !== null ? Math.round(day.precipitationProbMax) : '',
       day?.uvIndexMax ?? '',
       previewDate,
+      formatMatchedChecks(row.checks),
     ];
   });
 
@@ -903,8 +568,8 @@ export function buildStatesCsv(
       snap.city,
       convertTemp(slice.temperatureF, unit),
       convertTemp(slice.apparentTemperatureF, unit),
-      convertTemp(snap.current.tempHighF, unit),
-      convertTemp(snap.current.tempLowF, unit),
+      useTimeline ? '' : convertTemp(snap.current.tempHighF, unit),
+      useTimeline ? '' : convertTemp(snap.current.tempLowF, unit),
       getWmoInfo(slice.weatherCode).label,
       convertWind(slice.windSpeedMph, unit),
       degToCompass(slice.windDirectionDeg),
@@ -912,8 +577,8 @@ export function buildStatesCsv(
       formatPrecipValue(slice.precipitationMm, unit),
       formatPrecipValue(slice.precipitationTotalMm, unit),
       slice.precipitationProb !== null ? Math.round(slice.precipitationProb) : '',
-      snap.current.usAqi ?? '',
-      snap.current.uvIndex ?? '',
+      useTimeline ? '' : (snap.current.usAqi ?? ''),
+      useTimeline ? '' : (snap.current.uvIndex ?? ''),
       ts,
     ];
   });
@@ -931,9 +596,9 @@ export function buildStateDetailCsv(detail: StateDetailResponse, unit: TempUnit)
     `Dew Point (${unit})`,
     'Condition',
     'Humidity (%)',
-    'Wind',
+    unit === 'C' ? 'Wind (km/h)' : 'Wind (mph)',
     'Wind Dir',
-    'Precip',
+    unit === 'C' ? 'Precip (mm/h)' : 'Precip (in/h)',
     'Precip Chance (%)',
     'Pressure (hPa)',
   ];
@@ -947,9 +612,9 @@ export function buildStateDetailCsv(detail: StateDetailResponse, unit: TempUnit)
     convertTemp(h.dewPointF, unit),
     getWmoInfo(h.weatherCode).label,
     Math.round(h.humidity),
-    formatWind(h.windSpeedMph, unit),
+    convertWind(h.windSpeedMph, unit),
     degToCompass(h.windDirectionDeg),
-    formatPrecip(h.precipitationMm, unit),
+    formatPrecipValue(h.precipitationMm, unit),
     h.precipitationProb !== null ? Math.round(h.precipitationProb) : '',
     h.pressureHpa ?? '',
   ]);
@@ -970,9 +635,9 @@ export function triggerDownload(filename: string, content: BlobPart, mimeType: s
 }
 
 export function computePngMapLayout(
-  outW = 1950,
-  headerH = 110,
-  mapH = 1220,
+  outW = PNG_EXPORT_WIDTH,
+  headerH = PNG_HEADER_HEIGHT,
+  mapH = PNG_MAP_HEIGHT,
   padLeft = 64,
   padRight = 16,
 ) {
@@ -1005,11 +670,9 @@ export async function exportMapAsPng(
   isDark: boolean,
   options?: ExportMapPngOptions,
 ): Promise<void> {
-  const outW = 1950;
-  const headerH = 110;
-  const mapH = 1220;
-  const outH = headerH + mapH;
-  const layout = computePngMapLayout(outW, headerH, mapH);
+  const outW = PNG_EXPORT_WIDTH;
+  const outH = PNG_EXPORT_HEIGHT;
+  const layout = computePngMapLayout(outW, PNG_HEADER_HEIGHT, PNG_MAP_HEIGHT);
 
   const canvas = document.createElement('canvas');
   canvas.width = outW;
@@ -1028,8 +691,21 @@ export async function exportMapAsPng(
   ctx.font = '400 22px -apple-system, BlinkMacSystemFont, Inter, sans-serif';
   ctx.fillText(subtitle, 54, 90, outW - 108);
 
-  const svgs = Array.from(mapStageEl.querySelectorAll<SVGSVGElement>(':scope > svg'));
-  const canvases = Array.from(mapStageEl.querySelectorAll<HTMLCanvasElement>(':scope > canvas'));
+  const baseSvg =
+    mapStageEl.querySelector<SVGSVGElement>('[data-map-layer="base"]') ??
+    mapStageEl.querySelectorAll<SVGSVGElement>(':scope > svg')[0] ??
+    null;
+  const labelSvg =
+    mapStageEl.querySelector<SVGSVGElement>('[data-map-layer="labels"]') ??
+    mapStageEl.querySelectorAll<SVGSVGElement>(':scope > svg')[1] ??
+    null;
+  const explicitCanvases = Array.from(
+    mapStageEl.querySelectorAll<HTMLCanvasElement>('[data-map-layer="overlay"]'),
+  );
+  const canvases =
+    explicitCanvases.length > 0
+      ? explicitCanvases
+      : Array.from(mapStageEl.querySelectorAll<HTMLCanvasElement>(':scope > canvas'));
 
   const drawSvg = async (svg: SVGSVGElement) => {
     const clone = svg.cloneNode(true) as SVGSVGElement;
@@ -1069,7 +745,7 @@ export async function exportMapAsPng(
     }
   };
 
-  if (svgs[0]) await drawSvg(svgs[0]);
+  if (baseSvg) await drawSvg(baseSvg);
   for (const layerCanvas of canvases) {
     if (layerCanvas.width === 0 || layerCanvas.height === 0) continue;
     const op = Number(layerCanvas.style.opacity || '1');
@@ -1078,7 +754,7 @@ export async function exportMapAsPng(
     ctx.drawImage(layerCanvas, layout.canvasX, layout.canvasY, layout.canvasW, layout.canvasH);
     ctx.restore();
   }
-  if (svgs[1]) await drawSvg(svgs[1]);
+  if (labelSvg) await drawSvg(labelSvg);
 
   const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'));
   if (!blob) throw new Error('PNG encoding failed');
